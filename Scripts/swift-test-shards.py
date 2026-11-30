@@ -22,12 +22,12 @@ OPTIMIZED_TEST = DRIVER["OPTIMIZED_TEST"]
 OPTIMIZED_PATTERN = DRIVER["OPTIMIZED_PATTERN"]
 SELECTOR = runpy.run_path(str(SCRIPTS / "select-swift-tests.py"))
 MACOS = r"ComputerMCPMacOSTests\."
-DISPATCH = "GatewayGenerationDispatchTests/"
+MACOS_A = r"(?:GatewayGenerationDispatchTests/|GatewayWorktree[^/]*/)"
 SERVICES = "MCPBoundHostServicesTests/"
 SELECTORS = {
-    "A": rf"^(?:ComputerMCPWorktreesTests\.|{MACOS}{DISPATCH})",
-    "B": rf"^(?:ComputerMCPGatewayTests\.|{MACOS}(?!(?:{DISPATCH}|{SERVICES})))",
-    "C": rf"^(?:{MACOS}{SERVICES}|(?!(?:ComputerMCPWorktreesTests|ComputerMCPGatewayTests|ComputerMCPMacOSTests)\.).+)",
+    "A": rf"^(?:ComputerMCPWorktreesTests\.|{MACOS}{MACOS_A})",
+    "B": rf"^{MACOS}(?!(?:{MACOS_A}|{SERVICES}))",
+    "C": rf"^(?:{MACOS}{SERVICES}|(?!(?:ComputerMCPWorktreesTests|ComputerMCPMacOSTests)\.).+)",
 }
 DEBUG = ("--configuration", "debug", "--build-system", "native")
 XCTEST_RESULT = re.compile(r"Test Case '-\[([^ ]+) ([^ ]+)\]' (passed|skipped|failed) \([0-9.]+ seconds?\)\.")

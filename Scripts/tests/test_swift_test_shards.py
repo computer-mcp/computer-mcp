@@ -19,7 +19,7 @@ class ShardReports(unittest.TestCase):
     sha = "a" * 40
     tests = {
         "A": "ComputerMCPWorktreesTests.Fixture/worktree()",
-        "B": "ComputerMCPGatewayTests.PluginPlatformCompatibilityTests/parameters(_:)",
+        "B": "ComputerMCPMacOSTests.PluginPlatformCompatibilityTests/parameters(_:)",
         "C": "ComputerMCPPluginsDarwinTests.PluginPlatformCompatibilityTests/parameters(_:)",
     }
     swift = set(tests.values()) | {shards.OPTIMIZED_TEST}
@@ -28,12 +28,24 @@ class ShardReports(unittest.TestCase):
         "\t Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds\n"
     )
 
-    def test_narrow_partition_applies_the_existing_prefix_filter_to_all_test_kinds(self):
+    def test_full_and_narrow_partitions_preserve_all_test_kinds(self):
         xctest = {"ExampleTests.Legacy/testPass"}
+        worktree = "ComputerMCPMacOSTests.GatewayWorktreeBuildTests/coldNativePackageBuildAndFilteredTests()"
+        gateway = ("ComputerMCPGatewayTests.AuthorizedOutputRecoveryTests/"
+                   "epochRetiredResultIsRemovedWithoutBlockingStoreRestoration()")
+        dispatch = ("ComputerMCPMacOSTests.GatewayGenerationDispatchTests/"
+                    "controlPlaneCatalogTracksPersistentPluginRevision()")
+        services = "ComputerMCPMacOSTests.MCPBoundHostServicesTests/invocationEndsOnBothSuccessAndError()"
+        swift = self.swift | {worktree, gateway, dispatch, services}
+        self.assertEqual(shards.partition(swift, xctest, None), (
+            {"A": {self.tests["A"], worktree, dispatch}, "B": {self.tests["B"]},
+             "C": {self.tests["C"], gateway, services}}, xctest, True,
+        ))
         assignments, legacy, optimized = shards.partition(
-            self.swift, xctest, r"^(?:ComputerMCPGatewayTests|ExampleTests.Legacy)[./]",
+            swift, xctest,
+            r"^(?:ComputerMCPGatewayTests|ComputerMCPMacOSTests\.GatewayWorktreeBuildTests|ExampleTests\.Legacy)[./]",
         )
-        self.assertEqual(assignments, {"A": set(), "B": {self.tests["B"]}, "C": set()})
+        self.assertEqual(assignments, {"A": {worktree}, "B": set(), "C": {gateway}})
         self.assertEqual(legacy, xctest)
         self.assertFalse(optimized)
         assignments, legacy, optimized = shards.partition(

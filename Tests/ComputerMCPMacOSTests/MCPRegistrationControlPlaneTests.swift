@@ -8,6 +8,7 @@ import ComputerMCPTunnels
 import ComputerMCPWorktrees
 import Darwin
 import Foundation
+import NIOConcurrencyHelpers
 import Testing
 
 @testable import ComputerMCPConfiguration
@@ -353,7 +354,7 @@ struct MCPRegistrationControlPlaneTests {
       records = [p for p in records if os.path.basename(p) != "scope.lock"]
       assert records == [], records
       host = socket.socket(fileno=int(os.environ["COMPUTER_MCP_HOST_FD"]))
-      host.settimeout(2)
+      host.settimeout(5)
       channel = host.makefile("rwb")
       def callback(id, method, params):
           channel.write((json.dumps({"jsonrpc": "2.0", "id": id, "method": method, "params": params}) + "\n").encode())
@@ -362,15 +363,17 @@ struct MCPRegistrationControlPlaneTests {
               reply = json.loads(channel.readline())
               if reply.get("id") == id:
                   return reply
-      callback(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "doctor", "version": "1"}})
-      channel.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
-      channel.flush()
-      directory = callback(2, "tools/list", {})
-      assert "tools" in directory["result"]
-      denied = callback(3, "tools/call", {"name": "file.write", "arguments": {"path": "probe-write", "content": "forbidden"}})
-      assert "error" in denied or denied["result"].get("isError") is True
-      persistence = callback(4, "tools/call", {"name": "host.diagnostics.snapshot", "arguments": {}})
-      assert "error" in persistence or persistence["result"].get("isError") is True
+      def check_host_context():
+          initialized = callback(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "doctor", "version": "1"}})
+          assert "protocolVersion" in initialized["result"]
+          channel.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+          channel.flush()
+          directory = callback(2, "tools/list", {})
+          assert "tools" in directory["result"]
+          denied = callback(3, "tools/call", {"name": "file.write", "arguments": {"path": "probe-write", "content": "forbidden"}})
+          assert "error" in denied or denied["result"].get("isError") is True
+          persistence = callback(4, "tools/call", {"name": "host.diagnostics.snapshot", "arguments": {}})
+          assert "error" in persistence or persistence["result"].get("isError") is True
       receipt = os.path.join(os.environ["HOME"], os.path.basename(sys.argv[1]))
       with open(receipt, "a") as f:
           f.write(str(os.getpid()) + "\n")
@@ -386,6 +389,7 @@ struct MCPRegistrationControlPlaneTests {
                         "capabilities": {"tools": {}},
                         "serverInfo": {"name": "doctor-fixture", "version": "1.2.3"}}
           elif method == "tools/list":
+              check_host_context()
               result = {"tools": [{"name": "unclassified", "inputSchema": {"type": "object"}}]}
           else:
               raise RuntimeError("Unexpected probe operation")
@@ -402,7 +406,8 @@ struct MCPRegistrationControlPlaneTests {
             try #require(fixture.database.mcpProcessOwnershipRoot).path,
           ],
           exposure: .reexport, prefix: id, allowAnyTool: true,
-          startupTimeoutMs: 1500, requestTimeoutMs: 1500, hostServices: true,
+          startupTimeoutMs: protocolFixtureStartupTimeoutMs, requestTimeoutMs: 5_000,
+          hostServices: true,
           enabled: id != "disabled")
         try await fixture.seedRegistration(server)
       }
@@ -420,7 +425,7 @@ struct MCPRegistrationControlPlaneTests {
         server: selected, root: fixture.root, database: authorityDatabase
       ) { admitted in
         let tools = try await admitted.discover()
-        #expect(tools.arrayValue?.first?.objectValue?["name"] == .string("unclassified"))
+        try #require(tools.arrayValue?.first?.objectValue?["name"] == .string("unclassified"))
         let initialized = try await admitted.initializeResult()
         #expect(initialized.objectValue?["serverInfo"]?.objectValue?["version"] == .string("1.2.3"))
         #expect(initialized.objectValue?["protocolVersion"]?.stringValue != nil)
@@ -455,7 +460,7 @@ struct MCPRegistrationControlPlaneTests {
   func runningRegistrationChangesReplaceRoutesAndReapOwnedProcesses() async throws {
     let source =
       #"""
-      import json, os, sys, time
+      import json, os, sys
       name, requested = sys.argv[1:]
       starts = os.path.join(os.environ["HOME"], os.path.basename(requested))
       with open(starts, "a") as f:
@@ -480,9 +485,10 @@ struct MCPRegistrationControlPlaneTests {
               if request["params"]["name"] == "hold":
                   with open(starts + ".calls", "a") as f:
                       f.write("hold\n")
-                  deadline = time.monotonic() + 10
-                  while not os.path.exists(starts + ".release") and time.monotonic() < deadline:
-                      time.sleep(0.01)
+                  # Keep the request pending until the gateway tears down the connection.
+                  for _ in sys.stdin:
+                      pass
+                  break
               result = {"content": [{"type": "text", "text": name}], "isError": False}
           else:
               result = {}
@@ -498,11 +504,13 @@ struct MCPRegistrationControlPlaneTests {
     try writePythonTestExecutable(source, to: script)
     try fixture.registerProject()
     let input = fixture.root.appendingPathComponent("registration.json")
+    let requestTimeoutMs = 30_000
     var server = MCPServerConfig(
       id: "manual", transport: .stdio, command: script.path,
       args: ["first", fixture.root.appendingPathComponent("starts").path],
       exposure: .reexport, prefix: "manual",
-      allowAnyTool: true, startupTimeoutMs: 3000, requestTimeoutMs: 10000,
+      allowAnyTool: true, startupTimeoutMs: protocolFixtureStartupTimeoutMs,
+      requestTimeoutMs: requestTimeoutMs,
       toolRisks: ["first": .readOnly, "second": .readOnly, "hold": .readOnly])
     try JSONEncoder().encode(server).write(to: input)
     try await fixture.socket.start()
@@ -562,21 +570,33 @@ struct MCPRegistrationControlPlaneTests {
       #expect(secondCall.result.objectValue?["isError"]?.boolValue != true)
       let missing = try await second.call(toolName: "manual.first", arguments: .object([:]))
       #expect(missing.result.objectValue?["isError"]?.boolValue == true)
+      let holdStartedAt = ContinuousClock.now
+      let holdSettledAt = NIOLockedValueBox<ContinuousClock.Instant?>(nil)
       let heldCall = Task {
-        do {
-          let result = try await second.call(toolName: "manual.hold", arguments: .object([:]))
-          return result.result.objectValue?["isError"]?.boolValue == true
-        } catch {
-          return true
-        }
+        defer { holdSettledAt.withLockedValue { $0 = .now } }
+        return try await second.call(toolName: "manual.hold", arguments: .object([:]))
       }
+      defer { heldCall.cancel() }
       let calls = URL(fileURLWithPath: starts.path + ".calls")
-      let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-      while !FileManager.default.fileExists(atPath: calls.path) && ContinuousClock.now < deadline {
+      let receiptDeadline = holdStartedAt + .seconds(10)
+      while (try? String(contentsOf: calls, encoding: .utf8)) != "hold\n",
+        ContinuousClock.now < receiptDeadline
+      {
         try await Task.sleep(for: .milliseconds(10))
       }
-      try #require(FileManager.default.fileExists(atPath: calls.path))
-      try await fixture.apply(["disable", "manual"])
+      try #require((try? String(contentsOf: calls, encoding: .utf8)) == "hold\n")
+      let disable = ["disable", "manual"]
+      let disablePreview = try await fixture.json(disable)
+      let digest = try #require(disablePreview.objectValue?["current_digest"]?.stringValue)
+      let heldPID = try #require(try fixture.processIDs(at: starts).last)
+      try #require(Darwin.kill(heldPID, 0) == 0)
+      try #require(holdSettledAt.withLockedValue { $0 == nil })
+      _ = try await fixture.json(disable + ["--apply", "--expected-current-digest", digest])
+      let heldResult = try await heldCall.value.result
+      let settledAt = try #require(holdSettledAt.withLockedValue { $0 })
+      // The downstream request timer starts after the client call begins.
+      #expect(settledAt < holdStartedAt + .milliseconds(requestTimeoutMs))
+      #expect(heldResult.objectValue?["isError"] == .bool(true), "\(heldResult)")
       let allPIDs = try fixture.processIDs(at: starts)
       #expect(allPIDs.count == 4)
       let versions = try String(contentsOfFile: starts.path + ".versions", encoding: .utf8)
@@ -584,7 +604,6 @@ struct MCPRegistrationControlPlaneTests {
       #expect(versions == ["first", "first", "second", "second"])
       try await fixture.waitForExit(allPIDs)
       #expect(try await !second.listTools().contains { $0.name.hasPrefix("manual.") })
-      #expect(await heldCall.value == true)
 
       let disabled = first
       #expect(try await !disabled.listTools().contains { $0.name.hasPrefix("manual.") })

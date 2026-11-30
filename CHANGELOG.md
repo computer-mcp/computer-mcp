@@ -3,3 +3,10 @@
 All notable user-visible changes to Computer MCP are documented here.
 
 ## Unreleased
+
+## 0.1.0 — 2026-11-30
+
+### Added
+
+- Use the macOS app to select projects and manage access in Privacy & Security. Each project has its own read, write and network settings.
+- Create isolated Git worktrees for edits and builds through the Host. Choose which plugins a client can use and which projects their commands can access.

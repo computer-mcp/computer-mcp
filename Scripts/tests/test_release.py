@@ -83,6 +83,26 @@ class Checkpoints(unittest.TestCase):
         self.assertEqual(len([r for r in results if r["stage"] == "build"]), 1)
         self.assertIn("failed", [r["status"] for r in results if r["stage"] == "accept"])
 
+    def test_host_ci_profiles_keep_serial_order_and_stop_at_failed_swift_tests(self):
+        definition = json.loads((release.ROOT / "Scripts/release-checks.json").read_text())
+        for stage in definition["stages"]:
+            code = 1 if stage["id"] == "swift-tests" else 0
+            stage["commands"] = [[sys.executable, "-c", f"raise SystemExit({code})"]]
+        source = ["dependencies", "syntax", "swift-tests", "validation", "interfaces", "documentation"]
+        for profile, expected in {
+            "ci": [*source, "distribution"],
+            "source": source,
+            "ci-sharded": [stage for stage in [*source, "distribution"] if stage != "swift-tests"],
+        }.items():
+            with self.subTest(profile=profile):
+                runner = release.Runner(self.root, self.root / profile, definition, self.root / "trust" / "key",
+                                        source={"commit": "a" * 40}, environment={"toolchain": "one"})
+                self.assertEqual([stage["id"] for stage in runner.selected(profile)], expected)
+                self.assertEqual(runner.run(profile, enforce_source=False), 0 if profile == "ci-sharded" else 1)
+                receipts = {path.stem for path in (runner.run_dir / "receipts").glob("*.json")}
+                self.assertEqual(receipts, set(expected if profile == "ci-sharded" else source[:3]))
+        self.assertEqual(runner.stages["swift-tests"]["timeout_seconds"], 12600)
+
     def test_waiting_for_required_human_action_is_not_pass(self):
         self.definition["stages"][0]["commands"] = [[sys.executable, "-c", "raise SystemExit(75)"]]
         self.assertEqual(self.runner.run("ci", enforce_source=False), 75)

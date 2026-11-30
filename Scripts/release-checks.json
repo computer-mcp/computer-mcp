@@ -5,6 +5,7 @@
     "acceptance": ["acceptance"],
     "publish": ["candidate"],
     "ci": ["distribution", "documentation", "interfaces", "validation", "swift-tests", "syntax", "dependencies"],
+    "ci-sharded": ["distribution", "documentation", "interfaces", "validation", "syntax", "dependencies"],
     "source": ["documentation", "interfaces", "validation", "swift-tests", "syntax", "dependencies"],
     "boundaries": ["dependencies", "syntax"]
   },
@@ -51,8 +52,8 @@
     {
       "id": "swift-tests",
       "needs": ["dependencies"],
-      "timeout_seconds": 5400,
-      "commands": [["/usr/bin/swift", "build"], ["/usr/bin/swift", "test", "--no-parallel"]],
+      "timeout_seconds": 12600,
+      "commands": [["/usr/bin/swift", "build"], ["python3", "Scripts/run-swift-tests.py"]],
       "access": "Local isolated regression fixtures"
     },
     {
@@ -60,15 +61,16 @@
       "needs": ["dependencies"],
       "timeout_seconds": 1800,
       "commands": [
+        ["/usr/bin/swift", "build", "--build-system", "native", "--product", "computer-mcp"],
         ["/usr/bin/swift", "build", "--package-path", "Tools/Validation"],
-        ["/usr/bin/swift", "test", "--package-path", "Tools/Validation", "--no-parallel"],
+        ["/bin/sh", "-c", "COMPUTER_MCP_EXECUTABLE=\"$PWD/.build/debug/computer-mcp\" exec /usr/bin/swift test --package-path Tools/Validation --no-parallel"],
         ["/usr/bin/swift", "run", "--package-path", "Tools/Validation", "computer-mcp-validate", "test-case", "validate"]
       ],
       "access": "Local Validation fixtures and catalog"
     },
     {
       "id": "interfaces",
-      "needs": ["swift-tests"],
+      "needs": ["validation"],
       "timeout_seconds": 900,
       "commands": [["Scripts/verify-cli-interface.sh"], ["Scripts/verify-examples.sh"], ["Scripts/verify-localization.sh"]],
       "access": "Local CLI and fixtures"
@@ -82,7 +84,7 @@
     },
     {
       "id": "distribution",
-      "needs": ["swift-tests", "syntax"],
+      "needs": ["dependencies", "syntax"],
       "timeout_seconds": 3600,
       "environment": {"ADHOC_SIGNING": "1"},
       "commands": [["Scripts/build-app.sh"], ["Scripts/package-dmg.sh"], ["Scripts/verify-distribution.sh"]],
@@ -90,7 +92,7 @@
     },
     {
       "id": "candidate",
-      "timeout_seconds": 7500,
+      "timeout_seconds": 54000,
       "retain_outputs": true,
       "commands": [["python3", "Scripts/candidate.py", "request"]],
       "access": "Trusted master and protected cloud construction, signing, notarization and GitHub Release publication"

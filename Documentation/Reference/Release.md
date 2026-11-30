@@ -329,11 +329,19 @@ Its temporary signing-check tag stays on the runner.
 | Local installation and diagnostics | `install-candidate.py --approve-cutover` and the `acceptance` profile, as above | Exact authenticated candidate, local replacement authorization and native permissions |
 | Cleanup | `python3 Scripts/release.py cleanup --run CHECK_RUN_ID`; add `--apply` after reviewing the preview | Run ownership and authenticated inactive outputs |
 
-`Scripts/release-checks.json` defines shared CI/source checks and optional
-candidate/installed-diagnostic entrypoints. Ordinary CI's `ci` profile covers
-dependency identity, formatting, script/workflow boundaries, Swift and Validation
-tests, interfaces, documentation and development distribution. Local development
-packaging uses `ADHOC_SIGNING=1`; it cannot supply an official release.
+`Scripts/release-checks.json` defines the shared CI and source checks. The
+`ci` profile runs the complete macOS checks serially on `master` pushes and
+manual dispatches. A successful canonical `master` push at the exact candidate
+commit can supply source check receipts to the protected release workflow.
+
+Pull request and merge queue CI run the macOS Swift tests on three independent
+runners. Each runner executes its assigned tests serially. Pull requests apply
+the diff selector and the merge queue runs the full suite. One runner also
+executes the `ci-sharded` profile for dependency identity, formatting,
+script and workflow boundaries, Validation tests, interfaces, documentation,
+and development distribution. The `validate` job checks immutable reports
+from the effective successful attempt of each runner and publishes the joined
+diagnostics. Local development packaging uses `ADHOC_SIGNING=1`.
 
 `cleanup` previews deletion by default. It removes the run's unchanged,
 authenticated, inactive temporary outputs; candidate and installation evidence

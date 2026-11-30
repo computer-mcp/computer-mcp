@@ -21,21 +21,30 @@ jobs:
       image: swift:6.2.4-noble
       # Owned process groups finish only once PID 1 reaps their orphaned members.
       options: --init
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - name: Install SQLite headers and test tools
         run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev python3 zsh
       - name: Build neutral targets
         run: swift build
       - name: Test neutral targets
-        run: swift test --no-parallel
+        env:
+          # File identity tests need exportable handles from the runner filesystem.
+          TMPDIR: ${{ runner.temp }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 Scripts/select-swift-tests.py --base "$PR_BASE"
+          else
+            swift test --no-parallel
+          fi
 
   dependency-gate:
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,21 +59,121 @@ jobs:
             python3 Scripts/version.py check --base "$BASE_COMMIT"
           fi
 
-  validate:
-    needs: dependency-gate
+  macos-tests:
+    name: macOS shard (${{ matrix.shard }})
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [A, B, C]
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 110
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
     steps:
+      - name: Initialize shard diagnostics
+        run: |
+          SHARD_REPORT="$RUNNER_TEMP/swift-shard"
+          mkdir -p "$SHARD_REPORT"
+          printf 'SHARD_REPORT=%s\n' "$SHARD_REPORT" >> "$GITHUB_ENV"
+          printf 'Shard %s, run %s, attempt %s, source %s\n' "${{ matrix.shard }}" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$SHARD_REPORT/started.txt"
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Build the root package
+        shell: bash
+        run: /usr/bin/swift build 2>&1 | tee "$SHARD_REPORT/build.log"
+      - name: Run serial test partition
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 Scripts/swift-test-shards.py run "${{ matrix.shard }}" "$SHARD_REPORT"
       - name: Install gate tooling
+        if: matrix.shard == 'C'
         run: brew install actionlint jq ripgrep
-      - name: Shared release checks
-        run: python3 Scripts/release.py run --run ci --profile ci
+      - name: Run shared release checks
+        if: matrix.shard == 'C'
+        run: python3 Scripts/release.py run --run ci --profile ci-sharded
+      - name: Preserve shared release check history
+        if: always() && matrix.shard == 'C'
+        run: |
+          mkdir -p "$SHARD_REPORT/checks"
+          for path in history logs; do
+            if [[ -d ".agent/releases/ci/$path" ]]; then
+              cp -R ".agent/releases/ci/$path" "$SHARD_REPORT/checks/"
+            fi
+          done
+      - name: Preserve shard reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: swift-shard-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.SHARD_REPORT }}
+          if-no-files-found: error
+
+  validate:
+    if: always()
+    needs: [dependency-gate, linux-core, brand, macos-tests]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'ubuntu-24.04' || 'macos-26' }}
+    # The serial CI stages have 360 minutes of combined deadlines.
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 8 || 360 }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+      SHARDED: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    steps:
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Record prerequisite status
+        if: always()
+        env:
+          PREREQUISITES: ${{ toJSON(needs) }}
+        run: |
+          mkdir -p .agent/releases/ci/shards
+          printf '%s\n' "$PREREQUISITES" > .agent/releases/ci/prerequisites.json
+      - name: Collect and verify macOS shard reports
+        id: shard-reports
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && env.SHARDED == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          python3 Scripts/swift-test-shards.py collect .agent/releases/ci/shards 2>&1 \
+            | tee .agent/releases/ci/shard-join.log
+      - name: Require successful prerequisites
+        if: always()
+        env:
+          LINUX_RESULT: ${{ needs.linux-core.result }}
+          BRAND_RESULT: ${{ needs.brand.result }}
+          DEPENDENCY_RESULT: ${{ needs.dependency-gate.result }}
+          SHARD_RESULT: ${{ needs.macos-tests.result }}
+          REPORT_RESULT: ${{ steps.shard-reports.outcome }}
+        run: |
+          test "$LINUX_RESULT" = success
+          test "$BRAND_RESULT" = success
+          test "$DEPENDENCY_RESULT" = success
+          if [[ "$SHARDED" = true ]]; then
+            test "$SHARD_RESULT" = success
+            test "$REPORT_RESULT" = success
+          else
+            test "$SHARD_RESULT" = skipped
+          fi
+      - name: Install gate tooling
+        if: env.SHARDED == 'false'
+        run: brew install actionlint jq ripgrep
+      - name: Run canonical serial checks
+        if: env.SHARDED == 'false'
+        run: |
+          python3 Scripts/release.py run --run ci --profile ci
+          test -d .agent/releases/ci/history
+          test -d .agent/releases/ci/logs
       - name: Preserve check report and failure history
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -73,8 +182,11 @@ jobs:
           path: |
             .agent/releases/ci/history/
             .agent/releases/ci/logs/
+            .agent/releases/ci/prerequisites.json
+            .agent/releases/ci/shard-join.log
+            .agent/releases/ci/shards/
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: error
 
   brand:
     uses: computer-mcp/.github/.github/workflows/brand-check.yml@f402911abcdfb87ef0c41a2759e8c51387b18935 # master

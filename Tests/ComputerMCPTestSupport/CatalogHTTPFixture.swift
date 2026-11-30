@@ -6,19 +6,32 @@ package final class CatalogHTTPFixture {
   package let process = Process()
   package let origin: URL
   private let termination = DispatchSemaphore(value: 0)
+  private let queuedAt: DispatchTime
+  private let workerStartedAt: DispatchTime
+  private let launchStartedAt: DispatchTime
+  private let launchFinishedAt: DispatchTime
+  private let readyAt: DispatchTime
 
   package static func start(script: String? = nil) async throws -> CatalogHTTPFixture {
     // Process launch and the ready-pipe read are blocking I/O, not cooperative-executor work.
     try await withCheckedThrowingContinuation { continuation in
+      let queuedAt = DispatchTime.now()
       DispatchQueue.global(qos: .userInitiated).async {
-        do { continuation.resume(returning: try CatalogHTTPFixture(script: script)) } catch {
+        let workerStartedAt = DispatchTime.now()
+        do {
+          let fixture = try CatalogHTTPFixture(
+            script: script, queuedAt: queuedAt, workerStartedAt: workerStartedAt)
+          continuation.resume(returning: fixture)
+        } catch {
           continuation.resume(throwing: error)
         }
       }
     }
   }
 
-  private init(script: String? = nil) throws {
+  private init(script: String?, queuedAt: DispatchTime, workerStartedAt: DispatchTime) throws {
+    self.queuedAt = queuedAt
+    self.workerStartedAt = workerStartedAt
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     process.arguments = ["python3", "-u", "-c", script ?? Self.script]
@@ -26,7 +39,9 @@ package final class CatalogHTTPFixture {
     process.standardError = FileHandle.nullDevice
     let termination = termination
     process.terminationHandler = { _ in termination.signal() }
+    launchStartedAt = .now()
     try process.run()
+    launchFinishedAt = .now()
     var line = Data()
     while let byte = try output.fileHandleForReading.read(upToCount: 1), !byte.isEmpty {
       if byte == Data([10]) { break }
@@ -43,15 +58,39 @@ package final class CatalogHTTPFixture {
       throw PluginCatalogError.invalidResponse
     }
     origin = url
+    readyAt = .now()
   }
 
   package func stop() {
-    if process.isRunning { process.terminate() }
+    let stopStartedAt = DispatchTime.now()
+    let isRunning = process.isRunning
+    let statusCheckedAt = DispatchTime.now()
+    if isRunning { process.terminate() }
+    let terminateFinishedAt = DispatchTime.now()
     // Async tests may resume on a different thread from Process.run(). Arm
     // completion before launch instead of entering a different thread's run
     // loop after the process's termination notification has already arrived.
-    if termination.wait(timeout: .now() + .seconds(5)) != .success {
+    let terminated = termination.wait(timeout: .now() + .seconds(5))
+    let stopFinishedAt = DispatchTime.now()
+    if terminated != .success {
       Issue.record("Catalog HTTP fixture did not report termination before its cleanup deadline.")
+    }
+    if stopFinishedAt >= queuedAt + .seconds(2) {
+      func milliseconds(_ start: DispatchTime, _ end: DispatchTime) -> UInt64 {
+        (end.uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+      }
+      let phases = [
+        "queue_ms=\(milliseconds(queuedAt, workerStartedAt))",
+        "setup_ms=\(milliseconds(workerStartedAt, launchStartedAt))",
+        "launch_ms=\(milliseconds(launchStartedAt, launchFinishedAt))",
+        "ready_ms=\(milliseconds(launchFinishedAt, readyAt))",
+        "active_ms=\(milliseconds(readyAt, stopStartedAt))",
+        "status_ms=\(milliseconds(stopStartedAt, statusCheckedAt))",
+        "terminate_ms=\(milliseconds(statusCheckedAt, terminateFinishedAt))",
+        "termination_wait_ms=\(milliseconds(terminateFinishedAt, stopFinishedAt))",
+      ]
+      let message = "CatalogHTTPFixture \(phases.joined(separator: " "))\n"
+      try? FileHandle.standardError.write(contentsOf: Data(message.utf8))
     }
   }
 

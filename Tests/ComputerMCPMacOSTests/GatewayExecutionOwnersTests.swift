@@ -183,7 +183,13 @@ struct GatewayExecutionOwnersTests {
             platform: MacOSPlatform.services(launcher: testExecutionLauncher()),
             bundledPlugins: .init(packages: [], issues: [])))
       }
+      // The cursor sorts by runtime ID. Put the peer first in the paginated results.
+      if runtimes[0].generationID.uuidString < runtimes[1].generationID.uuidString {
+        runtimes.swapAt(0, 1)
+      }
       let current = try #require(runtimes.first)
+      let peerID = runtimes[1].generationID
+      let synchronous = BlockingOperationExecutor(label: "test.gateway-owner-directory")
       var expected = Set<UUID>()
       for (index, runtime) in runtimes.enumerated() {
         for _ in 0..<(index < 2 ? 60 : 1) {
@@ -211,11 +217,23 @@ struct GatewayExecutionOwnersTests {
               invocationContext: .empty)
           }
         }
-        func page(_ extra: [String: JSONValue] = [:]) async throws -> [String: JSONValue] {
+        func page(_ extra: [String: JSONValue] = [:], synchronously: Bool = false) async throws
+          -> [String: JSONValue]
+        {
           var arguments = extra
           arguments["project_id"] = .string("root")
-          let result = try await current.callToolAsync(
-            name: "runtime.owners.list", arguments: .object(arguments), context: .empty)
+          let result: JSONValue
+          if synchronously {
+            result = try await synchronous.perform { [runtimes, arguments] in
+              try GatewayOwnerRouting.$runtimes.withValue(runtimes) {
+                try current.callTool(
+                  name: "runtime.owners.list", arguments: .object(arguments), context: .empty)
+              }
+            }
+          } else {
+            result = try await current.callToolAsync(
+              name: "runtime.owners.list", arguments: .object(arguments), context: .empty)
+          }
           return try #require(
             result.objectValue?["structuredContent"]?.objectValue?["result"]?.objectValue)
         }
@@ -226,12 +244,13 @@ struct GatewayExecutionOwnersTests {
         repeat {
           var arguments: [String: JSONValue] = ["limit": .integer(100)]
           arguments["after"] = after
-          let result = try await page(arguments)
+          let result = try await page(arguments, synchronously: pageCount == 0)
           #expect(try JSONEncoder().encode(JSONValue.object(result)).count <= 132_000)
           let rows = try #require(result["owners"]?.arrayValue)
           #expect(!rows.isEmpty && rows.count < 100)
-          for row in rows {
-            let owner = try GatewayOwnerSelection(row.objectValue?["owner"])
+          let owners = try rows.map { try GatewayOwnerSelection($0.objectValue?["owner"]) }
+          if pageCount == 0 { #expect(owners.contains { $0.runtimeID == peerID }) }
+          for owner in owners {
             #expect(expected.contains(owner.ownershipID))
             #expect(observed.insert(owner.ownershipID).inserted)
           }

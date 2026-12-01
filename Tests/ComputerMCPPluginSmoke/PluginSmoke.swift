@@ -232,15 +232,15 @@ private enum PluginSmoke {
       let result: GatewayCallReport
       switch request.call.kind {
       case .mcp:
-        let catalog = try await client.call(
-          toolName: "mcp.tools.list", arguments: .object(["server": .string(registration)]))
+        var scope = ["server": JSONValue.string(registration)]
+        scope["project_id"] = worktreeID
+        let catalog = try await client.call(toolName: "mcp.tools.list", arguments: .object(scope))
         if catalog.result.objectValue?["isError"]?.boolValue == true {
           result = catalog
         } else {
-          var call: [String: JSONValue] = [
-            "server": .string(registration), "tool": .string(tool), "arguments": .object(arguments),
-          ]
-          call["project_id"] = worktreeID
+          var call = scope
+          call["tool"] = .string(tool)
+          call["arguments"] = .object(arguments)
           result = try await client.call(toolName: "mcp.tools.call", arguments: .object(call))
         }
       case .cli:

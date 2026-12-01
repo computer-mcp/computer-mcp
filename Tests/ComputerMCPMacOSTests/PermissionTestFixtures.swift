@@ -2,6 +2,7 @@ import ComputerMCPConfiguration
 import ComputerMCPControlPlane
 import ComputerMCPCore
 import ComputerMCPMacOS
+import ComputerMCPMacOSTestSupport
 import ComputerMCPPermissions
 import ComputerMCPPersistence
 import ComputerMCPPlatform
@@ -89,23 +90,15 @@ func fixtureConsentedContext(
 }
 
 func fixturePermissionDatabase(path: String) throws -> GatewayDatabase {
-  let database = try GatewayDatabase(connection: GatewayDatabaseFixture.open(path: path))
-  _ = database.permissionStore(counter: TestAuthorizationEpochCounter.shared(forDatabasePath: path))
-  return database
+  try ComputerMCPMacOSTestSupport.fixturePermissionDatabase(path: path)
 }
 
 func fixturePermissionControl(
   database: GatewayDatabase, configuration: GatewayConfiguration = .init(),
   platform: PlatformServices = MacOSPlatform.services(launcher: testExecutionLauncher())
 ) throws -> PermissionControlService {
-  let ids = Set(GatewayProfileID.builtIns + configuration.profiles.map { $0.grant.id })
-  try database.bootstrapPermissionProfiles(ids.map { configuration.profileGrant(for: $0) })
-  let runtime = try database.permissionRuntime(platform: platform)
-  let owner = try GatewayPermissionOwner(
-    context: .init(
-      caller: .localApp, profileID: .localAdmin,
-      trustedPrincipalID: "fixture-owner"), validate: {})
-  return PermissionControlService(service: runtime.service, owner: { owner })
+  try ComputerMCPMacOSTestSupport.fixturePermissionControl(
+    database: database, configuration: configuration, platform: platform)
 }
 
 /// Runs only the non-repository Git-layout probe; the host performs actual file writes.

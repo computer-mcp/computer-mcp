@@ -1,0 +1,27 @@
+name: Provision plugin test Host
+description: Restore or build the isolated macOS plugin fixture at the checked-out Host commit
+runs:
+  using: composite
+  steps:
+    - name: Identify Host and toolchain
+      id: host
+      shell: bash
+      run: |
+        root=$(git -C "$GITHUB_ACTION_PATH" rev-parse --show-toplevel)
+        echo "revision=$(git -C "$root" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "root=$root" >> "$GITHUB_OUTPUT"
+        toolchain=$(xcodebuild -version | tail -1 | awk '{print $NF}')
+        echo "build=$(sw_vers -buildVersion)-$toolchain" >> "$GITHUB_OUTPUT"
+    - name: Restore prepared Host
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/plugin-smoke
+        key: plugin-smoke-${{ runner.os }}-${{ runner.arch }}-${{ steps.host.outputs.build }}-${{ steps.host.outputs.revision }}
+    - name: Verify or build Host fixture
+      shell: bash
+      env:
+        HOST_SOURCE: ${{ steps.host.outputs.root }}
+        HOST_REVISION: ${{ steps.host.outputs.revision }}
+      run: |
+        fixture=$(python3 "$HOST_SOURCE/Scripts/provision-plugin-smoke.py" "$HOST_REVISION" "$RUNNER_TEMP/plugin-smoke")
+        echo "COMPUTER_MCP_TEST_HOST=$fixture" >> "$GITHUB_ENV"

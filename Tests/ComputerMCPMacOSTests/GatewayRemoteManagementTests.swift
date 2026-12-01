@@ -1,5 +1,6 @@
 import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPMacOS
+import ComputerMCPMacOSTestSupport
 import ComputerMCPPlatform
 import ComputerMCPPlatformPOSIX
 import ComputerMCPSandbox

@@ -1,3 +1,4 @@
+import ComputerMCPMacOSTestSupport
 import ComputerMCPPermissions
 import ComputerMCPSandbox
 import ComputerMCPTestSupport

@@ -9,12 +9,13 @@ Accepted.
 The gateway implementation is split into SwiftPM targets arranged in layers. A
 target depends only on targets in lower layers, or on lower targets within its
 own layer as listed below. The App and CLI ship with a private execution bootstrap.
-A test executable verifies privacy responsibility under Launch Services; it is not
-bundled. Swift targets keep `package` access; no declaration is `public`.
+The private execution probe verifies privacy responsibility under Launch Services.
+The standalone plugin smoke runner reuses the App control plane and gateway.
+Both executables are for tests. Swift targets keep `package` access; no declaration is `public`.
 
 | Layer | Targets | Platform |
 | --- | --- | --- |
-| Front ends | `ComputerMCPApp`, `computer-mcp`; test executable `ComputerMCPExecutionProbe` | macOS |
+| Front ends | `ComputerMCPApp`, `computer-mcp`; test executables `ComputerMCPExecutionProbe`, `computer-mcp-plugin-smoke` | macOS |
 | Composition root | `ComputerMCPMacOS` | macOS |
 | Composition | `ComputerMCPControlPlane`, `ComputerMCPGateway` | neutral |
 | Capabilities | `ComputerMCPToolKit`; tool domains `ComputerMCPToolsMCP`, `ComputerMCPToolsCLI`, `ComputerMCPToolsFiles`, `ComputerMCPToolsProject`, `ComputerMCPToolsStructured`, `ComputerMCPToolsGit`, `ComputerMCPToolsShell`, `ComputerMCPToolsSkills`, `ComputerMCPToolsSystem`; `ComputerMCPPlugins`, `ComputerMCPAuthorization`; `ComputerMCPComputerUse` | neutral; ComputerUse macOS |
@@ -177,3 +178,6 @@ cycles, no upward edges and no neutral target that depends on a Darwin target.
   Darwin execution backend and locates the private bootstrap for integration
   tests. Production neutral modules and `ComputerMCPTestSupport` retain their
   platform-independent dependencies.
+- `ComputerMCPFixtureSupport` holds platform-neutral fixture helpers shared with
+  the standalone plugin smoke runner. `ComputerMCPMacOSTestSupport` composes
+  the App control fixture for the runner and macOS integration tests.

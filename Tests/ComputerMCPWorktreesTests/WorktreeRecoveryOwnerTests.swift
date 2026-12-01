@@ -1,9 +1,11 @@
 import ComputerMCPPersistence
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeRecoveryOwnerTests {
   @Test func liveReleaseUsesExactReviewAndCannotPassAReservedWriter() throws {
     try fixture { directory in

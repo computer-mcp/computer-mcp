@@ -1,8 +1,10 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeInventoryTests {
   @Test func changedSharedObjectLayoutRefusesExistingServiceReads() throws {
     try fixture { directory in

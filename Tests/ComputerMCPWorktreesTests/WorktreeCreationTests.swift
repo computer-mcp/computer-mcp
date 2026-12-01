@@ -1,9 +1,11 @@
 import ComputerMCPPersistence
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeCreationTests {
   @Test func sharedStorageRecognizesEachRepositorysVerifiedContent() throws {
     try fixture { directory in

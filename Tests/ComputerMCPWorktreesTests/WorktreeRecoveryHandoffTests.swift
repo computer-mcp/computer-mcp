@@ -1,3 +1,4 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
@@ -121,6 +122,7 @@ private final class HandoffSourceGuards {
   }
 }
 
+@Suite(.nativeIntegration)
 struct WorktreeRecoveryHandoffTests {
   @Test(arguments: [false, true])
   func retentionPrecedesSourceInstallationAndAuthorityDenial(deny: Bool) throws {

@@ -1,11 +1,12 @@
 import ComputerMCPPlatformPOSIX
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
 struct RepositoryLockTests {
-  @Test func crossProcessHolderExcludesRepositoryAdmission() throws {
+  @Test(.nativeIntegration) func crossProcessHolderExcludesRepositoryAdmission() throws {
     try fixture { root in
       let initial = try RepositoryLock(commonDirectory: root, owner: .init(), timeout: .zero)
       initial.release()

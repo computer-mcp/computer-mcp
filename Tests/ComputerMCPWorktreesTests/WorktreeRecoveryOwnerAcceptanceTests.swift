@@ -1,4 +1,5 @@
 import ComputerMCPPersistence
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
@@ -10,6 +11,7 @@ import Testing
   import Glibc
 #endif
 
+@Suite(.nativeIntegration)
 struct WorktreeRecoveryOwnerAcceptanceTests {
   @Test func readOnlyReviewAndUnsubmittedLookupDoNotCreateFiles() throws {
     try fixture { directory in

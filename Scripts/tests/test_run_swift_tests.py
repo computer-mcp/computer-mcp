@@ -13,7 +13,7 @@ SPEC.loader.exec_module(swift_tests)
 
 
 class SwiftTestPartition(unittest.TestCase):
-    def test_serial_configurations_share_one_exact_selector(self):
+    def test_parallel_debug_and_serial_release_share_one_exact_selector(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")
         with tempfile.TemporaryDirectory() as work, patch.dict("os.environ", {"RELEASE_WORK_DIR": work}):
             def swift(command, *, check):
@@ -28,7 +28,7 @@ class SwiftTestPartition(unittest.TestCase):
             with patch.object(swift_tests.subprocess, "run", side_effect=swift) as invoke:
                 swift_tests.main()
             debug, optimized = (call.args[0] for call in invoke.call_args_list)
-            self.assertEqual(debug[:-1], ["/usr/bin/swift", "test", "--no-parallel", "--configuration", "debug", "--skip"])
+            self.assertEqual(debug[:-1], ["/usr/bin/swift", "test", "--configuration", "debug", "--skip"])
             selector = debug[-1]
             self.assertEqual(optimized[:-1], [
                 "/usr/bin/swift", "test", "--no-parallel", "--configuration", "release", "--build-system", "swiftbuild",
@@ -38,6 +38,13 @@ class SwiftTestPartition(unittest.TestCase):
             self.assertRegex(swift_tests.OPTIMIZED_TEST + "/Source.swift:1:1", selector)
             self.assertIsNone(re.search(selector, f"{module_suite}/{method[:-2]}Suffix()"))
             self.assertEqual(list(Path(work).iterdir()), [])
+
+    def test_debug_failure_stops_before_release(self):
+        error = swift_tests.subprocess.CalledProcessError(1, ["swift", "test"])
+        with patch.object(swift_tests, "run_tests", side_effect=error) as run:
+            with self.assertRaises(swift_tests.subprocess.CalledProcessError):
+                swift_tests.main()
+        run.assert_called_once()
 
     def test_optimized_only_run_requires_exactly_one_passing_case(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")

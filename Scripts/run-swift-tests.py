@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the shared macOS Swift tests with the capacity case optimized."""
+"""Run the full macOS Swift test suite with the capacity case optimized."""
 
 import argparse
 import os
@@ -21,17 +21,18 @@ OPTIMIZED_PATTERN = "^" + re.escape(OPTIMIZED_TEST) + r"(?:/|$)"
 
 
 def run_tests(*arguments):
-    command = ["/usr/bin/swift", "test", "--no-parallel", *arguments]
+    command = ["/usr/bin/swift", "test", *arguments]
     print(shlex.join(command), flush=True)
     subprocess.run(command, check=True)
 
 
 def main(optimized_only=False):
     if not optimized_only:
+        # SwiftPM defaults to serial XCTest and parallel Swift Testing.
         run_tests("--configuration", "debug", "--skip", OPTIMIZED_PATTERN)
     with tempfile.TemporaryDirectory(prefix="swift-test-", dir=os.environ.get("RELEASE_WORK_DIR")) as temporary:
         report = Path(temporary) / "optimized.xml"
-        run_tests(*optimized_arguments(report))
+        run_tests("--no-parallel", *optimized_arguments(report))
         verify_optimized(report)
 
 

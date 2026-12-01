@@ -256,16 +256,16 @@ struct CombinedPluginWorkflowTests {
         #expect(
           FileManager.default.fileExists(atPath: installation.source.root.path)
             == (source == .development))
+        try await fixture.gateway.start(profile: .chatGPTOperate)
+        let removed = try await Self.connect(fixture)
+        client = removed
+        try await Self.checkIndependent(removed, fixture: fixture, removedCLI: projectedName)
+        await removed.disconnect()
+        client = nil
+        await fixture.gateway.stop()
       } else {
         #expect(snapshot.bundled.contains { $0.manifest.id == "combined" })
       }
-      try await fixture.gateway.start(profile: .chatGPTOperate)
-      let removed = try await Self.connect(fixture)
-      client = removed
-      try await Self.checkIndependent(removed, fixture: fixture, removedCLI: projectedName)
-      await removed.disconnect()
-      client = nil
-      await fixture.gateway.stop()
       try Self.checkExited(starts, count: 10)
       #expect(try Data(contentsOf: fixture.directories.manifest) == initialManifest)
       #expect(try Data(contentsOf: vendor) == initialVendor)

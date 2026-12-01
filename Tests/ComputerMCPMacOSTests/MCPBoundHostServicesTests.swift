@@ -590,6 +590,13 @@ struct MCPBoundHostServicesTests {
     #expect(records.map(\.projectID) == [projectID])
     #expect(records.first?.provenance.worktreeID.uuidString.lowercased() == operationID)
 
+    // Both provision routes reach the same host operation. Continue through inventory,
+    // recovery and removal once using the now-published worktree.
+    if generic {
+      await fixture.close()
+      return
+    }
+
     try await fixture.refresh()
     // A linked checkout made outside the host lifecycle is foreign inventory.
     _ = try HostFixtureGit(home: fixture.root).run(

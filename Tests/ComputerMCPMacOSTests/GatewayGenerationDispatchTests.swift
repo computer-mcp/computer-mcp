@@ -1959,31 +1959,39 @@ struct GatewayGenerationDispatchTests {
   }
 
   @Test(
-    .timeLimit(.minutes(1)), arguments: [false, true], ["plugin", "register", "repair", "manifest"])
-  func listenerStopJoinsConfigurationPublication(cancel: Bool, change: String) async throws {
-    let project = change != "plugin"
+    .timeLimit(.minutes(1)),
+    arguments: [
+      (false, PublicationChange.plugin), (false, .register), (false, .repair), (false, .manifest),
+      // Cancellation at runtime preparation is shared. Repair also resolves the selected folder
+      // before it prepares any runtime.
+      (true, .plugin), (true, .repair),
+    ])
+  func listenerStopJoinsConfigurationPublication(cancel: Bool, change: PublicationChange)
+    async throws
+  {
     let bookmark = GatedBookmarkService()
     let fixture = try GenerationFixture(bookmarkService: bookmark)
     defer { fixture.removeFiles() }
     try await fixture.activate(version: 1)
     try await fixture.service.start(profile: .chatGPTOperate)
     let client = try await fixture.connect()
-    var manifestCandidate = try await fixture.control.activeConfiguration()
-    manifestCandidate.server.name = "published"
-    let manifest = try manifestCandidate.exportedTOML()
-    let addedRoot = fixture.root.appendingPathComponent("added")
-    try FileManager.default.createDirectory(at: addedRoot, withIntermediateDirectories: true)
+    let originalName = try await fixture.control.activeConfiguration().server.name
     bookmark.arm()
     let mutation = Task {
-      if change == "manifest" {
+      switch change {
+      case .manifest:
+        var candidate = try await fixture.control.activeConfiguration()
+        candidate.server.name = "published"
         _ = try await fixture.service.changeManifest(
-          manifest, expectedDigest: try await fixture.control.configurationDigest())
-      } else if change == "repair" {
+          candidate.exportedTOML(), expectedDigest: try await fixture.control.configurationDigest())
+      case .repair:
         _ = try await fixture.service.changeProjects(
           .repair(id: "fixture", root: fixture.root, displayName: nil))
-      } else if project {
+      case .register:
+        let addedRoot = fixture.root.appendingPathComponent("added")
+        try FileManager.default.createDirectory(at: addedRoot, withIntermediateDirectories: true)
         _ = try await fixture.service.changeProjects(.register(addedRoot, displayName: "Added"))
-      } else {
+      case .plugin:
         _ = try await fixture.service.changePlugins(
           .enabled(pluginID: "future-plugin", true), expectedRevision: 0)
       }
@@ -2000,8 +2008,13 @@ struct GatewayGenerationDispatchTests {
       }
       await stopping.value
       #expect(await fixture.service.snapshot().state == .stopped)
-      #expect(try fixture.database.pluginStoreSnapshot().revision == (cancel || project ? 0 : 1))
-      #expect(try fixture.database.projects().count == (change == "register" && !cancel ? 2 : 1))
+      #expect(
+        try fixture.database.pluginStoreSnapshot().revision
+          == (change == .plugin && !cancel ? 1 : 0))
+      #expect(try fixture.database.projects().count == (change == .register && !cancel ? 2 : 1))
+      #expect(
+        try await fixture.control.activeConfiguration().server.name
+          == (change == .manifest && !cancel ? "published" : originalName))
       #expect(try fixture.pids().allSatisfy { !alive($0) })
       await client.disconnect()
       try await fixture.service.start(profile: .chatGPTOperate)

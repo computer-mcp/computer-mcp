@@ -32,12 +32,6 @@ struct MCPHostInvocationTests {
     let database = fixture.database
     let context = InvocationContext(session: fixture.session)
     let providerHost = try #require(fixture.providerHost)
-    let metrics = MCPInvocationCapacityMetrics()
-    try database.configuredPermissionStore().readWithDatabase { database, _ in
-      database.trace(options: [.statement, .profile]) { metrics.observe($0) }
-    }
-    metrics.phase("background calls")
-    defer { print(metrics.report()) }
     let loopStarted = ContinuousClock.now
     var completedBackgroundCalls = 0
     var lastCompletionElapsed = Duration.zero
@@ -73,11 +67,9 @@ struct MCPHostInvocationTests {
         }
       }
       phase = "observing 257 retained resources"
-      metrics.phase(phase)
       try await Self.waitForResourceCount(257, runtime: runtime)
       try providerHost.assertIndependentCalls(257)
       phase = "first retained callback"
-      metrics.phase(phase)
       let replay = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.arguments(tool: "replay"), context: context)
       let original = try #require(
@@ -86,14 +78,11 @@ struct MCPHostInvocationTests {
       #expect(original["registration_id"] == .string("provider"))
       #expect(original["host_action"] == .string("diagnostics.snapshot"))
       phase = "derive response"
-      metrics.phase(phase)
       _ = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.arguments(tool: "derive"), context: context)
       phase = "derive observation settlement"
-      metrics.phase(phase)
       try await Self.waitForResourceCount(1, runtime: runtime, timeout: .seconds(90))
       phase = "verifying derived lineage"
-      metrics.phase(phase)
       let derived = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.arguments(tool: "replay"), context: context)
       #expect(
@@ -117,12 +106,10 @@ struct MCPHostInvocationTests {
         try runtime.requireHostInvocation(projectID: "fixture", origin: "other", id: retainedID)
       }
       phase = "finishing retained work"
-      metrics.phase(phase)
       _ = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.arguments(tool: "finish"), context: context)
       try await Self.waitForResourceCount(0, runtime: runtime)
       phase = "checking completed invocation replay"
-      metrics.phase(phase)
       let expired = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.arguments(tool: "replay"), context: context)
       #expect(Self.payload(expired).objectValue?["isError"] == .bool(true))
@@ -137,7 +124,6 @@ struct MCPHostInvocationTests {
       #expect(completed.requestLeaseIDs.isEmpty && completed.workLeaseIDs.isEmpty)
     } catch {
       let failedElapsed = loopStarted.duration(to: .now)
-      metrics.phase("diagnostic capture")
       let snapshot: String
       do {
         snapshot = try Self.capacityFailureSnapshot(
@@ -148,19 +134,13 @@ struct MCPHostInvocationTests {
       Issue.record(
         "Host invocation failed during \(phase) after \(failedElapsed); completed \(completedBackgroundCalls)/257 background calls, last completion at \(lastCompletionElapsed); timings: \(loopTimings.joined(separator: ", ")); provider transitions: \(providerTransitions.joined(separator: ", ")); \(snapshot)"
       )
-      print(metrics.report())
-      metrics.phase("runtime shutdown including directory detach and lifetime shutdown")
       await runtime.shutdown()
-      metrics.phase("provider owner cleanup")
       do { try await providerHost.finishAfterRuntimeShutdown() } catch let cleanupError {
         Issue.record("Background provider cleanup failed: \(cleanupError)")
       }
       throw error
     }
-    print(metrics.report())
-    metrics.phase("runtime shutdown including directory detach and lifetime shutdown")
     await runtime.shutdown()
-    metrics.phase("provider owner cleanup")
     try await providerHost.finishAfterRuntimeShutdown()
     #expect(runtime.ownedWork.snapshot.isEmpty)
   }

@@ -245,7 +245,8 @@ macOS and Linux. `ComputerMCPPluginsDarwinTests` covers native archive handling,
 application lookup and current macOS package activation/compatibility. Plugin tests
 that exercise macOS runtime assembly and control-plane workflows run in
 `ComputerMCPMacOSTests`.
-Their shared fixtures in `ComputerMCPTestSupport` use injected directory services
+That test product builds both the CLI and its private execution bootstrap.
+Shared plugin fixtures in `ComputerMCPTestSupport` use injected directory services
 and application lookup substitutes.
 
 `ComputerMCPTestSupport` uses `ComputerMCPPersistence` to seed standalone test

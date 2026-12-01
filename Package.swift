@@ -594,7 +594,7 @@ let neutralTargets: [Target] =
           "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPWorktrees",
           "ComputerMCPSandbox", "ComputerMCPPermissions",
-          "computer-mcp",
+          "computer-mcp", "computer-mcp-execution-bootstrap",
           "ComputerMCPComputerUse",
           "ComputerMCPControlPlane",
           "ComputerMCPConfiguration",

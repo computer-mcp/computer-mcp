@@ -52,6 +52,8 @@ For pull requests, Linux and macOS select root Swift tests from the diff between
 the PR base commit and the checked-out merge result. Preview that selection
 locally with `python3 Scripts/select-swift-tests.py --base <base-commit> --list-only`.
 Omit `--list-only` to run it. Changes with uncertain impact run the full suite.
+Shared Swift test support changes select test targets through the SwiftPM
+dependency graph.
 
 Pull request and merge queue CI distribute selected macOS Swift tests across
 three independent runners. The merge queue selects the full suite. One runner

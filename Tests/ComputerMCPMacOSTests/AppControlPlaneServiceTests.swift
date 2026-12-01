@@ -1,3 +1,4 @@
+import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPDownstream
 import ComputerMCPMacOS
 import ComputerMCPPermissions

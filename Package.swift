@@ -404,6 +404,10 @@ let neutralTargets: [Target] =
         .product(name: "Crypto", package: "swift-crypto"),
       ],
       path: "Tests/ComputerMCPTestSupport", resources: [.copy("Fixtures")]),
+    .target(
+      name: "ComputerMCPCatalogHTTPTestSupport",
+      dependencies: ["ComputerMCPPlugins"],
+      path: "Tests/ComputerMCPCatalogHTTPTestSupport"),
     .testTarget(
       name: "ComputerMCPTransportTests",
       dependencies: [
@@ -587,6 +591,7 @@ let neutralTargets: [Target] =
       .testTarget(
         name: "ComputerMCPMacOSTests",
         dependencies: [
+          "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPWorktrees",
           "ComputerMCPSandbox", "ComputerMCPPermissions",
           "computer-mcp",
@@ -680,6 +685,7 @@ let neutralTargets: [Target] =
       .testTarget(
         name: "ComputerMCPPluginsDarwinTests",
         dependencies: [
+          "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPPlugins", "ComputerMCPCore", "ComputerMCPConfiguration",
           "ComputerMCPPlatform",
           "ComputerMCPPlatformDarwin", "ComputerMCPProcess", "ComputerMCPTransport",
@@ -691,6 +697,7 @@ let neutralTargets: [Target] =
         name: "ComputerMCPAppTests",
         dependencies: [
           "ComputerMCPAuthorization",
+          "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPPlugins",
           "ComputerMCPApp", "ComputerMCPControlPlane", "ComputerMCPGateway",
           "ComputerMCPMacOS",

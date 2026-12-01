@@ -109,6 +109,7 @@ package product and does not install or bundle vendor binaries.
 | `Resources/ComputerMCPApp/` | Bundle metadata, entitlements and the imported App icon document |
 | `Tests/` | Swift Testing component, policy, transport, App, and provider tests in `Tests/<Target>Tests/` |
 | `Tests/ComputerMCPTestSupport/` | Neutral helpers shared by test targets; package checks reject any non-test target that depends on it |
+| `Tests/ComputerMCPCatalogHTTPTestSupport/` | Loopback HTTP server and download scripts for catalog and plugin tests |
 | `Tools/Validation/` | Independent Test Case catalog, probes, fixtures, evidence correlation, and reports |
 | `Sources/ComputerMCPGateway/ComputerMCPGateway.docc/` | Internal target documentation |
 | `Examples/` | Standalone development and dogfood manifests |

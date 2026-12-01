@@ -1,4 +1,5 @@
 import AppKit
+import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPMacOS
 import ComputerMCPPermissions
 import ComputerMCPProcess

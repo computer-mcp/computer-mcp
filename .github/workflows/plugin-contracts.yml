@@ -31,10 +31,7 @@ jobs:
                 .github/plugin-test-consumers.json .github/workflows/{ci,plugin-contracts,release-gate}.yml \
                 .github/actions/provision-plugin-smoke Scripts/provision-plugin-smoke.py Scripts/verify-package-smoke.py \
                 Documentation/Reference/{HostServices,PluginPackages}.md Tests/ComputerMCPPluginSmoke Tests/ComputerMCPMacOSTestSupport \
-                Sources/{CDarwinExecution,ComputerMCPExecutionBootstrap,ComputerMCPSandbox,ComputerMCPPermissions,ComputerMCPPlugins,ComputerMCPWorktrees} \
-                Sources/{ComputerMCPComputerUse,ComputerMCPDownstream,ComputerMCPToolsCLI,ComputerMCPToolsMCP} \
-                'Sources/**/*Plugin*' 'Sources/**/*HostService*' 'Sources/**/*Vendor*' 'Sources/**/*Execution*' \
-                'Sources/ComputerMCPGateway/MCPHost*' 'Sources/ComputerMCPControlPlane/AppControlPlanePermissions*'; then
+                Sources ':(exclude)Sources/ComputerMCPApp/**'; then
               required=false
             elif [[ "$?" != 1 ]]; then
               exit 1
@@ -85,6 +82,8 @@ jobs:
           path: |
             ${{ runner.temp }}/interop/receipt.json
             ${{ runner.temp }}/interop/cases*.json
+            ${{ runner.temp }}/interop/*/receipt.json
+            ${{ runner.temp }}/interop/*/cases.json
             ${{ runner.temp }}/interop/case-evidence/*.json
             ${{ runner.temp }}/interop/runtime/report.json
           if-no-files-found: error

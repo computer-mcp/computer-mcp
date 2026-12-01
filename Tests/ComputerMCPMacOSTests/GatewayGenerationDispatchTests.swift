@@ -26,7 +26,7 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
-@Suite(.nativeIntegration, .serialized)
+@Suite(.nativeIntegration)
 struct GatewayGenerationDispatchTests {
 
   @Test(.timeLimit(.minutes(1)))

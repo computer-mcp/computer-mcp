@@ -20,6 +20,38 @@ import Testing
 @Suite
 
 final class GatewayDatabaseTests {
+  @Test func seededFixtureFilesStartWithIndependentAuthority() throws {
+    let directory = try ScopedTemporaryDirectory()
+    let firstPath = directory.url.appendingPathComponent("first.sqlite").path
+    let secondPath = directory.url.appendingPathComponent("second.sqlite").path
+    let first = try fixturePermissionDatabase(path: firstPath)
+    let second = try fixturePermissionDatabase(path: secondPath)
+
+    let identities = try [first, second].map { fixture in
+      try fixture.connection.writer.read { (database: Database) throws -> Void in
+        #expect(try PermissionLedgerRecord.load(database) == nil)
+        #expect(try Int.fetchOne(database, sql: "PRAGMA synchronous") == 2)
+        #if os(macOS)
+          #expect(try Int.fetchOne(database, sql: "PRAGMA fullfsync") == 1)
+        #endif
+      }
+      try fixture.configuredPermissionStore().readWithDatabase { _, _ in }
+      return try fixture.connection.writer.read { database in
+        try #require(try PermissionLedgerRecord.load(database))
+      }
+    }
+    #expect(identities[0].databaseID != identities[1].databaseID)
+    #expect(identities[0].epoch != identities[1].epoch)
+
+    try first.saveProject(.init(id: "first", displayName: "First", rootPath: directory.url.path))
+    #expect(try second.projects().isEmpty)
+    let reopened = try fixturePermissionDatabase(path: firstPath)
+    #expect(try reopened.projects().map(\.id) == ["first"])
+    try reopened.connection.writer.read { (database: Database) throws -> Void in
+      #expect(try PermissionLedgerRecord.load(database)?.databaseID == identities[0].databaseID)
+    }
+  }
+
   @Test func worktreeStorageComesOnlyFromDurableComposition() throws {
     let memory = try GatewayDatabase(inMemory: ())
     #expect(memory.worktreeStorage == nil)

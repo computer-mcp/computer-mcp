@@ -248,6 +248,11 @@ that exercise macOS runtime assembly and control-plane workflows run in
 Their shared fixtures in `ComputerMCPTestSupport` use injected directory services
 and application lookup substitutes.
 
+`ComputerMCPTestSupport` uses `ComputerMCPPersistence` to seed standalone test
+databases with the current schema. Each fixture opens its own file through the
+normal gateway connection. Schema migration tests open their source databases
+directly.
+
 The release scripts assemble the SwiftPM App executable and embedded CLI into a
 standard `.app`, sign both code objects, and package the bundle in a DMG.
 The [Release Reference](../Reference/Release.md) owns protected candidate

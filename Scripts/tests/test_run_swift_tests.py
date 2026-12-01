@@ -29,14 +29,19 @@ class SwiftTestPartition(unittest.TestCase):
             with patch.object(swift_tests.subprocess, "run", side_effect=swift) as invoke:
                 swift_tests.main()
             commands = [call.args[0] for call in invoke.call_args_list]
-            self.assertEqual(len(commands), 4)
-            macos = next(command for command in commands if "debug" in command and "--test-product" in command)
-            debug = next(command for command in commands if "debug" in command and "--skip" in command and command != macos)
+            self.assertEqual(len(commands), 7)
+            macos = next(command for command in commands if "--scratch-path" in command and "debug" in command)
+            debug = next(command for command in commands if "--skip" in command and command != macos)
             xctest = next(command for command in commands if "--disable-swift-testing" in command)
             optimized = next(command for command in commands if "release" in command)
             prefix = ["/usr/bin/swift", "test", "--configuration", "debug", "--build-system", "swiftbuild"]
+            deferred = ("ComputerMCPWorktreesTests", "ComputerMCPToolsFilesTests", "ComputerMCPPlatformDarwinTests")
+            excluded = "|".join((swift_tests.MACOS_PRODUCT, *deferred))
             self.assertEqual(debug, [
-                *prefix, "--disable-xctest", "--skip", rf"^{swift_tests.MACOS_PRODUCT}(?:[./]|$)",
+                *prefix, "--disable-xctest", "--skip", rf"^(?:{excluded})(?:[./]|$)",
+            ])
+            self.assertEqual(commands[-4:-1], [
+                [*prefix, "--test-product", product, "--disable-xctest"] for product in deferred
             ])
             self.assertEqual(xctest, [*prefix, "--no-parallel", "--disable-swift-testing"])
             selector = macos[-1]
@@ -72,7 +77,7 @@ class SwiftTestPartition(unittest.TestCase):
             with self.assertRaises(swift_tests.subprocess.CalledProcessError):
                 swift_tests.main()
             self.assertTrue(macos_finished.is_set())
-            optimized.assert_not_called()
+            optimized.assert_called_once()
 
     def test_optimized_only_run_requires_exactly_one_passing_case(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")

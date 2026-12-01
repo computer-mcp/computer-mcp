@@ -16,9 +16,10 @@ Scripts/build-app.sh
 Use macOS 14 or newer with Swift 6.2 or newer. Standalone development modes run
 from SwiftPM; production lifecycle is owned by the App bundle.
 
-The full macOS runner runs the macOS integration product alongside the remaining
-Debug Swift Testing products, then runs XCTest serially. The integration product
-and the single Release capacity case each use a separate SwiftPM scratch directory.
+The full macOS runner starts the macOS Debug integration product and the single
+Release capacity case in separate SwiftPM scratch directories. Most Debug products
+start after the capacity case. Worktrees, file tools, and Darwin platform tests
+run after the macOS integration product finishes. XCTest runs serially.
 
 Apply `.nativeIntegration` to suites or functions that launch native
 subprocesses or exercise their ownership receipts. Up to four of these

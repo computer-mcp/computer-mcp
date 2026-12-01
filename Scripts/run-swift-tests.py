@@ -14,6 +14,9 @@ import xml.etree.ElementTree as ET
 
 
 MACOS_PRODUCT = "ComputerMCPMacOSTests"
+DEFERRED_DEBUG_PRODUCTS = (
+    "ComputerMCPWorktreesTests", "ComputerMCPToolsFilesTests", "ComputerMCPPlatformDarwinTests",
+)
 OPTIMIZED_TEST = (
     f"{MACOS_PRODUCT}.MCPHostInvocationTests/"
     "backgroundWorkKeepsExactContextThroughDerivedWorkAndReleasesItAtCompletion()"
@@ -43,12 +46,16 @@ def main(optimized_only=False):
                 run_tests, *DEBUG_BUILD, "--scratch-path", str(MACOS_SCRATCH),
                 "--test-product", MACOS_PRODUCT, "--disable-xctest", "--skip", OPTIMIZED_PATTERN,
             )
-            run_tests(*DEBUG_BUILD, "--disable-xctest", "--skip", rf"^{MACOS_PRODUCT}(?:[./]|$)")
-            run_tests(*DEBUG_BUILD, "--no-parallel", "--disable-swift-testing")
-            if macos.done():
-                macos.result()
             run_optimized(report)
+            excluded = "|".join((MACOS_PRODUCT, *DEFERRED_DEBUG_PRODUCTS))
+            run_tests(*DEBUG_BUILD, "--disable-xctest", "--skip", rf"^(?:{excluded})(?:[./]|$)")
             macos.result()
+
+        # Run Git, archive scalability and process ownership checks after the
+        # macOS integration product has finished launching native processes.
+        for product in DEFERRED_DEBUG_PRODUCTS:
+            run_tests(*DEBUG_BUILD, "--test-product", product, "--disable-xctest")
+        run_tests(*DEBUG_BUILD, "--no-parallel", "--disable-swift-testing")
 
 
 def run_optimized(report):

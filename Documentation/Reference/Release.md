@@ -331,11 +331,11 @@ Its temporary signing-check tag stays on the runner.
 
 `Scripts/release-checks.json` defines the shared CI and source checks. The
 `ci` profile runs its macOS check stages in sequence on `master` pushes and
-manual dispatches. Full Debug runs in this profile and in local development
-run the macOS integration product alongside the remaining Swift Testing products
-and run XCTest serially. The macOS integration product and Release capacity case
-each use a separate SwiftPM scratch directory. Filtered runs from the diff
-selector execute tests serially. A
+manual dispatches. Full runs in this profile and in local development use separate
+SwiftPM scratch directories for the macOS Debug integration product and Release
+capacity case. Worktrees, file tools, and Darwin platform tests run after the
+macOS integration product finishes. XCTest and filtered runs from the diff
+selector execute serially. A
 successful canonical `master` push at the exact candidate commit can supply
 source check receipts to the protected release workflow.
 

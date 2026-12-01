@@ -1,0 +1,26 @@
+[
+  {
+    "plugin": "claude",
+    "revision": "037b3cf296cbcc35b9d5823c3ca9bc4dd5a385e2"
+  },
+  {
+    "plugin": "cursor",
+    "revision": "af8405eeb7fea51661315a2eb2fc04927d9491a1"
+  },
+  {
+    "plugin": "trae",
+    "revision": "0c3c93dafdba3a74456f4d8509e2cd0d4ee9eb1c"
+  },
+  {
+    "plugin": "codex",
+    "revision": "1bf7dc4e6909209cefc4596d3e880ea9ee38bb85"
+  },
+  {
+    "plugin": "swift-format",
+    "revision": "3f4586cdecba2eb078bfe5ccb22aa5b73458e468"
+  },
+  {
+    "plugin": "computer-use",
+    "revision": "f76f075c9cf1f2b51b06bed8816f38371c611a27"
+  }
+]

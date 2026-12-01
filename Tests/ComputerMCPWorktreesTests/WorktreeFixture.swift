@@ -13,7 +13,30 @@ import Foundation
 /// A pinned native Git adapter used only with disposable test repositories.
 struct WorktreeTestGit: WorktreeGitExecuting {
   let executable: URL
-  init() throws { executable = URL(fileURLWithPath: try testExecutable("git")) }
+
+  #if os(macOS)
+    private static let selectedGit = Result {
+      let lookup = Process()
+      let output = Pipe()
+      lookup.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+      lookup.arguments = ["--find", "git"]
+      // Match the system developer selection used by the shim in the isolated Git environment.
+      lookup.environment = ["LC_ALL": "C"]
+      lookup.standardOutput = output
+      try lookup.run()
+      let path = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .newlines)
+      lookup.waitUntilExit()
+      guard lookup.terminationStatus == 0, path.hasPrefix("/"), !path.contains("\n"),
+        FileManager.default.isExecutableFile(atPath: path)
+      else { throw WorktreeError.commandFailed("Could not locate the selected system Git.") }
+      return URL(fileURLWithPath: path)
+    }
+
+    init() throws { executable = try Self.selectedGit.get() }
+  #else
+    init() throws { executable = URL(fileURLWithPath: try testExecutable("git")) }
+  #endif
 
   func withPreparedTransaction(_ command: WorktreeGitCommand, _ body: () throws -> Void) throws {
     let input = Pipe()

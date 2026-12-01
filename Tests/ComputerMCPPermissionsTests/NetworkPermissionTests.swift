@@ -172,7 +172,7 @@ struct ComputerMCPPermissionsNetworkTests {
   }
 
   @Test func allNetworkLevelsAndCustomTrustedInclusion() {
-    let trusted: Set<String> = ["registry.example"]
+    let trusted: Set<String> = ["REGISTRY.example."]
     #expect(!NetworkAccess.none.allows("registry.example", trustedHosts: trusted))
     #expect(NetworkAccess.trusted.allows("registry.example", trustedHosts: trusted))
     #expect(!NetworkAccess.trusted.allows("other.example", trustedHosts: trusted))

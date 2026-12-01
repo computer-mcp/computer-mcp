@@ -1975,7 +1975,9 @@ private final class HostAuthorityFixture: @unchecked Sendable {
       let deadline = ContinuousClock.now.advanced(by: .seconds(120))
       while outcome.value == nil, ContinuousClock.now < deadline {
         let claimed: Bool
-        if let operationID {
+        if !closeAfterClaim {
+          claimed = false
+        } else if let operationID {
           claimed = try store.operation(id: operationID).map { $0.state != .reserved } ?? false
         } else {
           claimed = try runtime.permissionRuntime.store.readWithDatabase { _, ledger in
@@ -1988,7 +1990,7 @@ private final class HostAuthorityFixture: @unchecked Sendable {
             }
           }
         }
-        if providerStopped(execution.executionID) || (closeAfterClaim && claimed) {
+        if providerStopped(execution.executionID) || claimed {
           await client.disconnect()
           await session.close()
           pending.cancel()

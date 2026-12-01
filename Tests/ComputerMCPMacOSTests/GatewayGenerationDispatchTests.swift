@@ -2047,7 +2047,7 @@ struct GatewayGenerationDispatchTests {
         phase = "select \(profile.id.rawValue)"
         try await fixture.service.selectProfile(profile.id)
         phase = "connect \(profile.id.rawValue)"
-        clients.append(try await fixture.connect())
+        clients.append(try await fixture.connect(consent: false))
       }
       phase = "publish at capacity"
       let before = try fixture.database.configurationState()
@@ -3595,16 +3595,15 @@ private struct GenerationFixture: Sendable {
   }
 
   func connect(consent: Bool = true) async throws -> GatewayClientSession {
+    let socketURL = service.socketConfiguration.socketURL
+    guard consent else { return try await GatewayClientSession.connectSocket(socketURL: socketURL) }
     let previous = Set(await service.controlSessions().map(\.id))
-    let client = try await GatewayClientSession.connectSocket(
-      socketURL: service.socketConfiguration.socketURL)
+    let client = try await GatewayClientSession.connectSocket(socketURL: socketURL)
     do {
-      if consent {
-        for session in await service.controlSessions() where !previous.contains(session.id) {
-          if session.profile?.grant.fullAccess == true {
-            _ = try await self.consent(session)
-            try await discover(client)
-          }
+      for session in await service.controlSessions() where !previous.contains(session.id) {
+        if session.profile?.grant.fullAccess == true {
+          _ = try await self.consent(session)
+          try await discover(client)
         }
       }
       return client

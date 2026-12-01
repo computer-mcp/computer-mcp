@@ -411,7 +411,7 @@ struct DiagnosticsSnapshot: Sendable {
 
 @MainActor
 protocol AppControlPlane: PluginManaging, MCPRegistrationManaging, ClientAccessManaging,
-  LocalClientRegistering, WorktreeRecoveryServicing
+  LocalClientRegistering, WorktreeRecoveryServicing, PrivacyPermissionControlling
 {
   func startApplication() async throws
   func maintainApplication() async
@@ -424,23 +424,8 @@ protocol AppControlPlane: PluginManaging, MCPRegistrationManaging, ClientAccessM
   func fetchProviders() async throws -> [ProviderSummary]
   func fetchOpenAITunnels() async throws -> [OpenAITunnelSummary]
   func fetchCloudflareTunnels() async throws -> [CloudflareTunnelSummary]
-  func fetchPermissions() async throws -> [PermissionSummary]
-  func ownerPolicyEditorService() async throws -> OwnerPolicyEditorService
-  func fetchPrivacyPermissionInventory() async throws -> PrivacyPermissionInventory
-  func saveProviderPermissions(
-    reviewed: ProviderPermissionOptions, permissions: Permissions, fullAccess: Bool,
-    sandboxSettings: ProviderSandboxSettings, editingApproval: Bool
-  ) async throws
-  func revokeProviderPermissions(reviewed: ProviderPermissionOptions) async throws
   func fetchPermissionRequests() async throws -> GatewayPermissionView
-  func fetchProfilePermissionOptions(id: GatewayProfileID) async throws -> ProfilePermissionOptions
-  func saveProfilePermissions(_ grant: ProfileGrant, reviewed: ProfilePermissionOptions)
-    async throws
   func fetchPermissionObjectNames() async throws -> PermissionObjectNames
-  func confirmPermissionAuthority(epoch: UUID, expectedRevision: UInt64, profiles: [ProfileGrant])
-    async throws
-  func answerPermissionRequest(id: UUID, answer: PermissionAnswer?, expectedRevision: UInt64)
-    async throws
   func requestPermission(id: String) async throws -> PermissionRequestOutcome
   func fetchAudit() async throws -> [AuditEntrySummary]
   func fetchDiagnostics() async throws -> DiagnosticsSnapshot

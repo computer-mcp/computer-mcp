@@ -123,6 +123,26 @@ func fixturePlatformWithGit(_ platform: PlatformServices, executable: String) ->
     executionProxy: platform.executionProxy, hostDataPaths: platform.hostDataPaths)
 }
 
+// Resolve the same system Git as /usr/bin/git once for repeated lifecycle work.
+private let selectedFixtureGit = Result {
+  let process = Process()
+  let output = Pipe()
+  process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+  process.arguments = ["--find", "git"]
+  process.environment = ["LC_ALL": "C"]
+  process.standardOutput = output
+  try process.run()
+  let path = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    .trimmingCharacters(in: .newlines)
+  process.waitUntilExit()
+  guard process.terminationStatus == 0, path.hasPrefix("/"), !path.contains("\n"),
+    FileManager.default.isExecutableFile(atPath: path)
+  else { throw CocoaError(.executableNotLoadable) }
+  return path
+}
+
+func fixtureGitExecutable() throws -> String { try selectedFixtureGit.get() }
+
 func fixtureHostedPlatform() -> PlatformServices {
   MacOSPlatform.services(launcher: ExecutionLauncher(platform: HostedProviderExecutionPlatform()))
 }

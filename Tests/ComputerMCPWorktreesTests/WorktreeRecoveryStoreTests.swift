@@ -5,15 +5,15 @@ import Testing
 @testable import ComputerMCPWorktrees
 
 private struct RecoveryFixture {
-  let fixture: WorktreeFixture
+  let fixture: WorktreePolicyFixture
   let identity: WorktreeRepositoryIdentity
   let store: WorktreeRecoveryStore
   let key: String
   let path: URL
 
   init(_ directory: URL) throws {
-    fixture = try WorktreeFixture(directory)
-    identity = try fixture.service().identity
+    fixture = try WorktreePolicyFixture(directory)
+    identity = fixture.identity
     store = WorktreeRecoveryStore(storage: fixture.storage)
     key = try WorktreeRecoveryStore.key(for: identity)
     path = fixture.storage.recovery.appendingPathComponent("stores").appendingPathComponent(key)

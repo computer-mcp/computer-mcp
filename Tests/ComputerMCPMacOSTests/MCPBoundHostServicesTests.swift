@@ -24,7 +24,7 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
-@Suite(.nativeIntegration, .serialized)
+@Suite(.nativeIntegration)
 struct MCPBoundHostServicesTests {
   @Test(.timeLimit(.minutes(1)))
   func ownerEnabledScopedPackageRunsBothRoutesOnASandboxedRegisteredSource() async throws {
@@ -1697,9 +1697,11 @@ private final class HostAuthorityFixture: @unchecked Sendable {
     }
     let basePlatform =
       lifecycle
-      ? MacOSPlatform.services(
-        launcher: testExecutionLauncher(
-          observations: beforeHostCommand.map { ExecutionObservations(beforeStart: $0) }))
+      ? try fixturePlatformWithGit(
+        MacOSPlatform.services(
+          launcher: testExecutionLauncher(
+            observations: beforeHostCommand.map { ExecutionObservations(beforeStart: $0) })),
+        executable: fixtureGitExecutable())
       : fixtureHostedPlatform()
     let platform =
       builtinLifecycle
@@ -2717,7 +2719,7 @@ private struct HostFixtureGit {
 
   func run(_ arguments: [String], at directory: URL) throws -> String {
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+    process.executableURL = URL(fileURLWithPath: try fixtureGitExecutable())
     process.arguments = arguments
     process.currentDirectoryURL = directory
     process.environment = [

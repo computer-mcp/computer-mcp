@@ -66,19 +66,31 @@ struct MCPEventCursorTests {
         hostContext: execution.hostContext)
       do {
         let context = try await execution.connect(client)
-        // Responses drain each burst below the transport queue bound before sending more events.
-        for _ in 0..<100 {
-          _ = try await execution.stream(client)
-        }
         let clock = ContinuousClock()
+        let initial = try client.readEvents(
+          server: fixture.server, afterCursor: 0, maxResults: 1, context: context)
+        var delivered = try #require(initial.objectValue?["latest_event_cursor"]?.intValue)
+        // Acknowledge each batch after the real client records it, below the transport's queue bound.
+        let batches = EventFixture.burstBatches
+        let eventsPerBatch = EventFixture.eventsPerBatch
+        async let burst = execution.stream(client, batches: batches)
         let deadline = clock.now.advanced(by: .seconds(5))
-        var page = try client.readEvents(
-          server: fixture.server, afterCursor: 0, maxResults: 7, context: context)
-        while page.objectValue?["latest_event_cursor"]?.intValue ?? 0 < 701, clock.now < deadline {
-          try await Task.sleep(for: .milliseconds(10))
-          page = try client.readEvents(
-            server: fixture.server, afterCursor: 0, maxResults: 7, context: context)
+        for batch in 1...batches {
+          let previous = delivered
+          while delivered < previous + eventsPerBatch, clock.now < deadline {
+            let observed = try client.readEvents(
+              server: fixture.server, afterCursor: previous, maxResults: 1, context: context)
+            delivered = try #require(observed.objectValue?["latest_event_cursor"]?.intValue)
+            if delivered < previous + eventsPerBatch { try await Task.sleep(for: .milliseconds(2)) }
+          }
+          try #require(
+            delivered == previous + eventsPerBatch, "Event batch \(batch) was incomplete")
+          try String(batch).write(
+            to: fixture.eventAcknowledgement, atomically: true, encoding: .utf8)
         }
+        _ = try await burst
+        let page = try client.readEvents(
+          server: fixture.server, afterCursor: 0, maxResults: 7, context: context)
         let object = try #require(page.objectValue)
         let sessionID = try #require(object["session_id"]?.stringValue)
         let latest = try #require(object["latest_event_cursor"]?.intValue)
@@ -181,10 +193,13 @@ struct MCPEventCursorTests {
 }
 
 private struct EventFixture: Sendable {
+  static let burstBatches = 50
+  static let eventsPerBatch = 14
   let root: URL
   let starts: URL
   let script: URL
   let server: MCPServerConfig
+  var eventAcknowledgement: URL { root.appendingPathComponent("events-ack") }
 
   init() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -211,7 +226,9 @@ private struct EventFixture: Sendable {
   func remove() { try? FileManager.default.removeItem(at: root) }
 
   private static let script = #"""
-    import json, sys
+    import json, pathlib, sys, time
+    ack = pathlib.Path(sys.argv[1]).with_name("events-ack")
+    notification = json.dumps({"jsonrpc":"2.0", "method":"notifications/tools/list_changed"})
     with open(sys.argv[1], "a") as marker:
         marker.write("started\n")
     for line in sys.stdin:
@@ -225,8 +242,19 @@ private struct EventFixture: Sendable {
         elif method == "tools/list":
             result = {"tools":[{"name":"stream", "inputSchema":{"type":"object"}}]}
         elif method == "tools/call":
-            for _ in range(7):
-                print(json.dumps({"jsonrpc":"2.0", "method":"notifications/tools/list_changed"}), flush=True)
+            batches = message.get("params", {}).get("arguments", {}).get("batches", 0)
+            if not isinstance(batches, int) or not 0 <= batches <= \#(burstBatches):
+                raise ValueError("Invalid fixture batch count")
+            if batches:
+                deadline = time.monotonic() + 5
+                for batch in range(1, batches + 1):
+                    print("\n".join([notification] * \#(eventsPerBatch)), flush=True)
+                    while not ack.exists() or ack.read_text() != str(batch):
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Event batch was not acknowledged")
+                        time.sleep(0.002)
+            else:
+                print("\n".join([notification] * 7), flush=True)
             result = {"content":[]}
         print(json.dumps({"jsonrpc":"2.0", "id":message["id"], "result":result}), flush=True)
     """#
@@ -335,19 +363,20 @@ private func eventPermissions(_ server: String) throws -> Permissions {
       return context
     }
 
-    func stream(_ client: MCPProxyClient) async throws -> JSONValue {
+    func stream(_ client: MCPProxyClient, batches: Int) async throws -> JSONValue {
+      let payload = JSONValue.object(["batches": .integer(Int64(batches))])
       let context = try await invocation(
         tool: "mcp.tools.call",
         arguments: .object([
           "server": .string(fixture.server.id), "tool": .string("stream"),
-          "arguments": .object([:]),
+          "arguments": payload,
         ]))
       let prepared = try #require(context.executionAuthority as? PreparedExecutionContext)
       defer { try? prepared.finishAdmission() }
       let server = fixture.server
       return try await calls.perform {
         try client.callTool(
-          server: server, name: "stream", arguments: .object([:]), context: context)
+          server: server, name: "stream", arguments: payload, context: context)
       }
     }
 

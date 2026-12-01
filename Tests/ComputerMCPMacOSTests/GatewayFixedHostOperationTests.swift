@@ -164,7 +164,11 @@ struct FixedHostFixture {
     var services = MacOSPlatform.services(
       launcher: testExecutionLauncher(observations: observations))
     services.permissionPolicyReader = TestManagedPolicyReader()
-    if let gitExecutable { services = fixturePlatformWithGit(services, executable: gitExecutable) }
+    if let gitExecutable {
+      services = fixturePlatformWithGit(services, executable: gitExecutable)
+    } else if lifecycle {
+      services = try fixturePlatformWithGit(services, executable: fixtureGitExecutable())
+    }
     if let directories { services.hostDataPaths.formUnion(directories.hostDataPaths) }
     platform = services
     session = GatewayControlSession(
@@ -235,13 +239,14 @@ struct FixedHostFixture {
   }
 
   func initializeRepository() async throws {
-    for arguments in [
-      ["init", "--quiet"], ["config", "user.name", "Fixture"],
-      ["config", "user.email", "fixture@example.invalid"], ["add", "value.txt"],
-      ["commit", "--quiet", "-m", "initial"],
-    ] {
-      _ = try await ownerGit(arguments)
-    }
+    _ = try await ownerGit(["init", "--quiet"])
+    let config = try FileHandle(forWritingTo: project.appendingPathComponent(".git/config"))
+    defer { try? config.close() }
+    try config.seekToEnd()
+    try config.write(
+      contentsOf: Data("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n".utf8))
+    _ = try await ownerGit(["add", "value.txt"])
+    _ = try await ownerGit(["commit", "--quiet", "-m", "initial"])
   }
 
   func requireNoScratch() async throws {

@@ -27,7 +27,7 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
-@Suite(.nativeIntegration, .serialized)
+@Suite(.nativeIntegration)
 
 final class AppControlPlaneServiceTests {
   @Test
@@ -3160,10 +3160,12 @@ private final class AppControlPlaneServiceFixture: @unchecked Sendable {
       logs: root.appendingPathComponent("Logs/Computer MCP")
     )
     try directories.prepare()
-    database = try GatewayDatabase(path: directories.database.path)
+    database = try GatewayDatabase(
+      connection: GatewayDatabaseFixture.open(path: directories.database.path))
     try directories.secureDatabaseFiles()
     _ = database.permissionStore(counter: TestAuthorizationEpochCounter())
-    let launcher = executionLauncher?(root) ?? testExecutionLauncher()
+    let nativeLauncher = testExecutionLauncher()
+    let launcher = executionLauncher?(root) ?? nativeLauncher
     let native = MacOSPlatform.services(launcher: launcher)
     let platform = PlatformServices(
       launcher: launcher, projectGrants: projectBookmarks ?? native.projectGrants,
@@ -3177,7 +3179,7 @@ private final class AppControlPlaneServiceFixture: @unchecked Sendable {
     if let initialManifest {
       _ = try database.activatePermissionMigration(
         manifest: initialManifest, baseURL: directories.configuration,
-        applications: MacOSPlatform.services(launcher: testExecutionLauncher()).applications)
+        applications: native.applications)
     } else {
       try database.bootstrapPermissionProfiles(
         GatewayProfileID.builtIns.map { GatewayConfiguration().profileGrant(for: $0) },
@@ -3201,14 +3203,12 @@ private final class AppControlPlaneServiceFixture: @unchecked Sendable {
       manifestURL: directories.manifest,
       database: database,
       loader: GatewayManifestConfigurationLoader(
-        database: database,
-        applications: MacOSPlatform.services(launcher: testExecutionLauncher()).applications))
+        database: database, applications: native.applications))
     secretStore = try KeychainSecretStore(adapter: keychainAdapter ?? MemoryKeychainAdapter())
     let openAITunnelSupervisor = OpenAITunnelSupervisor(
-      launcher: testExecutionLauncher(),
+      launcher: nativeLauncher,
       secretStore: secretStore,
-      executableSearchDirectories: MacOSPlatform.services(launcher: testExecutionLauncher())
-        .executableSearchDirectories,
+      executableSearchDirectories: native.executableSearchDirectories,
       resolver: FixedOpenAITunnelClientResolver(),
       planBuilder: FixedOpenAITunnelPlanBuilder(),
       proxyResolver: FixedOpenAITunnelHTTPProxyResolver(),

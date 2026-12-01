@@ -143,14 +143,19 @@ struct WorktreeTestGit: WorktreeGitExecuting {
     let inputURL = temporary.appendingPathComponent("input")
     let outputURL = temporary.appendingPathComponent("output")
     let errorURL = temporary.appendingPathComponent("error")
-    try command.input.write(to: inputURL)
     try Data().write(to: outputURL)
     try Data().write(to: errorURL)
-    let input = try FileHandle(forReadingFrom: inputURL)
+    let input: FileHandle
+    if command.input.isEmpty {
+      input = .nullDevice
+    } else {
+      try command.input.write(to: inputURL)
+      input = try FileHandle(forReadingFrom: inputURL)
+    }
     let output = try FileHandle(forWritingTo: outputURL)
     let error = try FileHandle(forWritingTo: errorURL)
     defer {
-      try? input.close()
+      if !command.input.isEmpty { try? input.close() }
       try? output.close()
       try? error.close()
     }
@@ -162,10 +167,12 @@ struct WorktreeTestGit: WorktreeGitExecuting {
     process.standardInput = input
     process.standardOutput = output
     process.standardError = error
+    let exited = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in exited.signal() }
     try process.run()
-    let deadline = ContinuousClock.now.advanced(by: .milliseconds(command.timeoutMilliseconds))
-    while process.isRunning, ContinuousClock.now < deadline { Thread.sleep(forTimeInterval: 0.002) }
-    if process.isRunning {
+    if exited.wait(timeout: .now() + .milliseconds(command.timeoutMilliseconds)) == .timedOut,
+      process.isRunning
+    {
       process.terminate()
       process.waitUntilExit()
       throw WorktreeError.commandFailed("Test Git timed out.")
@@ -215,8 +222,11 @@ struct WorktreeFixture {
     store = try SQLiteDerivedProjectStore(
       connection: GatewayDatabaseFixture.open(path: database.path))
     _ = try raw(["init", "--initial-branch=main", "--object-format=" + format])
-    _ = try raw(["config", "user.name", "Fixture"])
-    _ = try raw(["config", "user.email", "fixture@example.invalid"])
+    let config = try FileHandle(forWritingTo: repository.appendingPathComponent(".git/config"))
+    defer { try? config.close() }
+    try config.seekToEnd()
+    try config.write(
+      contentsOf: Data("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n".utf8))
     if commit {
       try Data("initial\n".utf8).write(to: repository.appendingPathComponent("file.txt"))
       _ = try raw(["add", "file.txt"])
@@ -269,6 +279,55 @@ struct WorktreeFixture {
     try raw(arguments + ["add", "file.txt"], root: topology.root.url, environment: env)
     try raw(arguments + ["commit", "-m", "private"], root: topology.root.url, environment: env)
     return try raw(arguments + ["rev-parse", "HEAD"], root: topology.root.url, environment: env)
+  }
+}
+
+/// Policy tests open real directories and stores with a fixed repository layout.
+struct WorktreePolicyFixture {
+  let repository: URL
+  let source: DerivedProjectSource
+  let storage: WorktreeStorage
+  let identity: WorktreeRepositoryIdentity
+
+  init(_ directory: URL) throws {
+    repository = directory.appendingPathComponent("repository")
+    let gitDirectory = repository.appendingPathComponent(".git")
+    try FileManager.default.createDirectory(
+      at: gitDirectory.appendingPathComponent("objects"), withIntermediateDirectories: true)
+    let host = directory.appendingPathComponent("host")
+    try FileManager.default.createDirectory(at: host, withIntermediateDirectories: false)
+    storage = WorktreeStorage(databaseURL: host.appendingPathComponent("host.sqlite"))!
+    source = .init(
+      id: "source", root: repository.path, registeredAt: Date(timeIntervalSince1970: 1_700_000_000))
+    identity = try WorktreeRepositoryIdentity(
+      source: source,
+      git: .init(
+        executor: RepositoryLayoutGit(root: repository, gitDirectory: gitDirectory),
+        home: host, timeoutMilliseconds: 10_000, maxOutputBytes: 1_048_576))
+  }
+
+  private struct RepositoryLayoutGit: WorktreeGitExecuting {
+    let root: URL
+    let gitDirectory: URL
+
+    func execute(_ command: WorktreeGitCommand) throws -> WorktreeGitResult {
+      let output: String
+      switch command.arguments.drop(while: { !["config", "rev-parse", "worktree"].contains($0) }) {
+      case ["config", "--null", "--name-only", "--list", "--no-includes"]:
+        output = ""
+      case ["rev-parse", "--path-format=absolute", "--git-common-dir"]:
+        output = gitDirectory.path
+      case ["rev-parse", "--is-bare-repository"]: output = "false"
+      case ["rev-parse", "--show-toplevel"]: output = root.path
+      case ["rev-parse", "--absolute-git-dir"]: output = gitDirectory.path
+      case ["rev-parse", "--show-object-format=storage"]: output = "sha1"
+      case ["worktree", "list", "--porcelain", "-z"]:
+        output = "worktree \(root.path)\0HEAD \(String(repeating: "a", count: 40))\0detached\0\0"
+      default:
+        throw WorktreeError.commandFailed("Unexpected command in repository layout fixture.")
+      }
+      return .init(output: Data(output.utf8), error: Data(), exitCode: 0)
+    }
   }
 }
 

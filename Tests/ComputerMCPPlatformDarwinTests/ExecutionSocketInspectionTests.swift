@@ -1,5 +1,6 @@
 import ComputerMCPProcess
 import ComputerMCPSandbox
+import ComputerMCPTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -8,7 +9,7 @@ import Testing
 
 @Suite(.serialized)
 struct ExecutionSocketInspectionTests {
-  @Test(.timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases)
+  @Test(.nativeIntegration, .timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases)
   func descriptorInspectionPreservesBootstrapHandoff(method: ExecutionLaunchMethod) async throws {
     let fixture = try SeatbeltFixture()
     defer { fixture.remove() }

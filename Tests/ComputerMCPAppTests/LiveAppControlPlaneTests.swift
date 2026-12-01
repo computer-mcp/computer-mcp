@@ -1581,7 +1581,7 @@ final class LiveAppControlPlaneTests {
     }
   }
 
-  @Test
+  @Test(.nativeIntegration)
   func h16RecoverySettingsUseLiveWorktreeAndRecoveryOperations() async throws {
     let interruption = H16ReleaseInterruption()
     try await withAppControlPlaneFixture(recoveryWillSync: interruption.check) { fixture in

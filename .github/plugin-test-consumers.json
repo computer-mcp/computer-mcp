@@ -1,7 +1,7 @@
 [
   {
     "plugin": "claude",
-    "revision": "037b3cf296cbcc35b9d5823c3ca9bc4dd5a385e2"
+    "revision": "40d2dc6bd80fe09afa19fc38cc7ac3cba98b735c"
   },
   {
     "plugin": "cursor",
@@ -9,7 +9,7 @@
   },
   {
     "plugin": "trae",
-    "revision": "0c3c93dafdba3a74456f4d8509e2cd0d4ee9eb1c"
+    "revision": "019d05630bd01e842f2e432bc758764e3e454e8e"
   },
   {
     "plugin": "codex",

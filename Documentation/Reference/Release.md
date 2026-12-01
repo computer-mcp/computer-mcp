@@ -333,11 +333,11 @@ Its temporary signing-check tag stays on the runner.
 `ci` profile runs its macOS check stages in sequence on `master` pushes and
 manual dispatches. Full runs in this profile and in local development use separate
 SwiftPM scratch directories for the macOS Debug integration product and Release
-capacity case. Worktrees, file tools, and Darwin platform tests run after the
-macOS integration product finishes. XCTest and filtered runs from the diff
-selector execute serially. A
-successful canonical `master` push at the exact candidate commit can supply
-source check receipts to the protected release workflow.
+capacity case. Worktrees runs in the macOS Debug scratch directory after that
+product passes. File tools, Darwin platform tests, and XCTest start after both
+workers finish. XCTest and filtered runs from the diff selector execute
+serially. A successful canonical `master` push at the exact candidate commit
+can supply source check receipts to the protected release workflow.
 
 Pull request and merge queue CI run the macOS Swift tests on three independent
 runners. Each runner executes its assigned tests serially. Pull requests apply

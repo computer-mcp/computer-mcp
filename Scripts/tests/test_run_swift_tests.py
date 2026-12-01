@@ -16,6 +16,8 @@ SPEC.loader.exec_module(swift_tests)
 class SwiftTestPartition(unittest.TestCase):
     def test_parallel_debug_and_serial_release_share_one_exact_selector(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")
+        debug_started = Event()
+        worktrees_started = Event()
         with tempfile.TemporaryDirectory() as work, patch.dict("os.environ", {"RELEASE_WORK_DIR": work}):
             def swift(command, *, check):
                 self.assertTrue(check)
@@ -25,30 +27,41 @@ class SwiftTestPartition(unittest.TestCase):
                     suite = ET.Element("testsuite")
                     ET.SubElement(suite, "testcase", classname=module_suite, name=method)
                     ET.ElementTree(suite).write(report)
+                elif swift_tests.WORKTREES_PRODUCT in command:
+                    self.assertTrue(debug_started.wait(timeout=5))
+                    worktrees_started.set()
+                elif "--skip" in command and "--test-product" not in command:
+                    debug_started.set()
+                    self.assertTrue(worktrees_started.wait(timeout=5))
 
             with patch.object(swift_tests.subprocess, "run", side_effect=swift) as invoke:
                 swift_tests.main()
             commands = [call.args[0] for call in invoke.call_args_list]
             self.assertEqual(len(commands), 7)
-            macos = next(command for command in commands if "--scratch-path" in command and "debug" in command)
+            macos = next(command for command in commands if swift_tests.MACOS_PRODUCT in command and "debug" in command)
+            worktrees = next(command for command in commands if swift_tests.WORKTREES_PRODUCT in command)
             debug = next(command for command in commands if "--skip" in command and command != macos)
             xctest = next(command for command in commands if "--disable-swift-testing" in command)
             optimized = next(command for command in commands if "release" in command)
             prefix = ["/usr/bin/swift", "test", "--configuration", "debug", "--build-system", "swiftbuild"]
-            deferred = ("ComputerMCPWorktreesTests", "ComputerMCPToolsFilesTests", "ComputerMCPPlatformDarwinTests")
-            excluded = "|".join((swift_tests.MACOS_PRODUCT, *deferred))
+            deferred = ("ComputerMCPToolsFilesTests", "ComputerMCPPlatformDarwinTests")
+            excluded = "|".join((swift_tests.MACOS_PRODUCT, "ComputerMCPWorktreesTests", *deferred))
             self.assertEqual(debug, [
                 *prefix, "--disable-xctest", "--skip", rf"^(?:{excluded})(?:[./]|$)",
             ])
-            self.assertEqual(commands[-4:-1], [
+            self.assertEqual(commands[-3:-1], [
                 [*prefix, "--test-product", product, "--disable-xctest"] for product in deferred
             ])
             self.assertEqual(xctest, [*prefix, "--no-parallel", "--disable-swift-testing"])
             selector = macos[-1]
+            macos_worker = [*prefix, "--scratch-path", str(Path(".build") / "macos-integration-tests"), "--disable-xctest"]
             self.assertEqual(macos, [
-                *prefix, "--scratch-path", str(Path(".build") / "macos-integration-tests"),
-                "--test-product", swift_tests.MACOS_PRODUCT, "--disable-xctest", "--skip", selector,
+                *macos_worker, "--test-product", swift_tests.MACOS_PRODUCT, "--skip", selector,
             ])
+            self.assertEqual(worktrees, [
+                *macos_worker, "--test-product", "ComputerMCPWorktreesTests",
+            ])
+            self.assertLess(commands.index(macos), commands.index(worktrees))
             self.assertEqual(optimized[:-1], [
                 "/usr/bin/swift", "test", "--no-parallel", "--configuration", "release", "--build-system", "swiftbuild",
                 "--scratch-path", str(Path(".build") / "capacity-tests"),
@@ -59,15 +72,22 @@ class SwiftTestPartition(unittest.TestCase):
             self.assertIsNone(re.search(selector, f"{module_suite}/{method[:-2]}Suffix()"))
             self.assertEqual(list(Path(work).iterdir()), [])
 
-    def test_debug_failure_joins_in_progress_macos_tests(self):
+    def test_debug_failure_joins_both_macos_worker_products(self):
         debug_failed = Event()
         macos_finished = Event()
+        worktrees_finished = Event()
 
         def debug(*arguments):
-            if "--test-product" in arguments:
+            if swift_tests.MACOS_PRODUCT in arguments:
                 self.assertTrue(debug_failed.wait(timeout=5))
                 macos_finished.set()
                 return
+            if swift_tests.WORKTREES_PRODUCT in arguments:
+                self.assertTrue(macos_finished.is_set())
+                worktrees_finished.set()
+                return
+            self.assertNotIn("--test-product", arguments)
+            self.assertNotIn("--disable-swift-testing", arguments)
             debug_failed.set()
             raise swift_tests.subprocess.CalledProcessError(1, ["swift", "test"])
 
@@ -76,8 +96,29 @@ class SwiftTestPartition(unittest.TestCase):
         ):
             with self.assertRaises(swift_tests.subprocess.CalledProcessError):
                 swift_tests.main()
-            self.assertTrue(macos_finished.is_set())
+            self.assertTrue(worktrees_finished.is_set())
             optimized.assert_called_once()
+
+    def test_macos_worker_failure_blocks_later_products(self):
+        products = (swift_tests.MACOS_PRODUCT, swift_tests.WORKTREES_PRODUCT)
+        for failing in products:
+            with self.subTest(failing=failing):
+                def debug(*arguments):
+                    if failing in arguments:
+                        raise swift_tests.subprocess.CalledProcessError(1, ["swift", "test", failing])
+
+                with patch.object(swift_tests, "run_optimized"), patch.object(
+                    swift_tests, "run_tests", side_effect=debug,
+                ) as invoke:
+                    with self.assertRaises(swift_tests.subprocess.CalledProcessError):
+                        swift_tests.main()
+                expected_products = list(products[:products.index(failing) + 1])
+                actual_products = [
+                    args[args.index("--test-product") + 1]
+                    for args, _ in invoke.call_args_list if "--test-product" in args
+                ]
+                self.assertEqual(actual_products, expected_products)
+                self.assertEqual(invoke.call_count, len(expected_products) + 1)
 
     def test_optimized_only_run_requires_exactly_one_passing_case(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")

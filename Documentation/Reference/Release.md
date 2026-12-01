@@ -332,8 +332,9 @@ Its temporary signing-check tag stays on the runner.
 `Scripts/release-checks.json` defines the shared CI and source checks. The
 `ci` profile runs its macOS check stages in sequence on `master` pushes and
 manual dispatches. Full Debug runs in this profile and in local development
-run Swift Testing functions in parallel and XCTest serially. Filtered runs
-from the diff selector execute tests serially. A successful canonical
+run XCTest serially and schedule the Swift Testing macOS integration product
+alongside the remaining Debug products. Filtered runs from the diff selector
+execute tests serially. A successful canonical
 `master` push at the exact candidate commit can supply source check receipts
 to the protected release workflow.
 

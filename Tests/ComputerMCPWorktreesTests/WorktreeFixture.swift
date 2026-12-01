@@ -213,7 +213,7 @@ struct WorktreeFixture {
     storage = WorktreeStorage(databaseURL: database)!
     executor = try WorktreeTestGit()
     store = try SQLiteDerivedProjectStore(
-      connection: GatewayDatabaseConnection(path: database.path))
+      connection: GatewayDatabaseFixture.open(path: database.path))
     _ = try raw(["init", "--initial-branch=main", "--object-format=" + format])
     _ = try raw(["config", "user.name", "Fixture"])
     _ = try raw(["config", "user.email", "fixture@example.invalid"])

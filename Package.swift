@@ -399,7 +399,7 @@ let neutralTargets: [Target] =
       name: "ComputerMCPTestSupport",
       dependencies: [
         "ComputerMCPCore", "ComputerMCPPlatform", "ComputerMCPProcess", "ComputerMCPSandbox",
-        "ComputerMCPPlatformPOSIX",
+        "ComputerMCPPersistence", "ComputerMCPPlatformPOSIX",
         "ComputerMCPConfiguration", "ComputerMCPTunnels", "ComputerMCPPlugins",
         .product(name: "Crypto", package: "swift-crypto"),
       ],

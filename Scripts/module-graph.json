@@ -124,6 +124,8 @@
     "ComputerMCPToolsProjectDarwinTests",
     "ComputerMCPToolsSystemDarwinTests",
     "ComputerMCPPluginsDarwinTests",
+    "ComputerMCPMacOSTestSupport",
+    "computer-mcp-plugin-smoke",
     "ComputerMCPMacOSTests",
     "ComputerMCPGatewayDarwinTests",
     "ComputerMCPControlPlaneDarwinTests"
@@ -169,6 +171,9 @@
     "/usr/bin/env"
   ],
   "test_support": [
+    "ComputerMCPFixtureSupport",
+    "ComputerMCPMacOSTestSupport",
+    "computer-mcp-plugin-smoke",
     "ComputerMCPCatalogHTTPTestSupport",
     "ComputerMCPDarwinTestSupport",
     "ComputerMCPTestSupport"

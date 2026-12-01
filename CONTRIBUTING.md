@@ -90,3 +90,9 @@ impact in the pull request.
 
 Contributions are licensed under this repository's [LICENSE](LICENSE),
 FSL-1.1-ALv2.
+
+## Plugin archive smoke tests
+
+Plugin repositories can use the [isolated Host smoke fixture](Documentation/Reference/PluginPackages.md#isolated-host-smoke-fixture)
+for their ordinary local and PR checks. Provision it from the pinned Host
+checkout separately from the plugin's timed check.

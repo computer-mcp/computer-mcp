@@ -34,7 +34,9 @@ package final class CatalogHTTPFixture {
     self.workerStartedAt = workerStartedAt
     let output = Pipe()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = ["python3", "-u", "-c", script ?? Self.script]
+    process.arguments = [
+      "python3", "-u", "-c", Self.loopbackServer + "\n" + (script ?? Self.script),
+    ]
     process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     let termination = termination
@@ -94,6 +96,16 @@ package final class CatalogHTTPFixture {
     }
   }
 
+  private static let loopbackServer = """
+    import http.server, socketserver
+
+    class CatalogLoopbackHTTPServer(http.server.ThreadingHTTPServer):
+      def server_bind(self):
+        # The bound numeric loopback address is the fixture's server name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+    """
+
   private static let script = #"""
     import gzip, http.server, json, os, threading, urllib.parse
     threading.Timer(40, lambda: os._exit(0)).start()
@@ -130,7 +142,7 @@ package final class CatalogHTTPFixture {
           release.wait(15)
         try: self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError): pass
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server = CatalogLoopbackHTTPServer(('127.0.0.1', 0), Handler)
     print(server.server_port, flush=True)
     server.serve_forever()
     """#

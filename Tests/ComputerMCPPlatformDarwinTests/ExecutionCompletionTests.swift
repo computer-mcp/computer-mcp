@@ -718,9 +718,13 @@ import Testing
     let fixture = try SimulatedExecution(
       sandboxed: false,
       configure: { state in
-        state.entries[SimulatedExecution.leaf.pid] = .init(
-          identity: SimulatedExecution.leaf, parentUniqueID: 999,
-          group: SimulatedExecution.root.pid, session: SimulatedExecution.root.pid, state: .running)
+        // The owner can inspect the group as soon as it launches.
+        state.entries = [
+          SimulatedExecution.leaf.pid: .init(
+            identity: SimulatedExecution.leaf, parentUniqueID: 999,
+            group: SimulatedExecution.root.pid, session: SimulatedExecution.root.pid,
+            state: .running)
+        ]
       })
     fixture.rootExited()
     let failure = try await fixture.terminationFailure(after: .milliseconds(150))

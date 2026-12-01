@@ -1391,7 +1391,7 @@ final class AppControlPlaneServiceTests {
             self.send_header('Content-Length', str(len(content)))
             self.end_headers()
             self.wfile.write(content)
-        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server = CatalogLoopbackHTTPServer(('127.0.0.1', 0), Handler)
         print(server.server_port, flush=True)
         server.serve_forever()
         """)

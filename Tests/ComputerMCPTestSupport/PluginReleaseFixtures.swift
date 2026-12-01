@@ -100,7 +100,7 @@ package let downloadHTTPFixture = #"""
         release.wait(15)
       try: self.wfile.write(body)
       except (BrokenPipeError, ConnectionResetError): pass
-  server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+  server = CatalogLoopbackHTTPServer(('127.0.0.1', 0), Handler)
   print(server.server_port, flush=True)
   server.serve_forever()
   """#

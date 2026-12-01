@@ -1,8 +1,10 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct ProtectedBranchRetentionTests {
   @Test(arguments: [
     "prepared", "transaction-before", "transaction-after", "committed",

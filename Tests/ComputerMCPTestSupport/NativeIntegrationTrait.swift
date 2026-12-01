@@ -8,30 +8,33 @@ package var nativeSandboxAvailable: Bool {
   #endif
 }
 
-/// Native functions reserve process and I/O capacity before individual case deadlines begin.
-/// Parameterized functions reserve a whole batch, preserving their existing case parallelism
-/// and concurrency within each case.
+/// A native function acquires one permit before Swift Testing starts any case
+/// deadlines. Its cases run in sequence while independent functions can overlap.
 package struct NativeIntegrationTrait: TestTrait, SuiteTrait, TestScoping {
-  fileprivate var permits = 1
   package var isRecursive: Bool { true }
 
   package func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? {
-    guard testCase == nil, !test.isSuite else { return nil }
-    return Self(permits: test.isParameterized ? 4 : permits)
+    testCase == nil && !test.isSuite ? self : nil
   }
 
   package func provideScope(
     for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
   ) async throws {
-    await NativeIntegrationCapacity.shared.acquire(permits)
+    let capacity = NativeIntegrationCapacity.shared
+    await capacity.acquire()
     do {
       try Task.checkCancellation()
-      try await function()
+      if test.isParameterized {
+        try await ParallelizationTrait.serialized.provideScope(
+          for: test, testCase: testCase, performing: function)
+      } else {
+        try await function()
+      }
     } catch {
-      await NativeIntegrationCapacity.shared.release(permits)
+      await capacity.release()
       throw error
     }
-    await NativeIntegrationCapacity.shared.release(permits)
+    await capacity.release()
   }
 }
 
@@ -42,21 +45,21 @@ extension Trait where Self == NativeIntegrationTrait {
 private actor NativeIntegrationCapacity {
   static let shared = NativeIntegrationCapacity()
   private var available = 4
-  private var waiters: [(permits: Int, continuation: CheckedContinuation<Void, Never>)] = []
+  private var waiters: [CheckedContinuation<Void, Never>] = []
 
-  func acquire(_ permits: Int) async {
-    if waiters.isEmpty && available >= permits {
-      available -= permits
+  func acquire() async {
+    if available > 0 {
+      available -= 1
     } else {
-      await withCheckedContinuation { waiters.append((permits, $0)) }
+      await withCheckedContinuation { waiters.append($0) }
     }
   }
 
-  func release(_ permits: Int) {
-    available += permits
-    while let next = waiters.first, next.permits <= available {
-      available -= next.permits
-      waiters.removeFirst().continuation.resume()
+  func release() {
+    if waiters.isEmpty {
+      available += 1
+    } else {
+      waiters.removeFirst().resume()
     }
   }
 }

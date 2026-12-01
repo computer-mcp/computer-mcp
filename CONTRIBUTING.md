@@ -7,7 +7,7 @@ focused, buildable, and covered by tests when behavior changes.
 
 ```sh
 /usr/bin/swift build
-/usr/bin/swift test
+python3 Scripts/run-swift-tests.py
 swift run computer-mcp --help
 swift run computer-mcp serve http --help
 Scripts/build-app.sh
@@ -16,10 +16,15 @@ Scripts/build-app.sh
 Use macOS 14 or newer with Swift 6.2 or newer. Standalone development modes run
 from SwiftPM; production lifecycle is owned by the App bundle.
 
-Apply `.nativeIntegration` to test suites that launch native subprocesses or
-exercise their ownership receipts. The trait admits four cases concurrently to
-bound machine-wide process and I/O pressure; concurrency within each case and
-existing suite serialization are preserved. Pure unit tests run independently.
+The full macOS runner uses Swift Testing's default parallel execution and runs
+XCTest serially. The capacity case runs separately in Release.
+
+Apply `.nativeIntegration` to suites or functions that launch native
+subprocesses or exercise their ownership receipts. Up to four of these
+functions run concurrently in each test process. Each function acquires a
+permit before its cases start, then runs its cases sequentially so admission
+doesn't consume their deadlines. Existing suite serialization and concurrency
+within each case still apply.
 
 ## Contribution Expectations
 
@@ -44,7 +49,7 @@ Before opening a pull request, run:
 swift-format format --in-place --recursive --configuration .swift-format Package.swift Sources Tests
 swift-format lint --strict --recursive --configuration .swift-format Package.swift Sources Tests
 /usr/bin/swift build
-/usr/bin/swift test
+python3 Scripts/run-swift-tests.py
 swift run computer-mcp config validate --config Examples/computer-mcp.toml
 ```
 
@@ -58,7 +63,7 @@ dependency graph.
 Pull request and merge queue CI distribute selected macOS Swift tests across
 three independent runners. The merge queue selects the full suite. One runner
 also runs the shared release checks, and `validate` joins the results.
-Reproduce the serial macOS checks used on `master` with
+Reproduce the macOS checks used on `master` with
 `python3 Scripts/release.py run --run ci --profile ci`. Add
 `--pr-base <base-commit>` to apply a PR test selection. These checks need
 `actionlint`, `jq`, and `ripgrep`.

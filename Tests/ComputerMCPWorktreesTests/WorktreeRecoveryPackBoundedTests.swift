@@ -1,8 +1,10 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeRecoveryPackBoundedTests {
   @Test(arguments: ["sha1", "sha256"])
   func exactManifestPackAndDurableReservation(format: String) throws {

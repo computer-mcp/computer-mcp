@@ -32,7 +32,7 @@ import Vision
 @MainActor
 @Suite(.serialized)
 final class LiveAppControlPlaneTests {
-  @Test
+  @Test(.nativeIntegration)
   func h12AppReadsManagedForeignAndRetainedWorktreeRecords() async throws {
     try await withAppControlPlaneFixture { fixture in
       let source = fixture.root.appendingPathComponent("source")

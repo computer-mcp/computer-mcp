@@ -1,3 +1,4 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
@@ -98,6 +99,7 @@ private final class RecoverySyncProbe: @unchecked Sendable {
   }
 }
 
+@Suite(.nativeIntegration)
 struct WorktreeRecoveryStoreTests {
   @Test func missingRootListingIsEmptyAndDoesNotCreateAnything() throws {
     try fixture { directory in

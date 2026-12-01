@@ -96,3 +96,9 @@ FSL-1.1-ALv2.
 Plugin repositories can use the [isolated Host smoke fixture](Documentation/Reference/PluginPackages.md#isolated-host-smoke-fixture)
 for their ordinary local and PR checks. Provision it from the pinned Host
 checkout separately from the plugin's timed check.
+
+Host CI runs the pinned plugin suites when a diff touches the plugin interfaces,
+worktree or execution boundaries listed in `.github/workflows/plugin-contracts.yml`.
+Each plugin owns its exact-pair test command. From the plugin checkout, run
+`bash scripts/test-interop.sh HOST_CHECKOUT HOST_COMMIT EVIDENCE_DIRECTORY` with
+absolute paths. The Host release workflow requires all pinned pairs to pass.

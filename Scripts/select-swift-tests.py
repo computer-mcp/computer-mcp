@@ -179,28 +179,32 @@ def selected_pattern(base, inventory=None):
 
     package = json.loads(capture(SWIFT, "package", "dump-package"))
     targets = {target["name"]: target for target in package["targets"]}
-    directories = {
-        PurePosixPath(target.get("path") or ("Tests/" if target["type"] == "test" else "Sources/") + name): name
+    directories = [
+        (PurePosixPath(target.get("path") or ("Tests/" if target["type"] == "test" else "Sources/") + name), name)
         for name, target in targets.items()
-    }
+    ]
     modules, sources, test_files = set(), set(), []
     has_deletions = any(status == "D" for status, _ in changes)
     for status, path in changes:
-        owners = [directory for directory in directories if directory in path.parents]
+        owners = [(directory, name) for directory, name in directories if directory in path.parents]
         if len(owners) != 1:
             raise FullRun(f"no unique package target owns {str(path)!r} on this platform")
-        directory = owners[0]
-        module = directories[directory]
+        directory, module = owners[0]
         target = targets[module]
+        inputs = target.get("exclude", []) + [resource["path"] for resource in target.get("resources", [])]
+        is_input = any(path.is_relative_to(directory / item) for item in inputs)
         if target["type"] == "test":
-            inputs = target.get("exclude", []) + [resource["path"] for resource in target.get("resources", [])]
-            is_input = any(path.is_relative_to(directory / item) for item in inputs)
             if status in {"D", "R"} or (status == "A" and has_deletions) or path.suffix != ".swift" or is_input:
                 modules.add(module)
             else:
                 test_files.append((status, path, directory, module))
         elif path.parts[0] == "Tests":
-            raise FullRun(f"diff touches shared test input {str(path)!r}")
+            declared_sources = target.get("sources")
+            if (target["type"] != "regular" or path.suffix != ".swift" or is_input
+                    or (declared_sources is not None
+                        and not any(path.is_relative_to(directory / item) for item in declared_sources))):
+                raise FullRun(f"diff touches an unclassified shared test input {str(path)!r}")
+            sources.add(module)
         elif path.suffix in SOURCE_SUFFIXES:
             sources.add(module)
         else:

@@ -1,4 +1,4 @@
-import ComputerMCPTestSupport
+import ComputerMCPCatalogHTTPTestSupport
 import Foundation
 import Testing
 

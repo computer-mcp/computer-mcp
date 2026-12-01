@@ -169,6 +169,7 @@
     "/usr/bin/env"
   ],
   "test_support": [
+    "ComputerMCPCatalogHTTPTestSupport",
     "ComputerMCPDarwinTestSupport",
     "ComputerMCPTestSupport"
   ]

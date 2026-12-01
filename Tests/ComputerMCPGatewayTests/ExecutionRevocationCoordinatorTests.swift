@@ -277,11 +277,12 @@ import Testing
     let admission = try f.worktreeAdmission()
     let coordinator = try f.coordinator()
     try await coordinator.recover()
+    var strictOwner: DurableTestOwnership?
     if mixed {
       let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
       let prepared = try await coordinator.prepare(
         authorizationID: id, context: f.context, worktreeAdmission: admission)
-      _ = try await f.start(prepared)
+      strictOwner = try #require(try await f.start(prepared) as? DurableTestOwnership)
       try prepared.finishAdmission()
     }
     let id = try f.paths.authorize(f.paths.project, operation: .read, once: false, fullAccess: true)
@@ -289,30 +290,37 @@ import Testing
       authorizationID: id, context: f.programContext, worktreeAdmission: admission)
     let owner = try #require(try await f.start(prepared) as? DurableTestOwnership)
     try prepared.finishAdmission()
+    let callerDeadline = ContinuousClock.now.advanced(by: .seconds(30))
+    let cleanup = ReconciliationTestGate()
     owner.setCancellation { deadline in
+      // Reconciliation can attempt its own cancellation before the caller reads the warnings.
+      guard deadline == callerDeadline else {
+        await cleanup.wait()
+        return
+      }
       if ownershipFailure {
         throw ExecutionCompletionFailure(
           ownership: owner,
           members: [.init(process: owner.member, reason: "Synthetic surviving writer")],
           reasons: ["Kill confirmation failed"], bestEffort: true)
       }
-      try await Task.sleep(
-        until: min(deadline, ContinuousClock.now.advanced(by: .milliseconds(300))),
-        clock: .continuous)
       throw ExecutionWaitExpired(ownership: owner)
     }
     defer {
       owner.setCancellation(nil)
       owner.complete()
+      Task { await cleanup.release() }
     }
     let operation = UUID()
     try await coordinator.terminateWorktreeWriters(
-      admission, operationID: operation,
-      until: .now.advanced(by: .milliseconds(250)))
+      admission, operationID: operation, until: callerDeadline)
     try admission.requireDrained(operationID: operation)
     let warnings = try admission.terminationWarnings(operationID: operation)
     #expect(warnings.contains { $0.contains("outside process-group observation") })
     #expect(warnings.contains { $0.contains("PID \(owner.member.processID)") })
+    let cause = ownershipFailure ? "Synthetic surviving writer" : "completion unconfirmed"
+    #expect(warnings.contains { $0.contains(cause) })
+    if let strictOwner { #expect(strictOwner.ended) }
     #expect(!owner.ended)
     if ownershipFailure {
       let next = try f.paths.authorize(f.paths.project, operation: .read, once: false)
@@ -322,6 +330,7 @@ import Testing
     }
     owner.setCancellation(nil)
     owner.complete()
+    await cleanup.release()
     try? await coordinator.reconcile()
   }
 

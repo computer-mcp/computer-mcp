@@ -61,6 +61,7 @@ def provision(revision, cache, scratch):
             staged.mkdir()
             for name in BINARIES:
                 shutil.copy2(products / name, staged / name)
+            shutil.copyfile(ROOT / "Scripts/verify-package-smoke.py", staged / "verify-package.py")
             for bundle in products.glob("*.bundle"):
                 shutil.copytree(bundle, staged / bundle.name)
             runtime = ["/usr/bin/xcrun", "swift-stdlib-tool", "--copy", "--platform", "macosx",

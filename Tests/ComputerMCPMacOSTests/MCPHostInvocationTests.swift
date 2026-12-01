@@ -20,79 +20,6 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized)
 struct MCPHostInvocationTests {
-  @Test(.timeLimit(.minutes(2)))
-  func retainedInvocationsDoNotConsumeActiveRequestCapacity() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let fixture = try await Self.makeFixture(root: root, names: ["background"], work: false)
-    let directory = MCPHostToolDirectory()
-    directory.attach(fixture.runtime)
-    let store = fixture.database.hostCallRecordStore()
-    let reference = MCPToolReference(serverID: "provider", toolName: "background")
-    let capability = CapabilityDescriptor(
-      id: "mcp.tools.call", risk: .readOnly, requirement: .none, mcpReference: reference)
-    let digest = try MCPHostInvocation.argumentsDigest([:])
-
-    func invocation() -> MCPHostInvocation {
-      let context = ExecutionContext(
-        caller: .localMCP, profileID: .localAdmin, projectID: "fixture")
-      let id = UUID()
-      let admission = HostCallAdmission(
-        id: id, generationID: fixture.runtime.generationID, verifiedClientID: nil,
-        actingPrincipal: .plugin(.localServer(reference.serverID)), profileID: context.profileID,
-        caller: context.caller, projectID: "fixture", sourceProjectID: "fixture",
-        upstreamName: capability.id, reference: reference, action: nil, argumentsDigest: digest,
-        authorizationID: nil, authorizationRevision: 0, controlSessionID: nil,
-        controlSessionRevision: nil, requestID: context.requestID)
-      return MCPHostInvocation(
-        id: id, requestLeaseID: UUID(), admission: admission, reference: reference,
-        admittedCapability: capability, upstreamName: capability.id, arguments: [:],
-        context: context, authorizationRevision: 0)
-    }
-
-    do {
-      let active = (0..<256).map { _ in invocation() }
-      for call in active { try directory.begin(call, store: store) }
-      let next = invocation()
-      #expect(throws: MCPError.self) { try directory.begin(next, store: store) }
-      #expect(try store.record(id: next.id) == nil)
-      var work = try active.map { call in
-        let lease = try directory.retainWork(id: call.id, projectID: "fixture", origin: "provider")
-        directory.end(call)
-        return lease
-      }
-      try directory.begin(next, store: store)
-      work.append(try directory.retainWork(id: next.id, projectID: "fixture", origin: "provider"))
-      directory.end(next)
-      let retained = active + [next]
-      #expect(directory.active(projectID: "fixture", origin: "provider").isEmpty)
-      #expect(
-        Set(
-          directory.active(projectID: "fixture", origin: "provider", includingRetainedWork: true)
-            .map(\.id)) == Set(retained.map(\.id)))
-      for call in retained {
-        try directory.requireRecord(call)
-        #expect(try store.record(id: call.id)?.lifecycle == .retained)
-      }
-      let following = invocation()
-      try directory.begin(following, store: store)
-      #expect(try store.record(id: following.id)?.lifecycle == .running)
-      directory.end(following)
-      for lease in work { lease.finish() }
-      #expect(
-        directory.active(projectID: "fixture", origin: "provider", includingRetainedWork: true)
-          .isEmpty)
-      for call in retained { #expect(try store.record(id: call.id)?.lifecycle == .completed) }
-    } catch {
-      directory.attach(nil)
-      await fixture.runtime.shutdown()
-      throw error
-    }
-    directory.attach(nil)
-    await fixture.runtime.shutdown()
-  }
-
   @Test(.timeLimit(.minutes(10)))
   func backgroundWorkKeepsExactContextThroughDerivedWorkAndReleasesItAtCompletion() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -105,22 +32,43 @@ struct MCPHostInvocationTests {
     let database = fixture.database
     let context = InvocationContext(session: fixture.session)
     let providerHost = try #require(fixture.providerHost)
-    let backgroundCalls = 2
+    let loopStarted = ContinuousClock.now
+    var completedBackgroundCalls = 0
+    var lastCompletionElapsed = Duration.zero
+    var loopTimings: [String] = []
+    var lastProviderPID: Int64?
+    var providerTransitions: [String] = []
     var phase = "background calls"
+    defer {
+      #expect(
+        completedBackgroundCalls == 257,
+        "Completed \(completedBackgroundCalls)/257 background calls; last completion at \(lastCompletionElapsed); timings: \(loopTimings.joined(separator: ", ")); stopped during \(phase)."
+      )
+    }
     do {
-      // The provider derives new work from one call while dropping the other call's resources.
-      for _ in 0..<backgroundCalls {
+      // Retained contexts must not exhaust the independent 256 active-call slots.
+      for _ in 0..<257 {
         let response = try await runtime.callToolAsync(
           name: "mcp.tools.call",
           arguments: Self.arguments(tool: "background", timeoutMilliseconds: 600_000),
           context: context)
+        completedBackgroundCalls += 1
+        lastCompletionElapsed = loopStarted.duration(to: .now)
         let providerPID = try #require(
           Self.payload(response).objectValue?["structuredContent"]?.objectValue?["pid"]?.int64Value)
         providerHost.assertProviderPID(providerPID)
+        if providerPID != lastProviderPID {
+          providerTransitions.append(
+            "call \(completedBackgroundCalls) at \(lastCompletionElapsed): pid \(providerPID)")
+          lastProviderPID = providerPID
+        }
+        if [1, 32, 64, 128, 256, 257].contains(completedBackgroundCalls) {
+          loopTimings.append("\(completedBackgroundCalls): \(lastCompletionElapsed)")
+        }
       }
-      phase = "observing retained resources"
-      try await Self.waitForResourceCount(backgroundCalls, runtime: runtime)
-      try providerHost.assertIndependentCalls(backgroundCalls)
+      phase = "observing 257 retained resources"
+      try await Self.waitForResourceCount(257, runtime: runtime)
+      try providerHost.assertIndependentCalls(257)
       phase = "first retained callback"
       let replay = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.arguments(tool: "replay"), context: context)
@@ -175,6 +123,7 @@ struct MCPHostInvocationTests {
       #expect(completed.lifecycle == .completed)
       #expect(completed.requestLeaseIDs.isEmpty && completed.workLeaseIDs.isEmpty)
     } catch {
+      let failedElapsed = loopStarted.duration(to: .now)
       let snapshot: String
       do {
         snapshot = try Self.capacityFailureSnapshot(
@@ -182,7 +131,9 @@ struct MCPHostInvocationTests {
       } catch let snapshotError {
         snapshot = "Snapshot unavailable: \(snapshotError)"
       }
-      Issue.record("Host invocation failed during \(phase): \(snapshot)")
+      Issue.record(
+        "Host invocation failed during \(phase) after \(failedElapsed); completed \(completedBackgroundCalls)/257 background calls, last completion at \(lastCompletionElapsed); timings: \(loopTimings.joined(separator: ", ")); provider transitions: \(providerTransitions.joined(separator: ", ")); \(snapshot)"
+      )
       await runtime.shutdown()
       do { try await providerHost.finishAfterRuntimeShutdown() } catch let cleanupError {
         Issue.record("Background provider cleanup failed: \(cleanupError)")

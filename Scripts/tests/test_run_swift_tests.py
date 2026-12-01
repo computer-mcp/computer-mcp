@@ -29,12 +29,21 @@ class SwiftTestPartition(unittest.TestCase):
             with patch.object(swift_tests.subprocess, "run", side_effect=swift) as invoke:
                 swift_tests.main()
             commands = [call.args[0] for call in invoke.call_args_list]
-            debug = next(command for command in commands if "debug" in command)
+            self.assertEqual(len(commands), 4)
+            macos = next(command for command in commands if "debug" in command and "--test-product" in command)
+            debug = next(command for command in commands if "debug" in command and "--skip" in command and command != macos)
+            xctest = next(command for command in commands if "--disable-swift-testing" in command)
             optimized = next(command for command in commands if "release" in command)
-            self.assertEqual(debug[:-1], [
-                "/usr/bin/swift", "test", "--configuration", "debug", "--build-system", "native", "--skip",
+            prefix = ["/usr/bin/swift", "test", "--configuration", "debug", "--build-system", "swiftbuild"]
+            self.assertEqual(debug, [
+                *prefix, "--disable-xctest", "--skip", rf"^{swift_tests.MACOS_PRODUCT}(?:[./]|$)",
             ])
-            selector = debug[-1]
+            self.assertEqual(xctest, [*prefix, "--no-parallel", "--disable-swift-testing"])
+            selector = macos[-1]
+            self.assertEqual(macos, [
+                *prefix, "--scratch-path", str(Path(".build") / "macos-integration-tests"),
+                "--test-product", swift_tests.MACOS_PRODUCT, "--disable-xctest", "--skip", selector,
+            ])
             self.assertEqual(optimized[:-1], [
                 "/usr/bin/swift", "test", "--no-parallel", "--configuration", "release", "--build-system", "swiftbuild",
                 "--scratch-path", str(Path(".build") / "capacity-tests"),
@@ -45,24 +54,25 @@ class SwiftTestPartition(unittest.TestCase):
             self.assertIsNone(re.search(selector, f"{module_suite}/{method[:-2]}Suffix()"))
             self.assertEqual(list(Path(work).iterdir()), [])
 
-    def test_debug_failure_joins_in_progress_release(self):
+    def test_debug_failure_joins_in_progress_macos_tests(self):
         debug_failed = Event()
-        release_finished = Event()
+        macos_finished = Event()
 
-        def optimized(_):
-            self.assertTrue(debug_failed.wait(timeout=5))
-            release_finished.set()
-
-        def debug(*_):
+        def debug(*arguments):
+            if "--test-product" in arguments:
+                self.assertTrue(debug_failed.wait(timeout=5))
+                macos_finished.set()
+                return
             debug_failed.set()
             raise swift_tests.subprocess.CalledProcessError(1, ["swift", "test"])
 
-        with patch.object(swift_tests, "run_optimized", side_effect=optimized), patch.object(
+        with patch.object(swift_tests, "run_optimized") as optimized, patch.object(
             swift_tests, "run_tests", side_effect=debug,
         ):
             with self.assertRaises(swift_tests.subprocess.CalledProcessError):
                 swift_tests.main()
-            self.assertTrue(release_finished.is_set())
+            self.assertTrue(macos_finished.is_set())
+            optimized.assert_not_called()
 
     def test_optimized_only_run_requires_exactly_one_passing_case(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")

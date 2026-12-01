@@ -13,12 +13,15 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 
+MACOS_PRODUCT = "ComputerMCPMacOSTests"
 OPTIMIZED_TEST = (
-    "ComputerMCPMacOSTests.MCPHostInvocationTests/"
+    f"{MACOS_PRODUCT}.MCPHostInvocationTests/"
     "backgroundWorkKeepsExactContextThroughDerivedWorkAndReleasesItAtCompletion()"
 )
 # Swift Testing can append a source location to the test identifier.
 OPTIMIZED_PATTERN = "^" + re.escape(OPTIMIZED_TEST) + r"(?:/|$)"
+DEBUG_BUILD = ("--configuration", "debug", "--build-system", "swiftbuild")
+MACOS_SCRATCH = Path(".build") / "macos-integration-tests"
 RELEASE_SCRATCH = Path(".build") / "capacity-tests"
 
 
@@ -35,12 +38,17 @@ def main(optimized_only=False):
             run_optimized(report)
             return
 
-        # Native builds give Swift Testing one bundle across all Debug targets.
-        # Release has its own SwiftPM scratch root and can build and run independently.
         with ThreadPoolExecutor(max_workers=1) as workers:
-            optimized = workers.submit(run_optimized, report)
-            run_tests("--configuration", "debug", "--build-system", "native", "--skip", OPTIMIZED_PATTERN)
-            optimized.result()
+            macos = workers.submit(
+                run_tests, *DEBUG_BUILD, "--scratch-path", str(MACOS_SCRATCH),
+                "--test-product", MACOS_PRODUCT, "--disable-xctest", "--skip", OPTIMIZED_PATTERN,
+            )
+            run_tests(*DEBUG_BUILD, "--disable-xctest", "--skip", rf"^{MACOS_PRODUCT}(?:[./]|$)")
+            run_tests(*DEBUG_BUILD, "--no-parallel", "--disable-swift-testing")
+            if macos.done():
+                macos.result()
+            run_optimized(report)
+            macos.result()
 
 
 def run_optimized(report):
@@ -52,7 +60,7 @@ def optimized_arguments(report):
     # Swift Build exposes individual test products for the optimized run.
     return (
         "--configuration", "release", "--build-system", "swiftbuild", "--scratch-path", str(RELEASE_SCRATCH),
-        "--test-product", OPTIMIZED_TEST.split(".", 1)[0],
+        "--test-product", MACOS_PRODUCT,
         "--disable-xctest", "--filter", OPTIMIZED_PATTERN, "--xunit-output", str(report),
     )
 

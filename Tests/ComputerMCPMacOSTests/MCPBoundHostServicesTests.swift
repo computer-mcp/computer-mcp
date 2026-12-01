@@ -1357,7 +1357,7 @@ struct MCPBoundHostServicesTests {
     let fixture = try HostAuthorityFixture(additionalProject: true)
     defer { fixture.remove() }
     let tool = try #require(
-      fixture.runtime.listTools(context: .empty).first { $0.name == "mcp.tools.call" })
+      await fixture.runtime.listToolsAsync(context: .empty).first { $0.name == "mcp.tools.call" })
     let properties = try #require(tool.inputSchema.objectValue?["properties"]?.objectValue)
     #expect(properties["project_id"]?.objectValue?["type"] == .string("string"))
     do {
@@ -1429,7 +1429,10 @@ struct MCPBoundHostServicesTests {
   func privateServiceSurfaceIsNotExposedUpstream() async throws {
     let fixture = try HostAuthorityFixture()
     defer { fixture.remove() }
-    #expect(try !fixture.runtime.listTools(context: .empty).contains { $0.name.hasPrefix("host.") })
+    #expect(
+      try await !fixture.runtime.listToolsAsync(context: .empty).contains {
+        $0.name.hasPrefix("host.")
+      })
     #expect(
       Set(MCPBoundHostServices.tools.map(\.name)) == [
         "host.invocations.describe", "host.projects.worktree_add", "host.projects.worktree_list",

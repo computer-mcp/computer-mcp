@@ -94,7 +94,9 @@ struct NativeCLITreeIntegrationTests {
       package, database: database, runtime: runtime.permissionRuntime,
       permissions: fixturePermissions([.project("fixture"): .granted(.write)]))
     do {
-      let tools = try runtime.listTools(context: .empty).filter { $0.name.hasPrefix("cli_") }
+      let tools = try await runtime.listToolsAsync(context: .empty).filter {
+        $0.name.hasPrefix("cli_")
+      }
       #expect(tools.count == 5)
       var direct = configuration
       direct.cli.commands = [
@@ -107,7 +109,7 @@ struct NativeCLITreeIntegrationTests {
         registeredProjects: registeredProjects,
         platform: MacOSPlatform.services(launcher: testExecutionLauncher()),
         plugins: [])
-      let directTools = try directRuntime.listTools(context: .empty).filter {
+      let directTools = try await directRuntime.listToolsAsync(context: .empty).filter {
         $0.name.hasPrefix("cli_")
       }
       #expect(directTools == tools)
@@ -131,7 +133,7 @@ struct NativeCLITreeIntegrationTests {
         platform: MacOSPlatform.services(launcher: testExecutionLauncher()), plugins: [])
       do {
         let requestable = try #require(
-          try observe.listTools(context: .empty).first { $0.name == format.name })
+          try await observe.listToolsAsync(context: .empty).first { $0.name == format.name })
         #expect(requestable.meta?.objectValue?["computer_mcp"]?.objectValue?["requirements"] != nil)
         await #expect(throws: GatewayPermissionCallError.self) {
           try await observe.callToolAsync(name: format.name, arguments: arguments, context: .empty)

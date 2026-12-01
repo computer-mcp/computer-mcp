@@ -513,7 +513,7 @@ struct GatewayToolCatalogTests {
       permissions: fixturePermissions([.project("fixture"): .granted(.write)]), fullAccess: false)
     do {
       let tool = try #require(
-        try runtime.listTools(context: .empty).first { $0.name == "native.sample" })
+        try await runtime.listToolsAsync(context: .empty).first { $0.name == "native.sample" })
       #expect(tool.meta?.objectValue?["computer_mcp"]?.objectValue?["requirements"] != nil)
       let result = try await runtime.callToolForMCPAsync(
         name: tool.name, arguments: .object([:]), context: .empty)

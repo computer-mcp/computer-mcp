@@ -79,7 +79,7 @@ struct PluginCLIDiscoveryTests {
       try approve(first, write: false)
       let gateway = try runtime(first)
       do {
-        let catalog = try gateway.listTools(context: .empty)
+        let catalog = try await gateway.listToolsAsync(context: .empty)
         let tool = try #require(
           catalog.first {
             $0.meta?.objectValue?["cli"]?.objectValue?["registration"] == .string("exporter")
@@ -98,10 +98,11 @@ struct PluginCLIDiscoveryTests {
         let held = root.appendingPathComponent("exporter-held")
         try FileManager.default.moveItem(at: executable, to: held)
         try await gateway.refreshTools(context: .empty)
-        #expect(try !gateway.listTools(context: .empty).contains { $0.name == tool.name })
+        #expect(
+          try await !gateway.listToolsAsync(context: .empty).contains { $0.name == tool.name })
         try FileManager.default.moveItem(at: held, to: executable)
         try await gateway.refreshTools(context: .empty)
-        let restored = try gateway.listTools(context: .empty)
+        let restored = try await gateway.listToolsAsync(context: .empty)
         #expect(restored.contains { $0.name == tool.name })
         #expect(
           !restored.contains {
@@ -132,9 +133,10 @@ struct PluginCLIDiscoveryTests {
         #expect(FileManager.default.fileExists(atPath: worktree + "/created-by-cli"))
         _ = try package("second")
         try await gateway.refreshTools(context: .empty)
-        #expect(try !gateway.listTools(context: .empty).contains { $0.name == tool.name })
         #expect(
-          try gateway.listTools(context: .empty).contains {
+          try await !gateway.listToolsAsync(context: .empty).contains { $0.name == tool.name })
+        #expect(
+          try await gateway.listToolsAsync(context: .empty).contains {
             $0.meta?.objectValue?["discovery_errors"]?.objectValue?["exporter"] != nil
           })
       } catch {
@@ -146,7 +148,7 @@ struct PluginCLIDiscoveryTests {
         let updated = try package(version)
         try approve(updated, write: true)
         let next = try runtime(updated)
-        let tools = try next.listTools(context: .empty)
+        let tools = try await next.listToolsAsync(context: .empty)
         let typed = tools.filter {
           $0.meta?.objectValue?["cli"]?.objectValue?["registration"] == .string("exporter")
         }

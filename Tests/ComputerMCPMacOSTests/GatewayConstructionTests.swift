@@ -71,7 +71,7 @@ struct GatewayConstructionTests {
     let runtime = try await GatewayRuntime.make(
       configuration: configuration, context: context, registeredProjects: [first],
       platform: platform, mcpClient: client)
-    #expect(try runtime.listTools(context: .empty).contains { $0.name == "inspect" })
+    #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "inspect" })
     await runtime.shutdown()
     #expect(await gate.count == 1)
     #expect(client.discoveryCount == 0)
@@ -136,7 +136,7 @@ struct GatewayConstructionTests {
           ]), context: .empty)
         #expect(discovered.objectValue?["isError"] != .bool(true))
         try await runtime.refreshTools(context: .empty)
-        #expect(try runtime.listTools(context: .empty).contains { $0.name == "inspect" })
+        #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "inspect" })
         await runtime.shutdown()
         try expectProcessesExited(home)
         #expect(try pids(home).count == attempt + 1)

@@ -204,17 +204,17 @@ struct GatewayExecutionOwnersTests {
       }
       try await GatewayOwnerRouting.$runtimes.withValue(runtimes) {
         for foreign in [foreignPrincipal, foreignProfile, foreignCaller] {
-          #expect(throws: GatewayToolError.self) {
-            try current.callTool(
+          await #expect(throws: GatewayToolError.self) {
+            try await current.callToolAsync(
               name: "runtime.owners.list",
               arguments: .object(["project_id": .string("root")]), context: foreign,
               invocationContext: .empty)
           }
         }
-        func page(_ extra: [String: JSONValue] = [:]) throws -> [String: JSONValue] {
+        func page(_ extra: [String: JSONValue] = [:]) async throws -> [String: JSONValue] {
           var arguments = extra
           arguments["project_id"] = .string("root")
-          let result = try current.callTool(
+          let result = try await current.callToolAsync(
             name: "runtime.owners.list", arguments: .object(arguments), context: .empty)
           return try #require(
             result.objectValue?["structuredContent"]?.objectValue?["result"]?.objectValue)
@@ -226,7 +226,7 @@ struct GatewayExecutionOwnersTests {
         repeat {
           var arguments: [String: JSONValue] = ["limit": .integer(100)]
           arguments["after"] = after
-          let result = try page(arguments)
+          let result = try await page(arguments)
           #expect(try JSONEncoder().encode(JSONValue.object(result)).count <= 132_000)
           let rows = try #require(result["owners"]?.arrayValue)
           #expect(!rows.isEmpty && rows.count < 100)
@@ -242,12 +242,12 @@ struct GatewayExecutionOwnersTests {
         } while after != nil
         #expect(observed == expected)
         #expect(pageCount > 1)
-        #expect(try page(["server": .string("ungranted")])["owners"] == .array([]))
+        #expect(try await page(["server": .string("ungranted")])["owners"] == .array([]))
         for invalid: [String: JSONValue] in [
           ["limit": .integer(0)], ["limit": .integer(101)], ["limit": .number(1.5)],
           ["after": .string("invalid")], ["server": .integer(1)], ["principal": .string("foreign")],
         ] {
-          #expect(throws: GatewayToolError.self) { try page(invalid) }
+          await #expect(throws: GatewayToolError.self) { try await page(invalid) }
         }
         let foreignOwner = GatewayOwnerSelection(
           runtimeID: runtimes[2].generationID, projectID: "root",
@@ -266,7 +266,7 @@ struct GatewayExecutionOwnersTests {
         try database.saveProfile(grant, expectedRevision: grant.authorizationRevision)
         var deniedPage: [String: JSONValue]?
         do {
-          deniedPage = try page()
+          deniedPage = try await page()
           Issue.record("A directory query exposed owners after Project read was denied.")
         } catch let error as GatewayPermissionCallError {
           guard case .denied(let reason, _) = error else { throw error }

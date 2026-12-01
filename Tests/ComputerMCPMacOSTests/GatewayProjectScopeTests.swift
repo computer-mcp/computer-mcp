@@ -67,7 +67,8 @@ struct GatewayProjectScopeTests {
       let arguments: JSONValue = .object([
         "project_id": .string(project.id), "path": .string("value.txt"),
       ])
-      let read = try runtime.callTool(name: "file.read", arguments: arguments, context: .empty)
+      let read = try await runtime.callToolAsync(
+        name: "file.read", arguments: arguments, context: .empty)
       #expect(
         read.objectValue?["structuredContent"]?.objectValue?["result"]?
           .objectValue?["content"] == .string("original"))
@@ -100,12 +101,13 @@ struct GatewayProjectScopeTests {
         }
       }
       do {
-        _ = try runtime.callTool(name: "file.read", arguments: arguments, context: .empty)
+        _ = try await runtime.callToolAsync(
+          name: "file.read", arguments: arguments, context: .empty)
         Issue.record("Changed project scope executed a new read: \(change)")
       } catch {
         #expect(GatewayRuntime.auditErrorCode(for: error) == expectedCode)
       }
-      let described = try runtime.callTool(
+      let described = try await runtime.callToolAsync(
         name: "project.describe", arguments: .object(["project_id": .string(project.id)]),
         context: .empty)
       let access = described.objectValue?["structuredContent"]?.objectValue?["result"]?
@@ -122,8 +124,8 @@ struct GatewayProjectScopeTests {
         try FileManager.default.moveItem(at: moved, to: root)
       }
       adapter.set(root: root)
-      #expect(throws: Never.self) {
-        try runtime.callTool(name: "file.read", arguments: arguments, context: .empty)
+      await #expect(throws: Never.self) {
+        try await runtime.callToolAsync(name: "file.read", arguments: arguments, context: .empty)
       }
       await runtime.shutdown()
       #expect(adapter.activeScopes == 0)
@@ -178,7 +180,7 @@ struct GatewayProjectScopeTests {
       try database.saveProject(project)
       let stored = try database.configurationState()
       do {
-        _ = try runtime.callTool(
+        _ = try await runtime.callToolAsync(
           name: "file.read",
           arguments: .object(["project_id": .string(project.id), "path": .string("value.txt")]),
           context: .empty)
@@ -186,7 +188,7 @@ struct GatewayProjectScopeTests {
       } catch {
         #expect(GatewayRuntime.auditErrorCode(for: error) == "project.bookmark_resolution_failed")
       }
-      let described = try runtime.callTool(
+      let described = try await runtime.callToolAsync(
         name: "project.describe", arguments: .object(["project_id": .string(project.id)]),
         context: .empty)
       #expect(

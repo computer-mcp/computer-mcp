@@ -16,6 +16,8 @@ import Testing
 #endif
 
 struct MCPRiskFloorTests {
+  private static let synchronous = BlockingOperationExecutor(label: "test.mcp-risk-floor")
+
   @Test
   func hostActionsEnforceTheirOwnRiskFloorAndRejectUnknownDeclarations() throws {
     for (action, risk) in [
@@ -50,10 +52,12 @@ struct MCPRiskFloorTests {
     var args = arguments(for: "mcp.tools.call").objectValue!
     args["wait_for_result"] = .bool(path != "detached")
     args["request_id"] = .string("semantic-request")
+    let runtime = fixture.runtime
     do {
       if path == "sync" {
-        _ = try fixture.runtime.callTool(
-          name: "mcp.tools.call", arguments: .object(args), context: .empty)
+        _ = try await Self.synchronous.perform { [args] in
+          try runtime.callTool(name: "mcp.tools.call", arguments: .object(args), context: .empty)
+        }
       } else {
         _ = try await fixture.runtime.callToolAsync(
           name: "mcp.tools.call", arguments: .object(args), context: .empty)
@@ -143,7 +147,9 @@ struct MCPRiskFloorTests {
     defer { fixture.remove() }
     do {
       #expect(
-        try fixture.runtime.listTools(context: .empty).contains { $0.name == "vendor.inspect" })
+        try await fixture.runtime.listToolsAsync(context: .empty).contains {
+          $0.name == "vendor.inspect"
+        })
       await #expect(throws: (any Error).self) {
         try await fixture.runtime.callToolAsync(
           name: tool, arguments: arguments(for: tool), context: .empty)
@@ -179,10 +185,13 @@ struct MCPRiskFloorTests {
     var arguments = arguments(for: "mcp.tools.call").objectValue!
     arguments["wait_for_result"] = .bool(path != "detached")
     arguments["request_id"] = .string("fixture-request")
+    let runtime = fixture.runtime
     do {
       if path == "sync" {
-        _ = try fixture.runtime.callTool(
-          name: "mcp.tools.call", arguments: .object(arguments), context: .empty)
+        _ = try await Self.synchronous.perform { [arguments] in
+          try runtime.callTool(
+            name: "mcp.tools.call", arguments: .object(arguments), context: .empty)
+        }
       } else {
         _ = try await fixture.runtime.callToolAsync(
           name: "mcp.tools.call", arguments: .object(arguments), context: .empty)

@@ -36,7 +36,7 @@ struct MCPHostSessionTests {
     defer { f.remove() }
     do {
       let cli = try #require(
-        f.runtime.listTools(context: .empty).first {
+        await f.runtime.listToolsAsync(context: .empty).first {
           $0.meta?.objectValue?["cli"]?.objectValue?["registration"] == .string("callback-cli")
         })
       var name = route
@@ -74,7 +74,7 @@ struct MCPHostSessionTests {
     defer { f.remove() }
     do {
       let projected = try #require(
-        f.runtime.listTools(context: .empty).first {
+        await f.runtime.listToolsAsync(context: .empty).first {
           $0.meta?.objectValue?["cli"]?.objectValue?["registration"] == .string("callback-cli")
         })
       let names = Set(

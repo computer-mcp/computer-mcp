@@ -93,7 +93,7 @@ final class DefaultGatewayConfigurationTests {
   }
 
   @Test
-  func testGeneratedConfigurationsBindEachProfileToTheCorrectCaller() throws {
+  func testGeneratedConfigurationsBindEachProfileToTheCorrectCaller() async throws {
     let observe = try DefaultGatewayConfiguration.configuration(for: .chatGPTObserve)
     let operate = try DefaultGatewayConfiguration.configuration(for: .chatGPTOperate)
     let localAdmin = try DefaultGatewayConfiguration.configuration(for: .localAdmin)
@@ -113,7 +113,7 @@ final class DefaultGatewayConfigurationTests {
       database: GatewayDatabase(inMemory: ()),
       platform: MacOSPlatform.services(launcher: testExecutionLauncher())
     )
-    let localNames = Set(try localGateway.listTools(context: .empty).map(\.name))
+    let localNames = Set(try await localGateway.listToolsAsync(context: .empty).map(\.name))
     #expect(localNames.contains("cli.exec"))
     #expect(localNames.contains("process.spawn"))
     #expect(!(localNames.contains("shell.run")))

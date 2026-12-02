@@ -128,6 +128,12 @@ struct CombinedPluginWorkflowTests {
       #expect(snapshot.contributions.isEmpty)
       #expect(!FileManager.default.fileExists(atPath: starts.path))
       let installation = snapshot.state.installations.first
+      let originalSource =
+        try installation?.source
+        ?? PluginSource(
+          kind: .bundled,
+          root: #require(snapshot.bundled.first { $0.manifest.id == "combined" }).root)
+      #expect(originalSource.kind == source)
       let settings = PluginSettings(
         enabled: true,
         mcp: [
@@ -230,6 +236,9 @@ struct CombinedPluginWorkflowTests {
       snapshot = try await Self.run(
         fixture, ["select", "combined"] + selection, revision: snapshot.state.revision)
       #expect(snapshot.state.settings["combined"] == settings)
+      #expect(snapshot.state.selectedInstallations["combined"] == installation?.id)
+      #expect(snapshot.contributions.count == 3)
+      #expect(snapshot.contributions.allSatisfy { $0.source == originalSource })
       if source == .artifact {
         try await fixture.gateway.start(profile: .chatGPTOperate)
         let restored = try await Self.connect(fixture)

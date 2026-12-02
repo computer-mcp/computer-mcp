@@ -105,21 +105,10 @@ package struct AuthorizedMCPClient: DownstreamMCPClient {
   )
     async throws -> JSONValue
   {
-    try Task.checkCancellation()
-    let cancellation = DiscoveryCancellation()
-    let discoveryContext = InvocationContext(
-      resolvedInvocation: context.resolvedInvocation, admission: context.admission,
-      session: context.session, continuation: context.continuation,
-      executionRecoveryKey: context.executionRecoveryKey,
-      executionAuthority: context.executionAuthority,
-      isDiscoveryCancelled: { cancellation.isCancelled || context.isDiscoveryCancelled?() == true })
-    try await withTaskCancellationHandler {
-      try Task.checkCancellation()
+    try await withCancellableMCPDiscovery(context: context) { discoveryContext in
       try await Self.discovery.perform {
         try requireTool(name, server: server, context: discoveryContext)
       }
-    } onCancel: {
-      cancellation.cancel()
     }
     try Task.checkCancellation()
     return try await base.callToolAsync(
@@ -287,6 +276,25 @@ package struct AuthorizedMCPClient: DownstreamMCPClient {
     }
   }
 
+}
+
+package func withCancellableMCPDiscovery<Value: Sendable>(
+  context: InvocationContext,
+  operation: @Sendable (InvocationContext) async throws -> Value
+) async throws -> Value {
+  let cancellation = DiscoveryCancellation()
+  let discoveryContext = InvocationContext(
+    resolvedInvocation: context.resolvedInvocation, admission: context.admission,
+    session: context.session, continuation: context.continuation,
+    executionRecoveryKey: context.executionRecoveryKey,
+    executionAuthority: context.executionAuthority,
+    isDiscoveryCancelled: { cancellation.isCancelled || context.isDiscoveryCancelled?() == true })
+  return try await withTaskCancellationHandler {
+    try Task.checkCancellation()
+    return try await operation(discoveryContext)
+  } onCancel: {
+    cancellation.cancel()
+  }
 }
 
 private final class DiscoveryCancellation: @unchecked Sendable {

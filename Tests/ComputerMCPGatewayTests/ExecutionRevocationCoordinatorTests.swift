@@ -969,13 +969,14 @@ import Testing
     try f.paths.store.transactionWithDatabase { database, _ in
       try database.execute(
         sql: """
-          CREATE TABLE firstWorkCompletionCommit (completed INTEGER NOT NULL);
-          CREATE TRIGGER observe_first_work_completion AFTER UPDATE ON permissionLedger
-          WHEN NOT EXISTS (SELECT 1 FROM firstWorkCompletionCommit)
-            AND EXISTS (SELECT 1 FROM auditEvents WHERE capabilityID = 'execution.work.completed')
+          CREATE TABLE firstCompletionCommit (action TEXT PRIMARY KEY, completed INTEGER NOT NULL);
+          CREATE TRIGGER observe_first_completion AFTER UPDATE ON permissionLedger
           BEGIN
-            INSERT INTO firstWorkCompletionCommit
-              SELECT COUNT(*) FROM auditEvents WHERE capabilityID = 'execution.work.completed';
+            INSERT INTO firstCompletionCommit
+              SELECT capabilityID, COUNT(*) FROM auditEvents
+              WHERE capabilityID IN ('execution.work.completed', 'execution.completed')
+                AND NOT EXISTS (SELECT 1 FROM firstCompletionCommit WHERE action = capabilityID)
+              GROUP BY capabilityID;
           END;
           """)
     }
@@ -986,7 +987,7 @@ import Testing
 
     try f.paths.store.readWithDatabase { database, _ in
       #expect(
-        try Int.fetchOne(database, sql: "SELECT completed FROM firstWorkCompletionCommit") == 2)
+        try Int.fetchAll(database, sql: "SELECT completed FROM firstCompletionCommit") == [2, 2])
       let records = try ExecutionRuntimeRecord.all(database)
       #expect(records.count == 2)
       #expect(records.allSatisfy { $0.completed && ($0.workIDs?.isEmpty ?? true) })

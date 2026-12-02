@@ -1566,6 +1566,33 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
   }
 
   package mutating func finishExecution(_ id: UUID, retainUntil: Date, now: Date = Date()) throws {
+    try markExecutionFinished(id, retainUntil: retainUntil, now: now)
+    propagateRevocations(now: now)
+  }
+
+  /// Complete independent executions together. Return false when execution
+  /// dependencies require the caller's ordinary per-execution reconciliation.
+  package mutating func finishSettledExecutions(
+    _ ids: [UUID], retainUntil: Date, now: Date
+  ) throws -> Bool {
+    let members = Set(ids)
+    func hasDependency(_ basis: Set<AuthorizationBasis>, fromMember: Bool = false) -> Bool {
+      basis.contains {
+        guard case .execution(let id) = $0 else { return false }
+        return fromMember || members.contains(id)
+      }
+    }
+    guard !requests.values.contains(where: { hasDependency($0.basis) }),
+      !authorizations.values.contains(where: {
+        hasDependency($0.basis, fromMember: $0.executionID.map(members.contains) == true)
+      })
+    else { return false }
+    for id in ids { try markExecutionFinished(id, retainUntil: retainUntil, now: now) }
+    propagateRevocations(now: now)
+    return true
+  }
+
+  private mutating func markExecutionFinished(_ id: UUID, retainUntil: Date, now: Date) throws {
     guard executions[id] != nil else { throw PermissionModelError.unknownExecution }
     let end = executions[id]!.endedAt ?? now
     executions[id]!.isRunning = false
@@ -1573,7 +1600,6 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
     executions[id]!.retainUntil = min(
       executions[id]!.retainUntil ?? retainUntil, retainUntil,
       end.addingTimeInterval(TimeInterval(executions[id]!.limits.retentionSeconds)))
-    propagateRevocations(now: now)
   }
 
   /// Failed revalidation revokes dependent executions and queues termination atomically.

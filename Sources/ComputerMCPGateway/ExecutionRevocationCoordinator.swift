@@ -1272,6 +1272,8 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       snapshot = (preview.0, preview.1)
     }
     let completedWorktreeReceipts = try worktreeReceiptsForCompletedExecutions(in: snapshot.0)
+    let settled = try completeSettledExecutions(in: snapshot.0, ledger: snapshot.1)
+    var removedScratch: [UUID: String] = [:]
     var firstError: (any Error)?
     for record in snapshot.0 {
       if let firstError { throw firstError }
@@ -1357,34 +1359,35 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
           record.completed || terminate
           || (record.children.values.allSatisfy(\.completed) && (record.workIDs?.isEmpty ?? true)
             && (record.admissionFinished || terminate))
-        let completed: ExecutionRuntimeRecord? =
-          record.completed
-          ? record
-          : !mayComplete
-            ? nil
-            : try store.transactionWithDatabase { database, ledger in
-              guard var current = try ExecutionRuntimeRecord.load(record.id, database) else {
-                return nil
-              }
-              guard current.children.values.allSatisfy(\.completed),
-                current.workIDs?.isEmpty ?? true,
-                current.invocationInFlight != true,
-                current.admissionFinished
-                  || ledger.pendingExecutionTerminations.contains(current.id)
-                  || ledger.executions[current.id] == nil
-              else { return nil }
-              if !current.completed {
-                if ledger.executions[current.id] != nil {
-                  try ledger.finishExecution(
-                    current.id, retainUntil: Date().addingTimeInterval(86_400))
-                }
-                try current.auditIdentity?.record(
-                  "completed", executionID: current.id, database: database)
-                current.completed = true
-                try current.save(database)
-              }
-              return current
+        let completed: ExecutionRuntimeRecord?
+        if record.completed {
+          completed = record
+        } else if let settled = settled[record.id] {
+          completed = settled
+        } else if mayComplete {
+          completed = try store.transactionWithDatabase { database, ledger in
+            guard var current = try ExecutionRuntimeRecord.load(record.id, database) else {
+              return nil
             }
+            guard current.children.values.allSatisfy(\.completed),
+              current.workIDs?.isEmpty ?? true,
+              current.invocationInFlight != true,
+              current.admissionFinished
+                || ledger.pendingExecutionTerminations.contains(current.id)
+                || ledger.executions[current.id] == nil
+            else { return nil }
+            if !current.completed {
+              if ledger.executions[current.id] != nil {
+                try ledger.finishExecution(
+                  current.id, retainUntil: Date().addingTimeInterval(86_400))
+              }
+              try current.recordCompletion(database)
+            }
+            return current
+          }
+        } else {
+          completed = nil
+        }
         if let completed {
           guard sealAdmissionIfDrained(completed.id) else { continue }
           if let use = completed.worktreeUse {
@@ -1432,12 +1435,10 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
             if FileManager.default.fileExists(atPath: url.path) {
               try FileManager.default.removeItem(at: url)
             }
-            try store.transactionWithDatabase { database, _ in
-              guard var record = try ExecutionRuntimeRecord.load(completed.id, database) else {
-                return
-              }
-              record.scratchDirectory = nil
-              try record.save(database)
+            if settled[completed.id] != nil {
+              removedScratch[completed.id] = scratch
+            } else {
+              try persistRemovedScratch([completed.id: scratch])
             }
           }
           if snapshot.1.pendingExecutionTerminations.contains(completed.id) {
@@ -1460,6 +1461,55 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       } catch { firstError = firstError ?? error }
     }
     if let firstError { throw firstError }
+    try persistRemovedScratch(removedScratch)
+  }
+
+  private func completeSettledExecutions(
+    in records: [ExecutionRuntimeRecord], ledger: PermissionLedger
+  ) throws -> [UUID: ExecutionRuntimeRecord] {
+    func isSettled(_ record: ExecutionRuntimeRecord, in ledger: PermissionLedger) -> Bool {
+      !record.completed && record.admissionFinished && record.invocationInFlight != true
+        && record.children.isEmpty && (record.workIDs?.isEmpty ?? true)
+        && record.worktreeUse == nil && record.worktreeDurable != true
+        && ledger.executions[record.id]?.isRunning == true
+        && !ledger.pendingExecutionTerminations.contains(record.id)
+        && ledger.pendingEpochRecovery?.executionsToTerminate.contains(record.id) != true
+    }
+    let candidates = lock.withLock {
+      records.filter {
+        isSettled($0, in: ledger) && proxies[$0.id] == nil && !pendingOwnerStops.contains($0.id)
+      }
+    }
+    guard candidates.count > 1 else { return [:] }
+    return try store.transactionWithDatabase { database, ledger in
+      var records = try candidates.compactMap { candidate -> ExecutionRuntimeRecord? in
+        guard let current = try ExecutionRuntimeRecord.load(candidate.id, database),
+          isSettled(current, in: ledger)
+        else { return nil }
+        return current
+      }
+      guard records.count > 1 else { return [:] }
+      let now = Date()
+      guard
+        try ledger.finishSettledExecutions(
+          records.map(\.id), retainUntil: now.addingTimeInterval(86_400), now: now)
+      else { return [:] }
+      for index in records.indices { try records[index].recordCompletion(database) }
+      return Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+    }
+  }
+
+  private func persistRemovedScratch(_ removed: [UUID: String]) throws {
+    guard !removed.isEmpty else { return }
+    try store.transactionWithDatabase { database, _ in
+      for (id, path) in removed {
+        guard var record = try ExecutionRuntimeRecord.load(id, database), record.completed,
+          record.scratchDirectory == path
+        else { continue }
+        record.scratchDirectory = nil
+        try record.save(database)
+      }
+    }
   }
 
   private func reconcileIndependentOwnership() async throws {
@@ -1833,6 +1883,12 @@ struct ExecutionRuntimeRecord: Codable {
   /// A stopped admission is not evidence that an in-process invocation returned.
   var invocationInFlight: Bool?
   var worktreeDurable: Bool?
+
+  mutating func recordCompletion(_ database: Database) throws {
+    try auditIdentity?.record("completed", executionID: id, database: database)
+    completed = true
+    try save(database)
+  }
 
   func save(_ database: Database) throws {
     try database.execute(

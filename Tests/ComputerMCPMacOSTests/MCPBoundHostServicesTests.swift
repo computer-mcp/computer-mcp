@@ -798,7 +798,8 @@ struct MCPBoundHostServicesTests {
     .nativeIntegration,
     .timeLimit(.minutes(5)),
     arguments: [
-      "complete", "once", "provider-before", "provider-after", "provider-retired-after",
+      "complete", "once", "client-before", "provider-before", "client-teardown",
+      "client-unregister", "provider-after", "provider-retired-after",
     ])
   func ordinaryBuiltinLifecycleCallbackOwnsCleanupWithoutParentLifecycleMetadata(cause: String)
     async throws
@@ -835,14 +836,22 @@ struct MCPBoundHostServicesTests {
     let projectID = record.projectID
     try await fixture.useSandboxedProvider()
     if cause == "once" { try fixture.setClientProjectAccess(.notGranted) }
-    if cause == "provider-before" {
-      command.arm(true, at: 2) { try fixture.withdrawProviderApproval() }
+    if cause == "client-before" || cause == "provider-before" {
+      command.arm(true, at: 2) {
+        if cause == "client-before" {
+          try fixture.setClientProjectAccess(.denied)
+        } else {
+          try fixture.withdrawProviderApproval()
+        }
+      }
     }
-    if cause == "provider-after" || cause == "provider-retired-after" {
+    if ["client-teardown", "client-unregister", "provider-after", "provider-retired-after"]
+      .contains(cause)
+    {
       let storage = try #require(fixture.database.worktreeStorage)
       journal.arm(
         path: storage.journals.appendingPathComponent("removals/" + projectID + ".json"),
-        phase: "content"
+        phase: cause == "client-unregister" ? "unregistering" : "content"
       ) {
         #expect(try fixture.database.derivedProjects().first?.state == .removing)
         let clientID = try #require(proofIDs.id("client"))
@@ -853,18 +862,24 @@ struct MCPBoundHostServicesTests {
         #expect(before.clientCanWrite)
         if cause == "provider-retired-after" {
           try fixture.retireProviderSource()
-        } else {
+        } else if cause == "provider-after" {
           try fixture.withdrawProviderApproval()
+        } else {
+          try fixture.setClientProjectAccess(.denied)
         }
         let after = try fixture.builtinCallbackAuthorities(
           projectID: projectID, clientID: clientID, providerID: providerID)
         #expect(after.client.id == before.client.id && after.provider.id == before.provider.id)
+        #expect(!before.originalProvider.revoked || after.originalProvider.revoked)
+        #expect(!before.provider.revoked || after.provider.revoked)
         let clientRevoked = cause != "provider-after"
         #expect(after.originalClient.revoked == clientRevoked)
         #expect(after.client.revoked == clientRevoked)
         #expect(after.clientCanWrite == !clientRevoked)
-        #expect(after.originalProvider.revoked)
-        #expect(after.provider.revoked)
+        if cause == "provider-after" || cause == "provider-retired-after" {
+          #expect(after.originalProvider.revoked)
+          #expect(after.provider.revoked)
+        }
       }
     }
     let ended = await #expect(throws: (any Error).self) {
@@ -910,7 +925,7 @@ struct MCPBoundHostServicesTests {
       if cause == "provider-after" { #expect(journal.fired) }
     } else {
       #expect(remaining?.state == (cause.hasSuffix("before") ? .active : .removing))
-      #expect(FileManager.default.fileExists(atPath: record.root))
+      #expect(FileManager.default.fileExists(atPath: record.root) == (cause != "client-unregister"))
       #expect(cause.hasSuffix("before") ? command.fired : journal.fired)
       if cause == "provider-retired-after" {
         let storage = try #require(fixture.database.worktreeStorage)

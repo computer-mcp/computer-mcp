@@ -1,26 +1,26 @@
 [
   {
     "plugin": "claude",
-    "revision": "40d2dc6bd80fe09afa19fc38cc7ac3cba98b735c"
+    "revision": "c3a027e35f032b7eb37b9e59e21f6614d8b88b4a"
   },
   {
     "plugin": "cursor",
-    "revision": "af8405eeb7fea51661315a2eb2fc04927d9491a1"
+    "revision": "9725ef4114d3c5a69f25e2c08161d10a72ff8e1a"
   },
   {
     "plugin": "trae",
-    "revision": "019d05630bd01e842f2e432bc758764e3e454e8e"
+    "revision": "bdc363cea0ba7e579f440a9ca02325a3e3112384"
   },
   {
     "plugin": "codex",
-    "revision": "1bf7dc4e6909209cefc4596d3e880ea9ee38bb85"
+    "revision": "c2cdad5c119046ae78cd9347423ca91af0333782"
   },
   {
     "plugin": "swift-format",
-    "revision": "74bfd8cfb1d753d70222c80059d02ca5774d5ec9"
+    "revision": "4c7f066bcf89a957bd8672cc08cf85566cb3d53f"
   },
   {
     "plugin": "computer-use",
-    "revision": "f76f075c9cf1f2b51b06bed8816f38371c611a27"
+    "revision": "ec2a49a8f2915c83d5a9a54998eda015e0790d3d"
   }
 ]

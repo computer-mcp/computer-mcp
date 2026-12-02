@@ -18,7 +18,7 @@ struct WorktreeTestGit: WorktreeGitExecuting {
     private static let selectedGit = Result {
       let lookup = Process()
       let output = Pipe()
-      lookup.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+      lookup.executableURL = URL(fileURLWithPath: try testExecutable("xcrun"))
       lookup.arguments = ["--find", "git"]
       // Match the system developer selection used by the shim in the isolated Git environment.
       lookup.environment = ["LC_ALL": "C"]

@@ -6,6 +6,7 @@ import ComputerMCPTestSupport
 import ComputerMCPWorktrees
 import Foundation
 import GRDB
+import NIOConcurrencyHelpers
 import Testing
 
 @testable import ComputerMCPEgress
@@ -359,66 +360,73 @@ import Testing
   func worktreeTerminationDeadlineBoundsCallerWhileCleanupContinues(expire: Bool) async throws {
     let f = try ExecutionFixture()
     let admission = try f.worktreeAdmission()
-    let coordinator = try f.coordinator()
+    let expired = NIOLockedValueBox(false)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+    let coordinator = try ExecutionRevocationCoordinator(
+      store: f.paths.store, launcher: ExecutionLauncher(platform: f.platform),
+      directory: f.directory,
+      deadlineHasExpired: { operationDeadline in
+        #expect(operationDeadline == deadline)
+        return expired.withLockedValue { $0 }
+      }, afterWorktreeReservation: nil)
     try await coordinator.recover()
-    let id = try f.paths.authorize(
-      f.paths.project, operation: .read, once: false, fullAccess: !expire)
-    let context = try await coordinator.prepare(
-      authorizationID: id, context: expire ? f.context : f.programContext,
-      worktreeAdmission: admission)
+    var contexts: [PreparedExecutionContext] = []
     for _ in 0..<3 {
+      let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
+      let context = try await coordinator.prepare(
+        authorizationID: id, context: f.context, worktreeAdmission: admission)
       _ = try await f.start(context)
+      try context.finishAdmission()
+      contexts.append(context)
     }
-    try context.finishAdmission()
     let cleanup = ReconciliationTestGate()
     let (cancellations, started) = AsyncStream<Void>.makeStream(
       bufferingPolicy: .bufferingNewest(1))
-    let deadline = ContinuousClock.now
     let owners = f.platform.owners
-    try #require(owners.count == 3)
+    try #require(owners.count == 3 && owners.allSatisfy(\.sandboxed))
+    try #require(owners.allSatisfy { !$0.ended && $0.cancellationDeadlines.isEmpty })
     for owner in owners {
-      owner.setCancellation { received in
-        // Full access termination forwards the operation deadline to the owner.
-        // Any independent reconciliation still waits for the test to release it.
-        if !expire && received == deadline { return }
-        started.yield(())
-        await cleanup.wait()
+      owner.setCancellation { _ in
+        await cleanup.wait { started.yield(()) }
       }
+    }
+    let operation = UUID()
+    let termination = Task {
+      try await coordinator.terminateWorktreeWriters(
+        admission, operationID: operation, until: deadline)
     }
     defer {
       started.finish()
+      termination.cancel()
       Task { await cleanup.release() }
     }
-    let operation = UUID()
+    var attempts = cancellations.makeAsyncIterator()
+    try #require(await attempts.next() != nil)
     if expire {
-      await #expect(throws: WorktreeError.busy("Writer deadline expired.")) {
-        try await coordinator.terminateWorktreeWriters(
-          admission, operationID: operation, until: deadline)
+      expired.withLockedValue { $0 = true }
+      await withTaskCancellationHandler {
+        await #expect(throws: WorktreeError.busy("Worktree writer termination is incomplete.")) {
+          try await termination.value
+        }
+      } onCancel: {
+        termination.cancel()
+        Task { await cleanup.release() }
       }
-      // The stop boundary owns cleanup even when its caller has no time left to wait.
-      await #expect(throws: WorktreeError.busy("Worktree writer termination is incomplete.")) {
-        try await coordinator.stopExecutions([context.executionID], until: deadline)
-      }
-      var attempts = cancellations.makeAsyncIterator()
-      try #require(await attempts.next() != nil)
       #expect(owners.allSatisfy { !$0.ended })
       #expect(throws: WorktreeError.self) { try admission.requireDrained(operationID: operation) }
       #expect(throws: WorktreeError.self) {
         try admission.reserve(ownerID: UUID(), executionID: UUID())
       }
-    } else {
-      try await coordinator.terminateWorktreeWriters(
-        admission, operationID: operation, until: deadline)
-      for owner in owners {
-        #expect(owner.cancellationDeadlines.contains(deadline))
-        #expect(owner.ended)
-      }
-      try admission.requireDrained(operationID: operation)
     }
     await cleanup.release()
-    try await coordinator.reconcile()
-    #expect(owners.allSatisfy { $0.ended })
+    if expire {
+      try await coordinator.reconcile()
+    } else {
+      try await termination.value
+    }
+    #expect(owners.allSatisfy { $0.ended && !$0.cancellationDeadlines.isEmpty })
     try admission.requireDrained(operationID: operation)
+    #expect(Set(contexts.flatMap { $0.authority.authorizationIDs }).count == 3)
   }
 
   @Test func worktreeDeadlineBoundsWaitingForUnrelatedReconciliation() async throws {
@@ -2039,10 +2047,13 @@ private actor ReconciliationTestGate {
   private var waiters: [CheckedContinuation<Void, Never>] = []
   private var released = false
   private(set) var entered = false
-  func wait() async {
+  func wait(onHold: @Sendable () -> Void = {}) async {
     entered = true
     if released { return }
-    await withCheckedContinuation { waiters.append($0) }
+    await withCheckedContinuation {
+      waiters.append($0)
+      onHold()
+    }
   }
   func release() {
     released = true

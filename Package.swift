@@ -354,6 +354,9 @@ let neutralTargets: [Target] =
         .product(name: "GRDB", package: "GRDB.swift"),
         .product(name: "MCP", package: "swift-sdk"),
         .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
+        .product(name: "NIOCore", package: "swift-nio"),
+        .product(name: "NIOHTTP1", package: "swift-nio"),
+        .product(name: "NIOPosix", package: "swift-nio"),
       ]
     ),
     .target(

@@ -30,6 +30,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   private let storageDirectory: URL
   private let refreshPolicy: (@Sendable () throws -> Void)?
   private let afterWorktreeReservation: (@Sendable (WorktreeWriterUse) async -> Void)?
+  private let deadlineHasExpired: @Sendable (ContinuousClock.Instant) -> Bool
   private let lock = NSLock()
   private let publication = NSLock()
   private let reconciliation = ExecutionReconciliation()
@@ -64,6 +65,9 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   init(
     store: SQLitePermissionStore, launcher: ExecutionLauncher, directory: URL,
     proxyFactory: ProxyFactory? = nil, refreshPolicy: (@Sendable () throws -> Void)? = nil,
+    deadlineHasExpired: @escaping @Sendable (ContinuousClock.Instant) -> Bool = {
+      ContinuousClock.now >= $0
+    },
     afterWorktreeReservation: (@Sendable (WorktreeWriterUse) async -> Void)?
   ) throws {
     try FileManager.default.createDirectory(
@@ -74,6 +78,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
     self.launcher = launcher
     self.proxyFactory = proxyFactory
     self.refreshPolicy = refreshPolicy
+    self.deadlineHasExpired = deadlineHasExpired
     self.afterWorktreeReservation = afterWorktreeReservation
     let ownerID = UUID()
     self.ownerID = ownerID
@@ -511,7 +516,9 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   package func stopExecutions(
     _ ids: Set<UUID>, until deadline: ContinuousClock.Instant? = nil
   ) async throws {
-    try await ExecutionReconciliation().run(until: deadline) { [self] in
+    try await ExecutionReconciliation().run(until: deadline, deadlineHasExpired: deadlineHasExpired)
+    {
+      [self] in
       try await stopExecutionResources(ids)
     }
   }
@@ -587,17 +594,17 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       throw WorktreeError.busy("A sandbox writer has unconfined children.")
     }
     try Task.checkCancellation()
-    guard ContinuousClock.now < deadline else {
+    guard !deadlineHasExpired(deadline) else {
       throw WorktreeError.busy("Writer deadline expired.")
     }
     try await stopExecutions(Set(uses.map(\.executionID)), until: deadline)
     while true {
       try Task.checkCancellation()
-      guard ContinuousClock.now < deadline else {
+      guard !deadlineHasExpired(deadline) else {
         throw WorktreeError.busy("Worktree writer termination is incomplete.")
       }
       try await reconcile(until: deadline)
-      guard ContinuousClock.now < deadline else {
+      guard !deadlineHasExpired(deadline) else {
         throw WorktreeError.busy("Worktree writer termination is incomplete.")
       }
       do {
@@ -732,7 +739,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         try admission.requireDrained(operationID: operationID)
         return
       } catch WorktreeError.busy {
-        guard ContinuousClock.now < deadline else {
+        guard !deadlineHasExpired(deadline) else {
           throw WorktreeError.busy(
             "Host invocations or sandboxed writer receipts are still pending.")
         }
@@ -786,7 +793,8 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   }
 
   package func reconcile(until deadline: ContinuousClock.Instant? = nil) async throws {
-    try await reconciliation.run(until: deadline) { [self] in
+    try await reconciliation.run(until: deadline, deadlineHasExpired: deadlineHasExpired) {
+      [self] in
       do {
         try await reconcileResources()
         try resumeAfterReconciliationIfDrained()
@@ -1838,6 +1846,7 @@ private actor ExecutionReconciliation {
 
   func run(
     until deadline: ContinuousClock.Instant? = nil,
+    deadlineHasExpired: @Sendable (ContinuousClock.Instant) -> Bool = { ContinuousClock.now >= $0 },
     _ operation: @escaping @Sendable () async throws -> Void
   ) async throws {
     if current == nil {
@@ -1854,7 +1863,7 @@ private actor ExecutionReconciliation {
       // the owner retains the in-flight cleanup and its durable completion proof.
       while current?.id == work.id {
         try Task.checkCancellation()
-        guard ContinuousClock.now < deadline else {
+        guard !deadlineHasExpired(deadline) else {
           throw WorktreeError.busy("Worktree writer termination is incomplete.")
         }
         try await Task.sleep(

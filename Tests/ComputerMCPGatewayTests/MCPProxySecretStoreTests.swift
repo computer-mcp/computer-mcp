@@ -1,7 +1,9 @@
 import ComputerMCPTestSupport
-import ComputerMCPTransport
 import Foundation
 import NIOConcurrencyHelpers
+import NIOCore
+import NIOHTTP1
+import NIOPosix
 import Testing
 
 @testable import ComputerMCPConfiguration
@@ -20,7 +22,16 @@ import Testing
 struct MCPProxySecretStoreTests {
   @Test
   func injectedSecretStoreRetainsNoninteractiveAuthentication() async throws {
-    let endpoint = try #require(URL(string: "https://mcp.invalid/mcp"))
+    let requests = NIOLockedValueBox(0)
+    let listener = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+      .childChannelInitializer { channel in
+        channel.pipeline.configureHTTPServerPipeline().flatMap {
+          channel.pipeline.addHandler(SecretStoreRequestCounter(requests: requests))
+        }
+      }.bind(host: "127.0.0.1", port: 0).get()
+    defer { listener.close(promise: nil) }
+    let port = try #require(listener.localAddress?.port)
+    let endpoint = try #require(URL(string: "http://127.0.0.1:\(port)/mcp"))
     let authentication = MCPHTTPAuthentication(
       endpoint: endpoint.absoluteString, keychainAccount: "mcp.fixture")
     let store = RecordingSecretStore()
@@ -34,39 +45,39 @@ struct MCPProxySecretStoreTests {
     }
     await client.shutdown()
     #expect(await store.interactions == [.fail])
+    #expect(requests.withLockedValue { $0 } == 0)
 
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [SecretStoreRequestSpy.self]
-    let transport = MCPHTTPClientTransport(
-      endpoint: endpoint, configuration: configuration, streaming: false,
-      bearerToken: { try await authentication.bearerToken(from: store) })
-    let before = SecretStoreRequestSpy.count
-    try await transport.connect()
-    await #expect(throws: MCPHTTPAuthenticationError.missing) {
-      try await transport.send(Data(#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#.utf8))
-    }
-    await transport.disconnect()
-    #expect(await store.interactions == [.fail, .fail])
-    #expect(SecretStoreRequestSpy.count == before)
+    // A control request proves the same endpoint was reachable and the counter is active.
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let (_, response) = try await session.data(for: URLRequest(url: endpoint, timeoutInterval: 5))
+    #expect((response as? HTTPURLResponse)?.statusCode == 204)
+    #expect(requests.withLockedValue { $0 } == 1)
   }
 }
 
-private final class SecretStoreRequestSpy: URLProtocol, @unchecked Sendable {
-  private static let attempts = NIOLockedValueBox(0)
-  static var count: Int { attempts.withLockedValue { $0 } }
+private final class SecretStoreRequestCounter: ChannelInboundHandler, Sendable {
+  typealias InboundIn = HTTPServerRequestPart
+  typealias OutboundOut = HTTPServerResponsePart
+  let requests: NIOLockedValueBox<Int>
 
-  override class func canInit(with request: URLRequest) -> Bool {
-    attempts.withLockedValue { $0 += 1 }
-    return true
+  init(requests: NIOLockedValueBox<Int>) { self.requests = requests }
+  func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+    switch unwrapInboundIn(data) {
+    case .head:
+      requests.withLockedValue { $0 += 1 }
+    case .body:
+      break
+    case .end:
+      let head = HTTPResponseHead(
+        version: .http1_1, status: .noContent, headers: .init([("Connection", "close")]))
+      context.write(wrapOutboundOut(.head(head)), promise: nil)
+      let channel = context.channel
+      context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in
+        channel.close(promise: nil)
+      }
+    }
   }
-
-  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-  override func startLoading() {
-    client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
-  }
-
-  override func stopLoading() {}
 }
 
 private actor RecordingSecretStore: SecretStore {

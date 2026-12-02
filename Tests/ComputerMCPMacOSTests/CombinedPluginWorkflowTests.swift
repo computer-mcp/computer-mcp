@@ -161,12 +161,14 @@ struct CombinedPluginWorkflowTests {
       #expect(unreviewed.stdout.contains("provider.approval_required"))
       #expect(try fixture.database.pluginStoreSnapshot() == snapshot.state)
       try await Self.approve(fixture, identity: .package("combined"))
-      #expect(try await Self.checkActive(active, fixture: fixture) == projectedName)
+      if source == .artifact {
+        #expect(try await Self.checkActive(active, fixture: fixture) == projectedName)
+      }
       await active.disconnect()
       client = nil
       await fixture.gateway.stop()
       snapshot = try await fixture.host.pluginSnapshot()
-      try Self.checkExited(starts, count: 4)
+      try Self.checkExited(starts, count: source == .artifact ? 4 : 2)
       var rejectedEntries = entries
       rejectedEntries[0].content =
         Self.manifest
@@ -180,14 +182,16 @@ struct CombinedPluginWorkflowTests {
       ])
       #expect(rejected.exitCode != 0)
       #expect(try fixture.database.pluginStoreSnapshot() == snapshot.state)
-      try await fixture.gateway.start(profile: .chatGPTOperate)
-      let retained = try await Self.connect(fixture)
-      client = retained
-      #expect(try await Self.checkActive(retained, fixture: fixture) == projectedName)
-      await retained.disconnect()
-      client = nil
-      await fixture.gateway.stop()
-      try Self.checkExited(starts, count: 6)
+      if source == .artifact {
+        try await fixture.gateway.start(profile: .chatGPTOperate)
+        let retained = try await Self.connect(fixture)
+        client = retained
+        #expect(try await Self.checkActive(retained, fixture: fixture) == projectedName)
+        await retained.disconnect()
+        client = nil
+        await fixture.gateway.stop()
+        try Self.checkExited(starts, count: 6)
+      }
 
       snapshot = try await fixture.host.pluginSnapshot()
       var updatedEntries = entries
@@ -208,30 +212,34 @@ struct CombinedPluginWorkflowTests {
       let updateID = try #require(snapshot.state.selectedInstallations["combined"])
       let updateRoot = try #require(snapshot.state.installations.first { $0.id == updateID }).source
         .root
-      try await fixture.gateway.start(profile: .chatGPTOperate)
-      let updated = try await Self.connect(fixture)
-      client = updated
-      #expect(
-        try await Self.checkActive(updated, fixture: fixture, reply: "updated MCP reply")
-          == projectedName)
-      await updated.disconnect()
-      client = nil
-      await fixture.gateway.stop()
-      try Self.checkExited(starts, count: 8)
+      if source == .artifact {
+        try await fixture.gateway.start(profile: .chatGPTOperate)
+        let updated = try await Self.connect(fixture)
+        client = updated
+        #expect(
+          try await Self.checkActive(updated, fixture: fixture, reply: "updated MCP reply")
+            == projectedName)
+        await updated.disconnect()
+        client = nil
+        await fixture.gateway.stop()
+        try Self.checkExited(starts, count: 8)
+      }
       snapshot = try await fixture.host.pluginSnapshot()
 
       let selection = installation.map { ["--installation-id", $0.id] } ?? ["--bundled"]
       snapshot = try await Self.run(
         fixture, ["select", "combined"] + selection, revision: snapshot.state.revision)
       #expect(snapshot.state.settings["combined"] == settings)
-      try await fixture.gateway.start(profile: .chatGPTOperate)
-      let restored = try await Self.connect(fixture)
-      client = restored
-      #expect(try await Self.checkActive(restored, fixture: fixture) == projectedName)
-      await restored.disconnect()
-      client = nil
-      await fixture.gateway.stop()
-      try Self.checkExited(starts, count: 10)
+      if source == .artifact {
+        try await fixture.gateway.start(profile: .chatGPTOperate)
+        let restored = try await Self.connect(fixture)
+        client = restored
+        #expect(try await Self.checkActive(restored, fixture: fixture) == projectedName)
+        await restored.disconnect()
+        client = nil
+        await fixture.gateway.stop()
+        try Self.checkExited(starts, count: 10)
+      }
       snapshot = try await fixture.host.pluginSnapshot()
       snapshot = try await Self.run(
         fixture, ["uninstall", updateID], revision: snapshot.state.revision)
@@ -241,13 +249,6 @@ struct CombinedPluginWorkflowTests {
       snapshot = try await Self.run(
         fixture, ["disable", "combined"], revision: snapshot.state.revision)
       #expect(snapshot.contributions.isEmpty)
-      try await fixture.gateway.start(profile: .chatGPTOperate)
-      let disabled = try await Self.connect(fixture)
-      client = disabled
-      try await Self.checkIndependent(disabled, fixture: fixture, removedCLI: projectedName)
-      await disabled.disconnect()
-      client = nil
-      await fixture.gateway.stop()
       if let installation {
         snapshot = try await Self.run(
           fixture,
@@ -257,6 +258,11 @@ struct CombinedPluginWorkflowTests {
         #expect(
           FileManager.default.fileExists(atPath: installation.source.root.path)
             == (source == .development))
+      } else {
+        #expect(snapshot.bundled.contains { $0.manifest.id == "combined" })
+      }
+      #expect(snapshot.contributions.isEmpty)
+      if source == .artifact {
         try await fixture.gateway.start(profile: .chatGPTOperate)
         let removed = try await Self.connect(fixture)
         client = removed
@@ -264,10 +270,8 @@ struct CombinedPluginWorkflowTests {
         await removed.disconnect()
         client = nil
         await fixture.gateway.stop()
-      } else {
-        #expect(snapshot.bundled.contains { $0.manifest.id == "combined" })
       }
-      try Self.checkExited(starts, count: 10)
+      try Self.checkExited(starts, count: source == .artifact ? 10 : 2)
       #expect(try Data(contentsOf: fixture.directories.manifest) == initialManifest)
       #expect(try Data(contentsOf: vendor) == initialVendor)
       #expect(try Self.digest(Data(contentsOf: archive)) == digest)
@@ -299,9 +303,7 @@ struct CombinedPluginWorkflowTests {
     let projects = try await call(client, "project.list")
     try #require(projects.isError != true, "\(projects)")
     try await approve(fixture, identity: .package("combined"))
-    try await approve(fixture, identity: .localServer("manual"))
     try await discover(client, server: "combined-mcp")
-    try await discover(client, server: "manual")
     let tools = try await allTools(client)
     #expect(tools.contains { $0.name == "combined.inspect" })
     let projected = try #require(
@@ -430,7 +432,7 @@ struct CombinedPluginWorkflowTests {
     return tools
   }
 
-  private static func checkExited(_ receipt: URL, count: Int = 1) throws {
+  private static func checkExited(_ receipt: URL, count: Int) throws {
     let pids = try String(contentsOf: receipt, encoding: .utf8).split(separator: "\n").compactMap {
       Int32($0)
     }

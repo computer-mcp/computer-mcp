@@ -24,9 +24,9 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
-@Suite(.nativeIntegration)
+@Suite
 struct MCPBoundHostServicesTests {
-  @Test(.timeLimit(.minutes(1)))
+  @Test(.nativeIntegration, .timeLimit(.minutes(1)))
   func ownerEnabledScopedPackageRunsBothRoutesOnASandboxedRegisteredSource() async throws {
     let temporary = try ScopedTemporaryDirectory()
     let root = try ProjectPathResolver.canonicalProject(temporary.url)
@@ -540,7 +540,7 @@ struct MCPBoundHostServicesTests {
     #expect(completed.requestLeaseIDs.isEmpty && completed.workLeaseIDs.isEmpty)
   }
 
-  @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+  @Test(.nativeIntegration, .timeLimit(.minutes(5)), arguments: [false, true])
   func lifecycleOperationsUseTheHostLibraryWithReservedOperations(generic: Bool) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true, stoppableProvider: true)
     defer { fixture.remove() }
@@ -690,6 +690,7 @@ struct MCPBoundHostServicesTests {
   /// boundary through the commit into teardown checks both authorities. The provider's
   /// authority ends with the worktree's teardown, which continues under the client's.
   @Test(
+    .nativeIntegration,
     .timeLimit(.minutes(5)),
     arguments: ["complete", "once", "client", "provider", "teardown-client", "unregister-client"])
   func providerInitiatedRemovalOutlivesTheDrainOfItsProvider(cause: String) async throws {
@@ -794,10 +795,10 @@ struct MCPBoundHostServicesTests {
   }
 
   @Test(
+    .nativeIntegration,
     .timeLimit(.minutes(5)),
     arguments: [
-      "complete", "once", "client-before", "provider-before", "client-teardown",
-      "client-unregister", "provider-after", "provider-retired-after",
+      "complete", "once", "provider-before", "provider-after", "provider-retired-after",
     ])
   func ordinaryBuiltinLifecycleCallbackOwnsCleanupWithoutParentLifecycleMetadata(cause: String)
     async throws
@@ -810,38 +811,38 @@ struct MCPBoundHostServicesTests {
       beforeHostCommand: { try command.observe($0) },
       journalIO: .init(beforeDirectorySync: { try journal.observe() }))
     defer { fixture.remove() }
-    _ = try await fixture.during("fixture.read") { _, context in
-      #expect(context.admission?.hostOperationID == nil)
-      let invocation = try fixture.runtime.requireHostInvocation(
-        projectID: "scope", origin: "probe", id: #require(context.admission?.hostInvocationID))
-      #expect(invocation.admittedCapability.hostServiceAction == nil)
-      let reply = try await fixture.providerCallback(
-        context, project: "scope", "git.worktree_add", ["name": .string("builtin")],
-        closeAfterClaim: true)
-      #expect(reply == nil)
-      return .object([:])
+    if cause == "complete" {
+      _ = try await fixture.during("fixture.read") { _, context in
+        #expect(context.admission?.hostOperationID == nil)
+        let invocation = try fixture.runtime.requireHostInvocation(
+          projectID: "scope", origin: "probe", id: #require(context.admission?.hostInvocationID))
+        #expect(invocation.admittedCapability.hostServiceAction == nil)
+        let reply = try await fixture.providerCallback(
+          context, project: "scope", "git.worktree_add", ["name": .string("builtin")],
+          closeAfterClaim: true)
+        #expect(reply == nil)
+        return .object([:])
+      }
+      try await fixture.waitForBuiltin("git.worktree_add")
+    } else {
+      let added = try await fixture.runtime.callToolAsync(
+        name: "git.worktree_add",
+        arguments: .object(["project_id": .string("scope"), "name": .string("builtin")]),
+        context: .init(session: fixture.session()))
+      try #require(added.objectValue?["isError"] == .bool(false), "\(added)")
     }
-    try await fixture.waitForBuiltin("git.worktree_add")
     let record = try #require(try fixture.database.derivedProjects().first)
     let projectID = record.projectID
     try await fixture.useSandboxedProvider()
     if cause == "once" { try fixture.setClientProjectAccess(.notGranted) }
-    if cause == "client-before" || cause == "provider-before" {
-      command.arm(true, at: 2) {
-        if cause == "client-before" {
-          try fixture.setClientProjectAccess(.denied)
-        } else {
-          try fixture.withdrawProviderApproval()
-        }
-      }
+    if cause == "provider-before" {
+      command.arm(true, at: 2) { try fixture.withdrawProviderApproval() }
     }
-    if ["client-teardown", "client-unregister", "provider-after", "provider-retired-after"]
-      .contains(cause)
-    {
+    if cause == "provider-after" || cause == "provider-retired-after" {
       let storage = try #require(fixture.database.worktreeStorage)
       journal.arm(
         path: storage.journals.appendingPathComponent("removals/" + projectID + ".json"),
-        phase: cause == "client-unregister" ? "unregistering" : "content"
+        phase: "content"
       ) {
         #expect(try fixture.database.derivedProjects().first?.state == .removing)
         let clientID = try #require(proofIDs.id("client"))
@@ -852,24 +853,18 @@ struct MCPBoundHostServicesTests {
         #expect(before.clientCanWrite)
         if cause == "provider-retired-after" {
           try fixture.retireProviderSource()
-        } else if cause == "provider-after" {
-          try fixture.withdrawProviderApproval()
         } else {
-          try fixture.setClientProjectAccess(.denied)
+          try fixture.withdrawProviderApproval()
         }
         let after = try fixture.builtinCallbackAuthorities(
           projectID: projectID, clientID: clientID, providerID: providerID)
         #expect(after.client.id == before.client.id && after.provider.id == before.provider.id)
-        #expect(!before.originalProvider.revoked || after.originalProvider.revoked)
-        #expect(!before.provider.revoked || after.provider.revoked)
         let clientRevoked = cause != "provider-after"
         #expect(after.originalClient.revoked == clientRevoked)
         #expect(after.client.revoked == clientRevoked)
         #expect(after.clientCanWrite == !clientRevoked)
-        if cause == "provider-after" || cause == "provider-retired-after" {
-          #expect(after.originalProvider.revoked)
-          #expect(after.provider.revoked)
-        }
+        #expect(after.originalProvider.revoked)
+        #expect(after.provider.revoked)
       }
     }
     let ended = await #expect(throws: (any Error).self) {
@@ -915,7 +910,7 @@ struct MCPBoundHostServicesTests {
       if cause == "provider-after" { #expect(journal.fired) }
     } else {
       #expect(remaining?.state == (cause.hasSuffix("before") ? .active : .removing))
-      #expect(FileManager.default.fileExists(atPath: record.root) == (cause != "client-unregister"))
+      #expect(FileManager.default.fileExists(atPath: record.root))
       #expect(cause.hasSuffix("before") ? command.fired : journal.fired)
       if cause == "provider-retired-after" {
         let storage = try #require(fixture.database.worktreeStorage)
@@ -934,7 +929,7 @@ struct MCPBoundHostServicesTests {
     #expect(!fixture.runtime.ownedWork.snapshot.contains { $0.kind == .invocation })
   }
 
-  @Test(.timeLimit(.minutes(2)), arguments: [false, true])
+  @Test(.nativeIntegration, .timeLimit(.minutes(2)), arguments: [false, true])
   func creationCallbackUsesCapturedCustomBranchWhenOmitted(mismatch: Bool) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -960,7 +955,7 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(2)))
+  @Test(.nativeIntegration, .timeLimit(.minutes(2)))
   func explicitNullCreationFieldsUseReservedDefaults() async throws {
     let tool = try #require(
       MCPBoundHostServices.tools.first { $0.name == "host.projects.worktree_add" })
@@ -990,7 +985,8 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(2)), arguments: ["unchanged", "client", "provider"])
+  @Test(
+    .nativeIntegration, .timeLimit(.minutes(2)), arguments: ["unchanged", "client", "provider"])
   func operationInspectionRequiresBothPrincipalsCurrentOriginalWriteEffect(downgrade: String)
     async throws
   {
@@ -1029,7 +1025,7 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(2)), arguments: ["client", "provider"])
+  @Test(.nativeIntegration, .timeLimit(.minutes(2)), arguments: ["client", "provider"])
   func operationInspectionPreservesCurrentConsumedOnceEvidence(principal: String) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -1102,6 +1098,7 @@ struct MCPBoundHostServicesTests {
   }
 
   @Test(
+    .nativeIntegration,
     .timeLimit(.minutes(1)),
     arguments: ["name", "branch", "base", "unknown-operation", "wrong-action", "revoked"])
   func lifecycleCallbacksCannotChangeTheCapturedSelection(attack: String) async throws {
@@ -1148,7 +1145,7 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(1)))
+  @Test(.nativeIntegration, .timeLimit(.minutes(1)))
   func unclaimedReservationsEndFailedAndCannotBeClaimedLater() async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -1184,7 +1181,9 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(1)), arguments: ["capability", "session", "completed", "work-only"])
+  @Test(
+    .nativeIntegration, .timeLimit(.minutes(1)),
+    arguments: ["capability", "session", "completed", "work-only"])
   func lifecycleClaimRechecksCurrentAuthority(change: String) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }

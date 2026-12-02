@@ -954,7 +954,8 @@ import Testing
     }
   }
 
-  @Test func confirmedWorkFromOneObservationCommitsTogether() async throws {
+  @Test(arguments: [false, true])
+  func confirmedWorkFromOneObservationCommitsTogether(failSecondCompletion: Bool) async throws {
     let f = try ExecutionFixture()
     let coordinator = try f.coordinator()
     try await coordinator.recover()
@@ -981,8 +982,39 @@ import Testing
           """)
     }
 
+    if failSecondCompletion {
+      try f.paths.store.transactionWithDatabase { database, _ in
+        try database.execute(
+          sql: """
+            CREATE TRIGGER reject_second_completion BEFORE INSERT ON auditEvents
+            WHEN NEW.capabilityID = 'execution.completed'
+              AND EXISTS (SELECT 1 FROM auditEvents WHERE capabilityID = 'execution.completed')
+            BEGIN SELECT RAISE(ABORT, 'fixture second completion'); END;
+            """)
+      }
+    }
+
     try ExecutionWorkLease.finishAll(work.map(\.lease))
     try ExecutionWorkLease.finishAll(work.map(\.lease))
+    if failSecondCompletion {
+      await #expect(throws: DatabaseError.self) {
+        // The first join may have started before the observation completed the work.
+        try await coordinator.reconcile()
+        try await coordinator.reconcile()
+      }
+      try f.paths.store.transactionWithDatabase { database, ledger in
+        let records = try ExecutionRuntimeRecord.all(database)
+        #expect(records.count == 2)
+        #expect(records.allSatisfy { !$0.completed && ledger.executions[$0.id]?.isRunning == true })
+        #expect(
+          try Int.fetchOne(
+            database,
+            sql: """
+              SELECT COUNT(*) FROM auditEvents WHERE capabilityID = 'execution.completed'
+              """) == 0)
+        try database.execute(sql: "DROP TRIGGER reject_second_completion")
+      }
+    }
     for (id, _) in work { try await f.untilFinished(id, coordinator) }
 
     try f.paths.store.readWithDatabase { database, _ in
@@ -995,8 +1027,9 @@ import Testing
         try Int.fetchOne(
           database,
           sql: """
-            SELECT COUNT(*) FROM auditEvents WHERE capabilityID = 'execution.work.completed'
-            """) == 2)
+            SELECT COUNT(*) FROM auditEvents
+            WHERE capabilityID IN ('execution.work.completed', 'execution.completed')
+            """) == 4)
     }
   }
 

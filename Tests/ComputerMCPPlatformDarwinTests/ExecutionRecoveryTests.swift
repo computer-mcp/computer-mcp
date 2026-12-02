@@ -7,6 +7,26 @@ import Testing
 
 @testable import ComputerMCPPlatformDarwin
 
+/// A failed classification keeps the original outcome and its durable receipt available.
+func recoverAfterUnresolvedClassification(
+  _ failure: ExecutionCompletionFailure, receipt: ExecutionRecoveryState,
+  launcher: ExecutionLauncher, deadline: ContinuousClock.Instant = .now.advanced(by: .seconds(5))
+) async throws -> ExecutionExit {
+  try #require(!failure.bestEffort && receipt.sandboxed && receipt.payload != nil)
+  try #require(try failure.ownership.recoveryState().root == receipt.root)
+  try #require(
+    failure.reasons.contains {
+      $0.contains("disappeared during classification") || $0.contains("snapshot watermark")
+        || $0.contains("changed during membership inspection")
+        || $0.contains("zombie membership cannot be classified")
+    }, "\(failure)")
+  print("Initial cancellation left process membership unresolved; recovering its durable receipt.")
+  let recovered = try await launcher.recover(receipt)
+  _ = try await recovered.cancel(until: deadline)
+  #expect(try await recovered.members().isEmpty)
+  return try await failure.ownership.wait(until: deadline)
+}
+
 @Suite(.nativeIntegration, .serialized) struct ExecutionRecoveryTests {
   @Test(.timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases, [false, true])
   func abruptHostExitRecoversOwnedSurvivorsWithoutReplay(

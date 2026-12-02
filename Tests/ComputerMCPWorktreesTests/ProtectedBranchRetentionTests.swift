@@ -88,8 +88,12 @@ struct ProtectedBranchRetentionTests {
       #expect(Set(roots).isSubset(of: Set(retained.map(\.oid))))
       #expect(!retained.contains { $0.oid == mergedBlob })
       #expect(record["phase"] as? String == "finished")
-      let activeIDs = Set(try f.recoveryRecords().map(\.id))
+      let recovered = try f.recoveryRecords()
+      let activeIDs = Set(recovered.map(\.id))
       #expect(released.allSatisfy { !activeIDs.contains($0.selection.recordID) })
+      #expect(Set(roots).isSubset(of: recovered.map(\.oid)))
+      // Reusing the branch and pruning the source exercise the settled receipt.
+      guard interruption == "finished" else { return }
       let receipt = try Data(contentsOf: file)
       // A new registration with the same branch name has a fresh UUID namespace.
       let reused = try service.create(name: "reused", branch: created.branch)

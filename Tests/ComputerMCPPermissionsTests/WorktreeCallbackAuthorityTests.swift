@@ -43,6 +43,14 @@ struct WorktreeCallbackAuthorityTests {
     try fixture.ledger.authorizeWorktreeHostPath(
       providerID, path: path("/repo/value"), writing: true)
     #expect(throws: PermissionModelError.self) { try fixture.ledger.invocationAccess(ordinary.id) }
+    var clientRevoked = fixture.ledger
+    _ = try clientRevoked.revokeAuthorization(fixture.parentClient.id)
+    #expect(throws: PermissionModelError.self) {
+      try clientRevoked.authorizeWorktreeHostPath(
+        clientID, path: path("/repo/value"), writing: true)
+    }
+    try clientRevoked.authorizeWorktreeHostPath(
+      providerID, path: path("/repo/value"), writing: true)
     // Own teardown invalidates only the provider's original path authority. Its
     // execution becomes revoked without revoking the original client proof.
     _ = try fixture.ledger.revokeAuthorization(fixture.parentProvider.id)
@@ -198,6 +206,25 @@ struct WorktreeCallbackAuthorityTests {
     #expect(
       fixture.ledger.authorizations[fixture.callbackClient.id]?.basis.contains(
         .execution(fixture.execution.id)) == true)
+  }
+
+  @Test func settledBatchDefersToPerExecutionReconciliationForDependentAuthority() throws {
+    var fixture = try CallbackAuthorityFixture(grant: "standing", providerOnce: false)
+    let child = try fixture.ledger.startExecution(
+      owner: client, authorizationIDs: [fixture.callbackClient.id])
+    let parent = fixture.execution.id
+    let before = fixture.ledger
+    let now = Date()
+    let retainUntil = now.addingTimeInterval(60)
+    #expect(
+      try !fixture.ledger.finishSettledExecutions(
+        [parent, child.id], retainUntil: retainUntil, now: now))
+    #expect(fixture.ledger == before)
+    try fixture.ledger.finishExecution(parent, retainUntil: retainUntil, now: now)
+    #expect(fixture.ledger.executions[parent]?.isRunning == false)
+    #expect(fixture.ledger.executions[child.id]?.isRunning == true)
+    try fixture.ledger.finishExecution(child.id, retainUntil: retainUntil, now: now)
+    #expect(fixture.ledger.executions[child.id]?.isRunning == false)
   }
 }
 

@@ -11,3 +11,7 @@ All notable user-visible changes to Computer MCP are documented here.
 - Use the macOS app to select projects and manage access in Privacy & Security. Each project has its own read, write and network settings.
 - Create isolated Git worktrees for edits and builds through the Host. Choose which plugins a client can use and which projects their commands can access.
 - Build 46 bundles the Computer Use 0.1.0 archive verified by the plugin’s CI.
+
+### Fixed
+
+- Build 47 prevents managed worktree operations from blocking registered MCP calls and Host shutdown.

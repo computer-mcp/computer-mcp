@@ -33,7 +33,10 @@ package struct WorktreeAdmission: Codable, Equatable, Sendable {
     var unconfirmedTerminations: [UUID: String]?
   }
 
-  init(topology: VerifiedWorktreeTopology) throws {
+  init(
+    topology: VerifiedWorktreeTopology,
+    checkCancellation: () throws -> Void = { try Task.checkCancellation() }
+  ) throws {
     try topology.verifyDirectories()
     projectID = topology.projectID
     generation = topology.generation
@@ -48,7 +51,7 @@ package struct WorktreeAdmission: Codable, Equatable, Sendable {
       directory = try parent.child(name).identity
       created = false
     }
-    try transaction(create: created) { _ in }
+    try transaction(create: created, checkCancellation: checkCancellation) { _ in }
   }
 
   static func existing(for topology: VerifiedWorktreeTopology) throws -> Self? {
@@ -117,7 +120,9 @@ package struct WorktreeAdmission: Codable, Equatable, Sendable {
 
   private func transaction<T>(
     create: Bool = false, existingOnly: Bool = false, synchronizeUnchanged: Bool = false,
-    io: WorktreeJournalIO = .init(), _ body: (inout State) throws -> T
+    io: WorktreeJournalIO = .init(),
+    checkCancellation: () throws -> Void = { try Task.checkCancellation() },
+    _ body: (inout State) throws -> T
   ) throws -> T {
     let opened = try WorktreeDirectory(URL(fileURLWithPath: directory.path))
     guard opened.identity == directory else {
@@ -126,7 +131,7 @@ package struct WorktreeAdmission: Codable, Equatable, Sendable {
     let gate: FileLock
     let deadline = ContinuousClock.now.advanced(by: .seconds(1))
     while true {
-      try Task.checkCancellation()
+      try checkCancellation()
       do {
         let path = opened.url.appendingPathComponent("gate.lock").path
         gate =

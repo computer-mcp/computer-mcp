@@ -73,6 +73,11 @@ struct WorktreeRemovalJournal: Codable {
   }
 }
 
+private enum WorktreeRemovalPreparation {
+  case finished(WorktreeRemovalResult)
+  case draining(WorktreeRemovalJournal)
+}
+
 extension WorktreeRepository {
   package func reviewRemoval(_ target: ManagedWorktreeRemovalTarget) throws
     -> ManagedWorktreeRemovalReview
@@ -115,6 +120,47 @@ extension WorktreeRepository {
     try limits.validate()
     let lock = try acquireLock(validateHead: false)
     defer { lock.release() }
+    switch try prepareRemoval(
+      projectID: projectID, force: force, operationID: operationID, review: review, lock: lock,
+      authorize: authorize)
+    {
+    case .finished(let result): return result
+    case .draining(var journal):
+      try await terminate(journal.admission, journal.operationID)
+      return try finishDrainedRemoval(
+        &journal, lock: lock, limits: limits, review: review,
+        authorize: authorize)
+    }
+  }
+
+  /// A blocking caller keeps Git and the repository lock on its worker while
+  /// the execution owner drains writers independently.
+  package func remove(
+    projectID: String, force: Bool = false, operationID: UUID? = nil,
+    limits: WorktreePromotionLimits = .init(),
+    terminateSynchronously: (WorktreeAdmission, UUID) throws -> Void,
+    authorize: (DerivedProjectRecord, [URL]) throws -> Void
+  ) throws -> WorktreeRemovalResult {
+    try limits.validate()
+    return try withLock(validateHead: false) { lock in
+      switch try prepareRemoval(
+        projectID: projectID, force: force, operationID: operationID, review: nil, lock: lock,
+        authorize: authorize)
+      {
+      case .finished(let result): return result
+      case .draining(var journal):
+        try terminateSynchronously(journal.admission, journal.operationID)
+        return try finishDrainedRemoval(
+          &journal, lock: lock, limits: limits, review: nil,
+          authorize: authorize)
+      }
+    }
+  }
+
+  private func prepareRemoval(
+    projectID: String, force: Bool, operationID: UUID?, review: ManagedWorktreeRemovalReview?,
+    lock: RepositoryLock, authorize: (DerivedProjectRecord, [URL]) throws -> Void
+  ) throws -> WorktreeRemovalPreparation {
     if let review {
       guard review.target.projectID == projectID, review.operationID == operationID,
         review.repository == identity, force == review.hasUncommittedChanges
@@ -131,7 +177,7 @@ extension WorktreeRepository {
       try authorize(completed.record, [])
       try synchronizeRemoval(completed)
       try cleanRemovalGuards(&completed, lock: lock)
-      return try removalResult(completed)
+      return try .finished(removalResult(completed))
     }
     if let abandoned = pending, abandoned.phase == .abandoned {
       try authorize(abandoned.record, [])
@@ -156,13 +202,20 @@ extension WorktreeRepository {
       try saveRemoval(next, replacing: try readRemoval(projectID).map(removalBytes))
       pending = next
     }
-    var journal = pending!
+    let journal = pending!
     guard journal.force == force else {
       throw WorktreeError.invalidRequest("Retry must use the recorded removal inputs.")
     }
     try authorize(journal.record, [])
     _ = try journal.admission.close(operationID: journal.operationID)
-    try await terminate(journal.admission, journal.operationID)
+    return .draining(journal)
+  }
+
+  private func finishDrainedRemoval(
+    _ journal: inout WorktreeRemovalJournal, lock: RepositoryLock, limits: WorktreePromotionLimits,
+    review: ManagedWorktreeRemovalReview?, authorize: (DerivedProjectRecord, [URL]) throws -> Void
+  ) throws -> WorktreeRemovalResult {
+    let projectID = journal.record.projectID
     try journal.admission.requireDrained(operationID: journal.operationID)
     let warnings = try journal.admission.terminationWarnings(operationID: journal.operationID)
     if journal.terminationWarnings != warnings {
@@ -199,7 +252,7 @@ extension WorktreeRepository {
           try abandonBeforeCapture()
           throw error
         }
-      } else if review == nil, !force, try !status(topology).isEmpty {
+      } else if review == nil, !journal.force, try !status(topology).isEmpty {
         try abandonBeforeCapture()
         throw WorktreeError.busy("Worktree contains tracked, staged, untracked or ignored changes.")
       }

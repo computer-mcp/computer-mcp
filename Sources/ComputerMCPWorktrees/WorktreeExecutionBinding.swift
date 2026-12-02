@@ -25,7 +25,8 @@ package final class WorktreeExecutionBinding: @unchecked Sendable {
       topology.gitDirectory.child("info"), topology.gitDirectory.child("hooks"),
       topology.objects.child("info"),
     ]
-    admission = try WorktreeAdmission(topology: topology)
+    admission = try WorktreeAdmission(
+      topology: topology, checkCancellation: owner.checkCancellation)
     try verify()
   }
 

@@ -823,7 +823,7 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
     descriptor: CapabilityDescriptor, name: String, arguments: [String: JSONValue],
     context: ExecutionContext, authorizationID: UUID, authorizationRevision: Int64,
     providerExecution: PreparedExecutionContext?
-  ) throws -> MCPHostInvocation? {
+  ) async throws -> MCPHostInvocation? {
     guard let reference = descriptor.mcpReference,
       hostServiceRegistrations.contains(reference.serverID)
     else { return nil }
@@ -888,7 +888,7 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
       if action == .projectProvision, arguments["base"] == .null {
         // Defaults are resolved once, here; the effect uses exactly the captured base.
         guard
-          let base = try GatewayWorktreeService(
+          let base = try await GatewayWorktreeService(
             database: database, runtime: permissionRuntime, platform: platform, projectID: nil
           ).mainBranch(sourceID: admission.sourceProjectID)
         else {
@@ -1864,7 +1864,7 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
       else {
         throw GatewayRuntimeError.noProjects
       }
-      let hostInvocation = try beginHostInvocation(
+      let hostInvocation = try await beginHostInvocation(
         descriptor: admitted.resolved.descriptor, name: name, arguments: routed.arguments,
         context: routed.context, authorizationID: admitted.authorization.id,
         authorizationRevision: admitted.grant.authorizationRevision,

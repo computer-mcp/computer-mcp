@@ -18,7 +18,7 @@ struct GatewayWorktreeInvocation: InvocationExecutionAuthority {
 }
 
 /// Typed lifecycle results shared by the builtin tools and project host services.
-enum GatewayWorktreeOutcome {
+enum GatewayWorktreeOutcome: Sendable {
   case created(CreatedWorktree, worktreeID: UUID)
   case listed([WorktreeInventoryItem])
   case removed(WorktreeRemovalResult, worktreeID: UUID)
@@ -54,20 +54,23 @@ struct GatewayWorktreeService: GitWorktreeServing {
   }
 
   /// The source's main checkout branch, captured as a reservation's default base.
-  func mainBranch(sourceID: String) throws -> String? {
-    guard let storage = database.worktreeStorage, let project = try database.project(id: sourceID)
-    else { throw WorktreeError.invalidRequest("A registered source repository is required.") }
-    let git = GatewayWorktreeGit(launcher: platform.launcher, executable: platform.gitExecutable)
-    return try WorktreeRepository(
-      source: .init(
-        id: project.id, root: GatewayDatabase.canonicalProjectRoot(project.rootPath),
-        registeredAt: project.createdAt),
-      store: database.derivedProjectStore(inspectNesting: { _ in [] }), storage: storage,
-      executor: git,
-      registeredProjectRoots: try database.projects().map { URL(fileURLWithPath: $0.rootPath) },
-      timeoutMilliseconds: 30_000, maxOutputBytes: 1_048_576, lockTimeout: .seconds(30),
-      owner: .init(bootSessionID: platform.launcher.bootSessionID)
-    ).mainBranch()
+  func mainBranch(sourceID: String) async throws -> String? {
+    try await GatewayWorktreePreparation.perform { checkCancellation in
+      guard let storage = database.worktreeStorage, let project = try database.project(id: sourceID)
+      else { throw WorktreeError.invalidRequest("A registered source repository is required.") }
+      let git = GatewayWorktreeGit(launcher: platform.launcher, executable: platform.gitExecutable)
+      return try WorktreeRepository(
+        source: .init(
+          id: project.id, root: GatewayDatabase.canonicalProjectRoot(project.rootPath),
+          registeredAt: project.createdAt),
+        store: database.derivedProjectStore(inspectNesting: { _ in [] }), storage: storage,
+        executor: git,
+        registeredProjectRoots: try database.projects().map { URL(fileURLWithPath: $0.rootPath) },
+        timeoutMilliseconds: 30_000, maxOutputBytes: 1_048_576, lockTimeout: .seconds(30),
+        owner: .init(bootSessionID: platform.launcher.bootSessionID),
+        checkCancellation: checkCancellation, checkAuthority: checkCancellation
+      ).mainBranch()
+    }
   }
 
   /// A host-reserved `operationID` binds creation and removal journals to that operation.
@@ -150,17 +153,17 @@ struct GatewayWorktreeService: GitWorktreeServing {
         })
     case .remove(let force):
       let worktreeID = selected!.provenance.worktreeID
-      let result = try GatewaySynchronousOperation.run {
-        try await repository.remove(
-          projectID: projectID, force: force, operationID: operationID,
-          terminate: { admission, journalOperationID in
+      let result = try repository.remove(
+        projectID: projectID, force: force, operationID: operationID,
+        terminateSynchronously: { admission, journalOperationID in
+          try GatewaySynchronousOperation.run {
             try await runtime.coordinator.terminateWorktreeWriters(
               admission, operationID: journalOperationID, until: .now.advanced(by: .seconds(30)))
-          },
-          authorize: { record, paths in
-            try access.checkRecord(record, destinations: paths, writing: true)
-          })
-      }
+          }
+        },
+        authorize: { record, paths in
+          try access.checkRecord(record, destinations: paths, writing: true)
+        })
       return .removed(result, worktreeID: worktreeID)
     case .merge(let branch):
       guard

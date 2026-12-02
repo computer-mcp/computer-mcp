@@ -117,7 +117,7 @@ package final class GatewayPermissionRuntime: @unchecked Sendable {
             == project.registration.root
         else { throw PermissionModelError.invalidAuthorization }
       }
-      let worktree = try database.executionWorktree(
+      let worktree = try await database.executionWorktree(
         projectID: providerAuthorization.invocation.projectID,
         directory: workingDirectory, platform: platform)
       if let derived {
@@ -325,7 +325,7 @@ package final class GatewayPermissionRuntime: @unchecked Sendable {
     }
     let worktree: GatewayWorktreeExecution?
     if !remoteService, let workingDirectory {
-      worktree = try database.executionWorktree(
+      worktree = try await database.executionWorktree(
         projectID: authorization.invocation.projectID, directory: workingDirectory,
         platform: platform)
     } else {

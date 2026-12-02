@@ -95,8 +95,8 @@ struct GatewayWorktreeServiceTests {
     try f.initializeRepository()
     let worktrees = try f.repository()
     let created = try worktrees.create(name: "reservation-gap")
-    let worktree = try #require(
-      try f.database.executionWorktree(
+    let worktree = try await #require(
+      try await f.database.executionWorktree(
         projectID: created.projectID, directory: created.path, platform: f.platform))
     let oids = try ["first", "second"].map { name in
       try Data(name.utf8).write(to: created.path.appendingPathComponent(name))

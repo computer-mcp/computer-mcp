@@ -30,6 +30,7 @@ struct GatewayDiscoverySelection: Equatable, Sendable {
     guard let proof = ledger.authorizations[authorization.id], proof.identity == authorization,
       proof.executionID == executionID, proof.invocation.principal == .plugin(provider),
       proof.invocation.projectID == nil, proof.invocation.tool == "provider.discovery",
+      proof.invocation.argumentsDigest == sourceDigest,
       let execution = ledger.executions[executionID],
       execution.authorizationIDs == authorizationIDs,
       execution.owner == .plugin(provider), execution.delegatedTo == nil,
@@ -39,9 +40,17 @@ struct GatewayDiscoverySelection: Equatable, Sendable {
         connectionID: nil, authorizingInvocation: nil, now: now) == .allowed
     else { throw PermissionModelError.invalidAuthorization }
   }
+
+  func validateExpiry(in ledger: inout PermissionLedger, now: Date) throws {
+    // The limit must already be recorded. Revalidating access can itself end a live execution.
+    guard let execution = ledger.executions[executionID], !execution.isRunning,
+      execution.limitEndReason == .timeLimit
+    else { throw PermissionModelError.invalidAuthorization }
+    try validate(in: &ledger, operation: .readResult, now: now)
+  }
 }
 
-/// A routing hint from the coordinator's rejected discovery input transaction.
+/// A routing hint scoped to a verified metadata execution.
 struct GatewayDiscoveryExpired: Error {
   let selection: GatewayDiscoverySelection
 }

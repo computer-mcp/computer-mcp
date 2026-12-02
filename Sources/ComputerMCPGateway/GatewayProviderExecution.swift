@@ -121,10 +121,7 @@ extension GatewayPermissionService {
           guard caller == nil, retryIDs.isEmpty, selected.provider == review.identity,
             selected.registrationID == registrationID, selected.sourceDigest == review.sourceDigest
           else { throw PermissionModelError.invalidAuthorization }
-          try selected.validate(in: &ledger, operation: .readResult, now: Date())
-          guard ledger.executions[selected.executionID]?.limitEndReason == .timeLimit,
-            ledger.executions[selected.executionID]?.isRunning == false
-          else { throw PermissionModelError.invalidAuthorization }
+          try selected.validateExpiry(in: &ledger, now: Date())
           try replacement.caller.checkLedger(&ledger, Date())
         }
         let approval = try Self.executionApproval(

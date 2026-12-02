@@ -787,6 +787,8 @@ struct MCPInvocationDiscoveryLatch: Sendable {
                     marker.write(str(os.getpid()))
                 while not os.path.exists(latch + ".release"):
                     time.sleep(0.01)
+                if open(latch + ".release").read() == "disconnect":
+                    raise SystemExit(0)
 
     """
   }
@@ -824,8 +826,10 @@ struct MCPInvocationDiscoveryLatch: Sendable {
   }
 
   func arm(home: URL) throws { try Data().write(to: home.appendingPathComponent(prefix + ".arm")) }
-  func release(home: URL) throws {
-    try Data().write(to: home.appendingPathComponent(prefix + ".release"))
+  func release(home: URL, disconnect: Bool = false) throws {
+    let contents = disconnect ? "disconnect" : ""
+    try Data(contents.utf8).write(
+      to: home.appendingPathComponent(prefix + ".release"), options: .atomic)
   }
 
   func waitUntilEntered(home: URL) async throws -> Int32 {

@@ -197,7 +197,7 @@ struct MCPHostInvocationTests {
       let expired = try providerHost.expireDiscoveryPreservingActualAuthority(
         inFlightPID: discoveryPID)
       if inFlight {
-        try latch.release(home: home)
+        try await runtime.permissionRuntime.coordinator.reconcile()
       } else {
         pending = Task {
           try await runtime.callToolAsync(
@@ -253,6 +253,119 @@ struct MCPHostInvocationTests {
     }
     await runtime.shutdown()
     try await providerHost.finishAfterRuntimeShutdown()
+    #expect(runtime.ownedWork.snapshot.isEmpty)
+  }
+
+  enum CatalogDisruption: CaseIterable {
+    case expiry, disconnect, providerRevocation, callerRevocation, cancellation
+  }
+
+  @Test(.timeLimit(.minutes(1)), arguments: CatalogDisruption.allCases)
+  func inFlightCatalogRecoveryRequiresLiveAuthority(_ disruption: CatalogDisruption) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let latch = MCPInvocationDiscoveryLatch()
+    let names = ["replay"]
+    let fixture = try await Self.makeFixture(
+      root: root, names: names, work: false,
+      source: Self.provider.replacingOccurrences(
+        of: "elif method == \"tools/list\":",
+        with: "elif method == \"tools/list\":\n" + latch.listCountingPython + latch.python))
+    let runtime = fixture.runtime
+    let store = try fixture.database.configuredPermissionStore()
+    let home = URL(
+      fileURLWithPath: try fixture.database.prepareProviderContainer(.localServer("provider")).root
+        .string
+    ).appendingPathComponent("home")
+    try latch.arm(home: home)
+    let request = Task {
+      try await runtime.callToolAsync(
+        name: "mcp.tools.list",
+        arguments: .object(["project_id": .string("fixture"), "server": .string("provider")]),
+        context: .init(session: fixture.session))
+    }
+    do {
+      let pid = try await latch.waitUntilEntered(home: home)
+      let inputs = try latch.listInputs(home: home)
+      let selected = try store.readWithDatabase { database, ledger in
+        let owned = try #require(
+          try ExecutionRuntimeRecord.all(database).first {
+            $0.children.values.contains {
+              $0.recovery?.root.processID == pid && !$0.completed
+            }
+          })
+        let execution = try #require(ledger.executions[owned.id])
+        #expect(
+          execution.owner == .plugin(.localServer("provider")) && execution.delegatedTo == nil)
+        let proofID = try #require(execution.authorizationIDs.first)
+        let proof = try #require(ledger.authorizations[proofID])
+        #expect(proof.invocation.tool == "provider.discovery" && proof.invocation.projectID == nil)
+        return execution
+      }
+      if disruption == .disconnect {
+        try latch.release(home: home, disconnect: true)
+      } else {
+        if disruption == .cancellation { request.cancel() }
+        try store.transactionWithDatabase { _, ledger in
+          let caller = try #require(
+            ledger.authorizations.values.first {
+              $0.invocation.tool == "mcp.tools.list" && !$0.finished && !$0.revoked
+            })
+          #expect(caller.executionID == nil)
+          let limit = try #require(selected.limits.timeMilliseconds)
+          let end = selected.startedAt.addingTimeInterval(Double(limit) / 1000 + 0.001)
+          _ = ledger.reconcileExecutionLimits(now: end)
+          #expect(ledger.executions[selected.id]?.limitEndReason == .timeLimit)
+          #expect(try ledger.invocationAccess(caller.id) == caller)
+          if disruption == .providerRevocation {
+            for id in selected.authorizationIDs { _ = try ledger.revokeAuthorization(id) }
+          }
+          if disruption == .callerRevocation { _ = try ledger.revokeAuthorization(caller.id) }
+        }
+        try await runtime.permissionRuntime.coordinator.reconcile()
+      }
+      switch (disruption, await request.result) {
+      case (.expiry, .success(let result)):
+        let tools = try #require(Self.payload(result).arrayValue)
+        #expect(tools.compactMap { $0.objectValue?["name"]?.stringValue } == names)
+      case (.cancellation, .failure(let error)):
+        #expect(error is CancellationError)
+      case (.disconnect, .failure(let error)):
+        #expect(error is MCPError)
+      case (.providerRevocation, .failure(let error)):
+        #expect(error is MCPError || error is PermissionModelError)
+      case (.callerRevocation, .failure(let error)):
+        #expect(error as? PermissionModelError == .invalidAuthorization)
+      default:
+        Issue.record("Unexpected outcome for in-flight catalog \(disruption)")
+      }
+      let finalInputs = try latch.listInputs(home: home)
+      if disruption == .expiry {
+        #expect(finalInputs.count == inputs.count + 1)
+        #expect(finalInputs.last != pid)
+      } else {
+        #expect(finalInputs == inputs)
+      }
+      try store.readWithDatabase { _, ledger in
+        let original = try #require(ledger.executions[selected.id])
+        #expect(original.limitEndReason == (disruption == .disconnect ? nil : .timeLimit))
+        #expect(original.revoked == (disruption == .providerRevocation))
+        let discoveries = ledger.executions.values.filter { execution in
+          execution.authorizationIDs.contains {
+            ledger.authorizations[$0]?.invocation.tool == "provider.discovery"
+          }
+        }
+        #expect(discoveries.count == (disruption == .expiry ? 2 : 1))
+      }
+    } catch {
+      request.cancel()
+      try? latch.release(home: home)
+      _ = await request.result
+      await runtime.shutdown()
+      throw error
+    }
+    await runtime.shutdown()
     #expect(runtime.ownedWork.snapshot.isEmpty)
   }
 

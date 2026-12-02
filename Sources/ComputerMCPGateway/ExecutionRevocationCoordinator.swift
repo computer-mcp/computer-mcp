@@ -883,8 +883,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
           }
           if operation == .writeInput, decision == .denied(.executionEnded),
             let discovery, discovery.executionID == id, !localStop,
-            ledger.executions[id]?.limitEndReason == .timeLimit,
-            (try? discovery.validate(in: &ledger, operation: .readResult, now: Date())) != nil
+            (try? discovery.validateExpiry(in: &ledger, now: Date())) != nil
           {
             result = .failure(GatewayDiscoveryExpired(selection: discovery))
           } else {
@@ -899,6 +898,21 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       }
     if outcome.1 { notify() }
     return try outcome.0.get()
+  }
+
+  fileprivate func hasRecordedDiscoveryExpiry(_ selected: GatewayDiscoverySelection) -> Bool {
+    guard
+      lock.withLock({
+        ready && !pendingOwnerStops.contains(selected.executionID)
+          && pendingAuthorizationRevocations.isDisjoint(with: selected.authorizationIDs)
+      })
+    else { return false }
+    return
+      (try? store.readWithDatabase { _, ledger -> Bool in
+        var snapshot = ledger
+        try selected.validateExpiry(in: &snapshot, now: Date())
+        return true
+      }) == true
   }
 
   /// Local stop publication precedes the policy transaction, never the reverse.
@@ -1928,20 +1942,37 @@ private final class ExecutionLogicalWork: @unchecked Sendable {
   }
 }
 
+extension PreparedExecutionContext {
+  func recordedDiscoveryExpiry() -> GatewayDiscoveryExpired? {
+    guard let authority = authority as? GatewayExecutionAuthority,
+      let selected = authority.discovery, let provider,
+      authority.authorizationIDs == provider.authorizationIDs,
+      selected == GatewayDiscoverySelection(executionID: executionID, binding: provider),
+      authority.coordinator.hasRecordedDiscoveryExpiry(selected)
+    else { return nil }
+    return GatewayDiscoveryExpired(selection: selected)
+  }
+}
+
 extension GatewayDiscoveryCaller {
   init(context: InvocationContext) {
-    let prepared =
-      (context.executionAuthority ?? InvocationExecution.current) as? PreparedExecutionContext
+    let execution = context.executionAuthority ?? InvocationExecution.current
+    let prepared = execution as? PreparedExecutionContext
+    // A public tools/list call carries live invocation proofs without a process execution.
+    let pathAccess = prepared == nil ? execution?.pathAccess as? GatewayPathAccess : nil
     let authority = prepared?.authority as? GatewayExecutionAuthority
     let cancelled = context.isDiscoveryCancelled
     executionID = prepared?.executionID
-    authorizationIDs = prepared?.authority.authorizationIDs ?? []
+    authorizationIDs =
+      prepared?.authority.authorizationIDs ?? pathAccess?.invocationAuthorizationIDs
+      ?? []
     check = {
       do {
         if cancelled?() == true { throw CancellationError() }
         if let prepared {
           _ = try prepared.accessExecution(prepared.executionID, operation: .writeInput)
         }
+        try pathAccess?.validateInvocationAccess()
       } catch { throw GatewayDiscoveryCallerStopped(underlying: error) }
     }
     checkLedger = { ledger, now in
@@ -1955,6 +1986,7 @@ extension GatewayDiscoveryCaller {
               == .allowed
           else { throw PermissionModelError.invalidAuthorization }
         }
+        try pathAccess?.validateInvocationAccess(in: &ledger)
       } catch { throw GatewayDiscoveryCallerStopped(underlying: error) }
     }
   }

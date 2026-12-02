@@ -18,20 +18,23 @@ struct ProtectedBranchRetentionTests {
       let git = PrivateWorktreeGit(
         f: f, topology: try service.topology(projectID: created.projectID))
       try git.run(["commit", "--amend", "-m", "replacement"])
-      let tip = try git.run(["rev-parse", "HEAD"])
-      try git.run(["tag", "-a", "merged-tag", "-m", "independent tag", tip])
-      let tag = try git.run(["rev-parse", "refs/tags/merged-tag"])
-      let blob = try git.run(["hash-object", "-w", "--stdin"], input: Data("retained blob".utf8))
-      try git.run(["update-ref", "refs/retained/blob", blob])
-      let tree = try git.run(["mktree"], input: Data("100644 blob \(blob)\tretained.txt\n".utf8))
-      try git.run(["update-ref", "refs/retained/tree", tree])
-      // This root is in the base closure and must be released, unlike the tag above it.
+      var roots = [old]
+      if interruption == "finished" {
+        // The settled case also verifies all private object types after complete source removal.
+        try git.run(["tag", "-a", "merged-tag", "-m", "independent tag", "HEAD"])
+        let tag = try git.run(["rev-parse", "refs/tags/merged-tag"])
+        let blob = try git.run(["hash-object", "-w", "--stdin"], input: Data("retained blob".utf8))
+        try git.run(["update-ref", "refs/retained/blob", blob])
+        let tree = try git.run(["mktree"], input: Data("100644 blob \(blob)\tretained.txt\n".utf8))
+        try git.run(["update-ref", "refs/retained/tree", tree])
+        roots += [tag, blob, tree]
+      }
+      // This root is in the base closure and must be released in every interruption phase.
       let mergedBlob = try git.run(["rev-parse", "HEAD:file.txt"])
       try git.run(["update-ref", "refs/retained/merged-blob", mergedBlob])
       _ = try service.merge(projectID: created.projectID) { _, _ in }
       _ = try await service.remove(
         projectID: created.projectID, terminate: { _, _ in }, authorize: { _, _ in })
-      let roots = [old, tag, blob, tree]
       let journals = f.storage.journals.appendingPathComponent("branch-deletions")
       let failing = try f.service(
         store: LifecycleFailureStore(
@@ -87,6 +90,7 @@ struct ProtectedBranchRetentionTests {
       let released = selection.released
       #expect(Set(roots).isSubset(of: Set(retained.map(\.oid))))
       #expect(!retained.contains { $0.oid == mergedBlob })
+      #expect(released.contains { $0.selection.oid == mergedBlob })
       #expect(record["phase"] as? String == "finished")
       let recovered = try f.recoveryRecords()
       let activeIDs = Set(recovered.map(\.id))
@@ -164,36 +168,50 @@ struct ProtectedBranchRetentionTests {
 
   @Test(arguments: [false, true])
   func pendingDeletionRefusesChangedBaseAndBranch(force: Bool) async throws {
-    for changed in ["main", "branch"] {
-      try await removalFixture { f in
-        let service = try f.service()
-        let created = try service.create(name: "expected")
-        let initial = try f.raw(["rev-parse", "main"])
-        _ = try f.privateCommit(service, projectID: created.projectID)
-        _ = try service.merge(projectID: created.projectID) { _, _ in }
-        _ = try await service.remove(
-          projectID: created.projectID, terminate: { _, _ in }, authorize: { _, _ in })
-        let failing = try f.service(
-          journalIO: deletionInterruption("transaction-before", fixture: f))
-        #expect(throws: CancellationError.self) {
-          try failing.deleteBranch(
-            created.branch, authority: .fullAccess, force: force, dryRun: false, confirm: true
-          ) { _ in }
-        }
-        let roots = try f.recoveryRecords()
-        let ref = "refs/heads/" + (changed == "main" ? "main" : created.branch)
+    try await removalFixture { f in
+      let service = try f.service()
+      let created = try service.create(name: "expected")
+      let initial = try f.raw(["rev-parse", "main"])
+      _ = try f.privateCommit(service, projectID: created.projectID)
+      _ = try service.merge(projectID: created.projectID) { _, _ in }
+      _ = try await service.remove(
+        projectID: created.projectID, terminate: { _, _ in }, authorize: { _, _ in })
+      let failing = try f.service(
+        journalIO: deletionInterruption("transaction-before", fixture: f))
+      #expect(throws: CancellationError.self) {
+        try failing.deleteBranch(
+          created.branch, authority: .fullAccess, force: force, dryRun: false, confirm: true
+        ) { _ in }
+      }
+      let roots = try f.recoveryRecords()
+      let protections = try f.store.protectedBranches()
+      try #require(protections.count == 1)
+      let journals = f.storage.journals.appendingPathComponent("branch-deletions")
+      let receipt = try #require(
+        FileManager.default.contentsOfDirectory(
+          at: journals, includingPropertiesForKeys: nil
+        ).first)
+      let savedReceipt = try Data(contentsOf: receipt)
+      for branch in ["main", created.branch] {
+        let ref = "refs/heads/" + branch
+        let path = f.repository.appendingPathComponent(".git/" + ref)
+        let saved = f.directory.appendingPathComponent("saved-ref")
         #expect(throws: WorktreeError.self) {
           try f.raw(["-c", "core.filesRefLockTimeout=0", "update-ref", ref, initial])
         }
-        try Data((initial + "\n").utf8).write(
-          to: f.repository.appendingPathComponent(".git/" + ref), options: .atomic)
+        // Restore the original ref inode before testing the other reference.
+        try FileManager.default.moveItem(at: path, to: saved)
+        try Data((initial + "\n").utf8).write(to: path, options: .atomic)
         #expect(throws: (any Error).self) {
           try service.deleteBranch(
             created.branch, authority: .fullAccess, force: force, dryRun: false, confirm: true
           ) { _ in }
         }
         #expect(try f.recoveryRecords() == roots)
-        #expect(try f.store.protectedBranches().count == 1)
+        #expect(try f.store.protectedBranches() == protections)
+        #expect(try Data(contentsOf: receipt) == savedReceipt)
+        try FileManager.default.removeItem(at: path)
+        try FileManager.default.moveItem(at: saved, to: path)
       }
     }
   }

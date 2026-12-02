@@ -5,7 +5,7 @@
   },
   {
     "plugin": "cursor",
-    "revision": "9725ef4114d3c5a69f25e2c08161d10a72ff8e1a"
+    "revision": "374de35a53cff80e9943fdf242d0171623ea6446"
   },
   {
     "plugin": "trae",
@@ -13,7 +13,7 @@
   },
   {
     "plugin": "codex",
-    "revision": "c2cdad5c119046ae78cd9347423ca91af0333782"
+    "revision": "d54ec7d301ced42ff4e511c1fe234cece5f03d56"
   },
   {
     "plugin": "swift-format",

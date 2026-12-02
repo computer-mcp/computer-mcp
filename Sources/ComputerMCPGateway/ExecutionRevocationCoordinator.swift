@@ -13,6 +13,7 @@ import GRDB
 /// Owns durable launch reservations and their physical resources. All permission
 /// decisions use the store; local handles only identify resources to terminate.
 package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing,
+  ExecutionWorkCompleting,
   @unchecked Sendable
 {
   package typealias ProxyFactory =
@@ -1129,23 +1130,38 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         logicalWork[workID] = ExecutionLogicalWork(executionID: authority.executionID, cancellation)
       }
     }
-    return ExecutionWorkLease { [self] in
-      lock.withLock { logicalWork[workID]?.confirmCompletion() }
-      defer { notify() }
-      try persistWorkCompletion(workID, executionID: authority.executionID)
-    }
+    return ExecutionWorkLease(id: workID, owner: self)
   }
 
-  private func persistWorkCompletion(_ workID: UUID, executionID: UUID) throws {
-    try store.transactionWithDatabase { database, _ in
-      guard var record = try ExecutionRuntimeRecord.load(executionID, database) else { return }
-      if record.workIDs?.remove(workID) != nil {
-        try record.auditIdentity?.record(
-          "work.completed", executionID: record.id, database: database, childID: workID)
-        try record.save(database)
+  package func finishConfirmedWork(_ ids: Set<UUID>) throws {
+    let completed = lock.withLock {
+      ids.compactMap { id -> (workID: UUID, executionID: UUID)? in
+        guard let work = logicalWork[id] else { return nil }
+        work.confirmCompletion()
+        return (id, work.executionID)
       }
     }
-    lock.withLock { logicalWork[workID] = nil }
+    guard !completed.isEmpty else { return }
+    defer { notify() }
+    try persistWorkCompletion(completed)
+  }
+
+  private func persistWorkCompletion(_ completed: [(workID: UUID, executionID: UUID)]) throws {
+    guard !completed.isEmpty else { return }
+    try store.transactionWithDatabase { database, _ in
+      for (executionID, work) in Dictionary(grouping: completed, by: \.executionID) {
+        guard var record = try ExecutionRuntimeRecord.load(executionID, database) else { continue }
+        let previousWork = record.workIDs
+        for (workID, _) in work where record.workIDs?.remove(workID) != nil {
+          try record.auditIdentity?.record(
+            "work.completed", executionID: record.id, database: database, childID: workID)
+        }
+        if record.workIDs != previousWork { try record.save(database) }
+      }
+    }
+    lock.withLock {
+      for (workID, _) in completed { logicalWork[workID] = nil }
+    }
   }
 
   fileprivate func finishAdmission(_ id: UUID) throws {
@@ -1230,7 +1246,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       )
     }
     for id in pending.0 { try persistAdmissionClosure(id) }
-    for (id, executionID) in pending.1 { try persistWorkCompletion(id, executionID: executionID) }
+    try persistWorkCompletion(pending.1)
     try await reconcileIndependentOwnership()
     func validate(_ ledger: inout PermissionLedger) {
       // This reconciles every live proof and queues dependent terminations in

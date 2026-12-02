@@ -954,6 +954,51 @@ import Testing
     }
   }
 
+  @Test func confirmedWorkFromOneObservationCommitsTogether() async throws {
+    let f = try ExecutionFixture()
+    let coordinator = try f.coordinator()
+    try await coordinator.recover()
+    var work: [(executionID: UUID, lease: ExecutionWorkLease)] = []
+    for _ in 0..<2 {
+      let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
+      let prepared = try await coordinator.prepare(authorizationID: id, context: f.context)
+      let lease = try prepared.retainWork { Issue.record("Confirmed work was cancelled") }
+      work.append((prepared.executionID, lease))
+      try prepared.finishAdmission()
+    }
+    try f.paths.store.transactionWithDatabase { database, _ in
+      try database.execute(
+        sql: """
+          CREATE TABLE firstWorkCompletionCommit (completed INTEGER NOT NULL);
+          CREATE TRIGGER observe_first_work_completion AFTER UPDATE ON permissionLedger
+          WHEN NOT EXISTS (SELECT 1 FROM firstWorkCompletionCommit)
+            AND EXISTS (SELECT 1 FROM auditEvents WHERE capabilityID = 'execution.work.completed')
+          BEGIN
+            INSERT INTO firstWorkCompletionCommit
+              SELECT COUNT(*) FROM auditEvents WHERE capabilityID = 'execution.work.completed';
+          END;
+          """)
+    }
+
+    try ExecutionWorkLease.finishAll(work.map(\.lease))
+    try ExecutionWorkLease.finishAll(work.map(\.lease))
+    for (id, _) in work { try await f.untilFinished(id, coordinator) }
+
+    try f.paths.store.readWithDatabase { database, _ in
+      #expect(
+        try Int.fetchOne(database, sql: "SELECT completed FROM firstWorkCompletionCommit") == 2)
+      let records = try ExecutionRuntimeRecord.all(database)
+      #expect(records.count == 2)
+      #expect(records.allSatisfy { $0.completed && ($0.workIDs?.isEmpty ?? true) })
+      #expect(
+        try Int.fetchOne(
+          database,
+          sql: """
+            SELECT COUNT(*) FROM auditEvents WHERE capabilityID = 'execution.work.completed'
+            """) == 2)
+    }
+  }
+
   @Test func transientReconciliationFailureReopensOnlyAfterOwnedWorkJoins() async throws {
     let f = try ExecutionFixture()
     let failure = ReconciliationFailureSwitch()

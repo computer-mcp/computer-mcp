@@ -237,11 +237,7 @@ package struct MCPProviderWork {
     guard !connected else { throw Self.invalidReport() }
     for invocation in invocations.values { invocation.hostContext?.finish() }
     for item in ownership.values { item.hostContext?.finish() }
-    for (id, lease) in executionLeases {
-      try lease.finish()
-      executionLeases.removeValue(forKey: id)
-      executions.removeValue(forKey: id)
-    }
+    try finishExecutions(retaining: [])
   }
 
   /// A managed Host session has joined every resource it owns on this connection.
@@ -316,11 +312,7 @@ package struct MCPProviderWork {
     }
     report = next
     let retained = Set(ownership.values.map { $0.resource.acquiredBy }).union(invocations.keys)
-    for (id, lease) in executionLeases where !retained.contains(id) {
-      try lease.finish()
-      executionLeases.removeValue(forKey: id)
-      executions.removeValue(forKey: id)
-    }
+    try finishExecutions(retaining: retained)
     if invocations.isEmpty {
       observation?.finish()
       observation = nil
@@ -330,6 +322,15 @@ package struct MCPProviderWork {
       observation?.confirmObservation()
     }
     publishContinuations()
+  }
+
+  private mutating func finishExecutions(retaining retained: Set<UUID>) throws {
+    let completed = executionLeases.filter { !retained.contains($0.key) }
+    try ExecutionWorkLease.finishAll(Array(completed.values))
+    for id in completed.keys {
+      executionLeases.removeValue(forKey: id)
+      executions.removeValue(forKey: id)
+    }
   }
 
   func resources(matching query: MCPProviderContinuation.Query) -> Set<Key> {

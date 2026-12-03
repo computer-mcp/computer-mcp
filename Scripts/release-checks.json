@@ -53,7 +53,8 @@
       "id": "swift-tests",
       "needs": ["dependencies"],
       "timeout_seconds": 12600,
-      "commands": [["/usr/bin/swift", "build"], ["python3", "Scripts/run-swift-tests.py"]],
+      "environment": {"NSUnbufferedIO": "YES"},
+      "commands": [["/usr/bin/swift", "build"], ["python3", "Scripts/run-swift-tests.py", "--serial"]],
       "access": "Local isolated regression fixtures"
     },
     {

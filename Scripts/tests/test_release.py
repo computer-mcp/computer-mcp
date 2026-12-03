@@ -85,6 +85,11 @@ class Checkpoints(unittest.TestCase):
 
     def test_host_ci_profiles_keep_serial_order_and_stop_at_failed_swift_tests(self):
         definition = json.loads((release.ROOT / "Scripts/release-checks.json").read_text())
+        swift_stage = next(stage for stage in definition["stages"] if stage["id"] == "swift-tests")
+        self.assertEqual(swift_stage["commands"], [
+            ["/usr/bin/swift", "build"], ["python3", "Scripts/run-swift-tests.py", "--serial"],
+        ])
+        self.assertEqual(swift_stage["environment"]["NSUnbufferedIO"], "YES")
         for stage in definition["stages"]:
             code = 1 if stage["id"] == "swift-tests" else 0
             stage["commands"] = [[sys.executable, "-c", f"raise SystemExit({code})"]]

@@ -16,3 +16,4 @@ All notable user-visible changes to Computer MCP are documented here.
 
 - Build 47 prevents managed worktree operations from blocking registered MCP calls and Host shutdown.
 - Build 48 recovers tool catalog reads when the metadata process reaches its time limit and keeps follow-up calls responsive when a provider finishes many background tasks at once.
+- Build 49 updates the bundled Computer Use release instructions to explain how maintainers can replace a published download.

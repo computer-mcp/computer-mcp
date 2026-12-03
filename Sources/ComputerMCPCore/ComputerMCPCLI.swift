@@ -7,7 +7,7 @@ package enum ComputerMCPCLI {
   package static let version = "0.1.0"
 
   /// Current package build number.
-  package static let build = "48"
+  package static let build = "49"
 
   /// Version string exposed by the command-line executable.
   package static let releaseVersion = "\(version) (\(build))"

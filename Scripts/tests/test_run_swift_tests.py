@@ -14,6 +14,30 @@ SPEC.loader.exec_module(swift_tests)
 
 
 class SwiftTestPartition(unittest.TestCase):
+    def test_serial_run_finishes_debug_and_xctest_before_building_the_capacity_test(self):
+        module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")
+        with tempfile.TemporaryDirectory() as work, patch.dict("os.environ", {"RELEASE_WORK_DIR": work}):
+            def swift(command, *, check):
+                self.assertTrue(check)
+                if "--xunit-output" in command:
+                    suite = ET.Element("testsuite")
+                    ET.SubElement(suite, "testcase", classname=module_suite, name=method)
+                    ET.ElementTree(suite).write(command[-1])
+
+            with patch.object(swift_tests.subprocess, "run", side_effect=swift) as invoke:
+                swift_tests.main(serial=True)
+            commands = [call.args[0] for call in invoke.call_args_list]
+            debug = ["/usr/bin/swift", "test", "--configuration", "debug", "--build-system", "native", "--no-parallel"]
+            self.assertEqual(commands[:2], [
+                [*debug, "--disable-xctest", "--skip", swift_tests.OPTIMIZED_PATTERN],
+                [*debug, "--skip-build", "--disable-swift-testing"],
+            ])
+            self.assertEqual(len(commands), 3)
+            report = Path(commands[2][-1])
+            self.assertTrue(report.is_relative_to(work))
+            self.assertEqual(commands[2], ["/usr/bin/swift", "test", "--no-parallel", *swift_tests.optimized_arguments(report)])
+            self.assertEqual(list(Path(work).iterdir()), [])
+
     def test_parallel_debug_and_serial_release_share_one_exact_selector(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")
         debug_started = Event()

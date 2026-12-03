@@ -495,7 +495,7 @@ def main():
         stage = next(stage for stage in definition["stages"] if stage["id"] == "swift-tests")
         # Keep the selected command and its base in the stage receipt's fingerprint.
         commands = stage["commands"]
-        index = commands.index(["python3", "Scripts/run-swift-tests.py"])
+        index = commands.index(["python3", "Scripts/run-swift-tests.py", "--serial"])
         try:
             base = output(["git", "rev-parse", "--verify", "--end-of-options", args.pr_base + "^{commit}"], ROOT)
         except subprocess.CalledProcessError:

@@ -35,9 +35,15 @@ def run_tests(*arguments):
     subprocess.run(command, check=True)
 
 
-def main(optimized_only=False):
+def main(optimized_only=False, *, serial=False):
     with tempfile.TemporaryDirectory(prefix="swift-test-", dir=os.environ.get("RELEASE_WORK_DIR")) as temporary:
         report = Path(temporary) / "optimized.xml"
+        if serial:
+            debug = ("--configuration", "debug", "--build-system", "native", "--no-parallel")
+            run_tests(*debug, "--disable-xctest", "--skip", OPTIMIZED_PATTERN)
+            run_tests(*debug, "--skip-build", "--disable-swift-testing")
+            run_optimized(report)
+            return
         if optimized_only:
             run_optimized(report)
             return
@@ -84,8 +90,11 @@ def verify_optimized(report):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--optimized-only", action="store_true", help="run and verify the release capacity test")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--optimized-only", action="store_true", help="run and verify the release capacity test")
+    mode.add_argument("--serial", action="store_true", help="run the full suite and build each configuration in sequence")
+    arguments = parser.parse_args()
     try:
-        main(parser.parse_args().optimized_only)
+        main(arguments.optimized_only, serial=arguments.serial)
     except (OSError, ValueError, subprocess.CalledProcessError, ET.ParseError) as error:
         sys.exit(f"Swift test partition failed: {error}")

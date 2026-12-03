@@ -169,42 +169,38 @@ struct MCPConnectionLifecycleTests {
   func hostDeathReapsResponsiveCommandAndItsLongDeadlineTimer() async throws {
     let fixture = try LifecycleFixture()
     defer { fixture.remove() }
-    let owner = Process()
-    owner.executableURL = URL(fileURLWithPath: "/bin/sleep")
-    owner.arguments = ["30"]
-    owner.environment = fixture.environment
-    owner.currentDirectoryURL = fixture.directory
-    try owner.run()
-    defer {
-      if owner.isRunning { owner.terminate() }
-      owner.waitUntilExit()
-    }
+    let launcher = testExecutionLauncher()
     let administration = ExecutionAdministration(
       mode: .fullAccess,
       environment: try .init(fullAccessVariables: fixture.environment))
-    let transport = try ExecutionAdministration.$current.withValue(administration) {
-      try ManagedLineProcess(
-        launcher: testExecutionLauncher(),
-        configuration: .init(
-          executable: try testExecutable("python3"),
-          arguments: [
-            "-c",
-            "import os,signal,time; signal.signal(signal.SIGTERM,lambda *_:exit(0)); print(os.getpid(),flush=True); time.sleep(30)",
-          ],
-          environment: fixture.environment, workingDirectory: fixture.directory,
-          terminationGraceMilliseconds: 30_000, ownerProcessID: owner.processIdentifier))
+    let owner = try await ExecutionAdministration.$current.withValue(administration) {
+      try await launcher.start(
+        executable: SandboxPath("/bin/sleep"), arguments: ["30"],
+        directory: SandboxPath(fixture.directory.path), environment: administration.environment,
+        mode: .fullAccess, method: .posixSpawn)
     }
+    var launchedTransport: ManagedLineProcess?
     do {
+      let ownerProcessID = try #require(try await owner.members().first?.processID)
+      let transport = try ExecutionAdministration.$current.withValue(administration) {
+        try ManagedLineProcess(
+          launcher: launcher,
+          configuration: .init(
+            executable: try testExecutable("python3"),
+            arguments: [
+              "-c",
+              "import os,signal,time; signal.signal(signal.SIGTERM,lambda *_:exit(0)); print(os.getpid(),flush=True); time.sleep(30)",
+            ],
+            environment: fixture.environment, workingDirectory: fixture.directory,
+            terminationGraceMilliseconds: 30_000, ownerProcessID: ownerProcessID))
+      }
+      launchedTransport = transport
       var lines = transport.inboundLines.makeAsyncIterator()
       let ready = try #require(try await lines.next())
       let child = try #require(Int32(ready))
-      #if canImport(Darwin)
-        owner.terminate()
-      #elseif canImport(Glibc) || canImport(Musl)
-        // Foundation Process can inherit a blocked SIGTERM mask from its launching thread.
-        try #require(kill(owner.processIdentifier, SIGKILL) == 0)
-        owner.waitUntilExit()
-      #endif
+      try #require(kill(ownerProcessID, 0) == 0)
+      _ = try await owner.cancel()
+      try #require(kill(ownerProcessID, 0) == -1 && errno == ESRCH)
       let deadline = ContinuousClock.now + .seconds(5)
       while !(await transport.snapshot().hasExited), ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
@@ -216,7 +212,8 @@ struct MCPConnectionLifecycleTests {
       await transport.close()
       try await fixture.finish()
     } catch {
-      await transport.close()
+      _ = try? await owner.cancel()
+      await launchedTransport?.close()
       try await fixture.finish()
       throw error
     }

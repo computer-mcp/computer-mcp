@@ -24,9 +24,9 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
-@Suite(.nativeIntegration, .serialized)
+@Suite
 struct MCPBoundHostServicesTests {
-  @Test(.timeLimit(.minutes(1)))
+  @Test(.nativeIntegration, .timeLimit(.minutes(1)))
   func ownerEnabledScopedPackageRunsBothRoutesOnASandboxedRegisteredSource() async throws {
     let temporary = try ScopedTemporaryDirectory()
     let root = try ProjectPathResolver.canonicalProject(temporary.url)
@@ -540,7 +540,7 @@ struct MCPBoundHostServicesTests {
     #expect(completed.requestLeaseIDs.isEmpty && completed.workLeaseIDs.isEmpty)
   }
 
-  @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+  @Test(.nativeIntegration, .timeLimit(.minutes(5)), arguments: [false, true])
   func lifecycleOperationsUseTheHostLibraryWithReservedOperations(generic: Bool) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true, stoppableProvider: true)
     defer { fixture.remove() }
@@ -589,6 +589,13 @@ struct MCPBoundHostServicesTests {
     let records = try fixture.database.derivedProjects()
     #expect(records.map(\.projectID) == [projectID])
     #expect(records.first?.provenance.worktreeID.uuidString.lowercased() == operationID)
+
+    // Both provision routes reach the same host operation. Continue through inventory,
+    // recovery and removal once using the now-published worktree.
+    if generic {
+      await fixture.close()
+      return
+    }
 
     try await fixture.refresh()
     // A linked checkout made outside the host lifecycle is foreign inventory.
@@ -683,6 +690,7 @@ struct MCPBoundHostServicesTests {
   /// boundary through the commit into teardown checks both authorities. The provider's
   /// authority ends with the worktree's teardown, which continues under the client's.
   @Test(
+    .nativeIntegration,
     .timeLimit(.minutes(5)),
     arguments: ["complete", "once", "client", "provider", "teardown-client", "unregister-client"])
   func providerInitiatedRemovalOutlivesTheDrainOfItsProvider(cause: String) async throws {
@@ -787,6 +795,7 @@ struct MCPBoundHostServicesTests {
   }
 
   @Test(
+    .nativeIntegration,
     .timeLimit(.minutes(5)),
     arguments: [
       "complete", "once", "client-before", "provider-before", "client-teardown",
@@ -803,18 +812,26 @@ struct MCPBoundHostServicesTests {
       beforeHostCommand: { try command.observe($0) },
       journalIO: .init(beforeDirectorySync: { try journal.observe() }))
     defer { fixture.remove() }
-    _ = try await fixture.during("fixture.read") { _, context in
-      #expect(context.admission?.hostOperationID == nil)
-      let invocation = try fixture.runtime.requireHostInvocation(
-        projectID: "scope", origin: "probe", id: #require(context.admission?.hostInvocationID))
-      #expect(invocation.admittedCapability.hostServiceAction == nil)
-      let reply = try await fixture.providerCallback(
-        context, project: "scope", "git.worktree_add", ["name": .string("builtin")],
-        closeAfterClaim: true)
-      #expect(reply == nil)
-      return .object([:])
+    if cause == "complete" {
+      _ = try await fixture.during("fixture.read") { _, context in
+        #expect(context.admission?.hostOperationID == nil)
+        let invocation = try fixture.runtime.requireHostInvocation(
+          projectID: "scope", origin: "probe", id: #require(context.admission?.hostInvocationID))
+        #expect(invocation.admittedCapability.hostServiceAction == nil)
+        let reply = try await fixture.providerCallback(
+          context, project: "scope", "git.worktree_add", ["name": .string("builtin")],
+          closeAfterClaim: true)
+        #expect(reply == nil)
+        return .object([:])
+      }
+      try await fixture.waitForBuiltin("git.worktree_add")
+    } else {
+      let added = try await fixture.runtime.callToolAsync(
+        name: "git.worktree_add",
+        arguments: .object(["project_id": .string("scope"), "name": .string("builtin")]),
+        context: .init(session: fixture.session()))
+      try #require(added.objectValue?["isError"] == .bool(false), "\(added)")
     }
-    try await fixture.waitForBuiltin("git.worktree_add")
     let record = try #require(try fixture.database.derivedProjects().first)
     let projectID = record.projectID
     try await fixture.useSandboxedProvider()
@@ -927,7 +944,7 @@ struct MCPBoundHostServicesTests {
     #expect(!fixture.runtime.ownedWork.snapshot.contains { $0.kind == .invocation })
   }
 
-  @Test(.timeLimit(.minutes(2)), arguments: [false, true])
+  @Test(.nativeIntegration, .timeLimit(.minutes(2)), arguments: [false, true])
   func creationCallbackUsesCapturedCustomBranchWhenOmitted(mismatch: Bool) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -953,7 +970,7 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(2)))
+  @Test(.nativeIntegration, .timeLimit(.minutes(2)))
   func explicitNullCreationFieldsUseReservedDefaults() async throws {
     let tool = try #require(
       MCPBoundHostServices.tools.first { $0.name == "host.projects.worktree_add" })
@@ -983,7 +1000,8 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(2)), arguments: ["unchanged", "client", "provider"])
+  @Test(
+    .nativeIntegration, .timeLimit(.minutes(2)), arguments: ["unchanged", "client", "provider"])
   func operationInspectionRequiresBothPrincipalsCurrentOriginalWriteEffect(downgrade: String)
     async throws
   {
@@ -1022,7 +1040,7 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(2)), arguments: ["client", "provider"])
+  @Test(.nativeIntegration, .timeLimit(.minutes(2)), arguments: ["client", "provider"])
   func operationInspectionPreservesCurrentConsumedOnceEvidence(principal: String) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -1095,6 +1113,7 @@ struct MCPBoundHostServicesTests {
   }
 
   @Test(
+    .nativeIntegration,
     .timeLimit(.minutes(1)),
     arguments: ["name", "branch", "base", "unknown-operation", "wrong-action", "revoked"])
   func lifecycleCallbacksCannotChangeTheCapturedSelection(attack: String) async throws {
@@ -1141,7 +1160,7 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(1)))
+  @Test(.nativeIntegration, .timeLimit(.minutes(1)))
   func unclaimedReservationsEndFailedAndCannotBeClaimedLater() async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -1177,7 +1196,9 @@ struct MCPBoundHostServicesTests {
     await fixture.close()
   }
 
-  @Test(.timeLimit(.minutes(1)), arguments: ["capability", "session", "completed", "work-only"])
+  @Test(
+    .nativeIntegration, .timeLimit(.minutes(1)),
+    arguments: ["capability", "session", "completed", "work-only"])
   func lifecycleClaimRechecksCurrentAuthority(change: String) async throws {
     let fixture = try HostAuthorityFixture(lifecycle: true)
     defer { fixture.remove() }
@@ -1350,7 +1371,7 @@ struct MCPBoundHostServicesTests {
     let fixture = try HostAuthorityFixture(additionalProject: true)
     defer { fixture.remove() }
     let tool = try #require(
-      fixture.runtime.listTools(context: .empty).first { $0.name == "mcp.tools.call" })
+      await fixture.runtime.listToolsAsync(context: .empty).first { $0.name == "mcp.tools.call" })
     let properties = try #require(tool.inputSchema.objectValue?["properties"]?.objectValue)
     #expect(properties["project_id"]?.objectValue?["type"] == .string("string"))
     do {
@@ -1422,7 +1443,10 @@ struct MCPBoundHostServicesTests {
   func privateServiceSurfaceIsNotExposedUpstream() async throws {
     let fixture = try HostAuthorityFixture()
     defer { fixture.remove() }
-    #expect(try !fixture.runtime.listTools(context: .empty).contains { $0.name.hasPrefix("host.") })
+    #expect(
+      try await !fixture.runtime.listToolsAsync(context: .empty).contains {
+        $0.name.hasPrefix("host.")
+      })
     #expect(
       Set(MCPBoundHostServices.tools.map(\.name)) == [
         "host.invocations.describe", "host.projects.worktree_add", "host.projects.worktree_list",
@@ -1687,9 +1711,11 @@ private final class HostAuthorityFixture: @unchecked Sendable {
     }
     let basePlatform =
       lifecycle
-      ? MacOSPlatform.services(
-        launcher: testExecutionLauncher(
-          observations: beforeHostCommand.map { ExecutionObservations(beforeStart: $0) }))
+      ? try fixturePlatformWithGit(
+        MacOSPlatform.services(
+          launcher: testExecutionLauncher(
+            observations: beforeHostCommand.map { ExecutionObservations(beforeStart: $0) })),
+        executable: fixtureGitExecutable())
       : fixtureHostedPlatform()
     let platform =
       builtinLifecycle
@@ -1975,7 +2001,9 @@ private final class HostAuthorityFixture: @unchecked Sendable {
       let deadline = ContinuousClock.now.advanced(by: .seconds(120))
       while outcome.value == nil, ContinuousClock.now < deadline {
         let claimed: Bool
-        if let operationID {
+        if !closeAfterClaim {
+          claimed = false
+        } else if let operationID {
           claimed = try store.operation(id: operationID).map { $0.state != .reserved } ?? false
         } else {
           claimed = try runtime.permissionRuntime.store.readWithDatabase { _, ledger in
@@ -1988,7 +2016,7 @@ private final class HostAuthorityFixture: @unchecked Sendable {
             }
           }
         }
-        if providerStopped(execution.executionID) || (closeAfterClaim && claimed) {
+        if providerStopped(execution.executionID) || claimed {
           await client.disconnect()
           await session.close()
           pending.cancel()
@@ -2705,7 +2733,7 @@ private struct HostFixtureGit {
 
   func run(_ arguments: [String], at directory: URL) throws -> String {
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+    process.executableURL = URL(fileURLWithPath: try fixtureGitExecutable())
     process.arguments = arguments
     process.currentDirectoryURL = directory
     process.environment = [

@@ -1,15 +1,15 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeAdmissionTests {
   @Test func bestEffortReleaseRequiresItsRecordedKindAndRetainsWarnings() throws {
     try fixture { directory in
-      let f = try WorktreeFixture(directory)
-      let service = try f.service()
-      let admission = try service.admission(
-        projectID: service.create(name: "full-access").projectID)
+      let journal = try admissionJournal(at: directory)
+      let admission = try WorktreeAdmission(topology: VerifiedWorktreeTopology(journal))
       let sandbox = try admission.reserve(ownerID: UUID(), executionID: UUID())
       let program = try admission.reserve(ownerID: UUID(), executionID: UUID(), unconfined: true)
       let operation = UUID()
@@ -44,10 +44,8 @@ struct WorktreeAdmissionTests {
 
   @Test func closureSurvivesReopenAndRequiresEveryOwnersAcknowledgement() throws {
     try fixture { directory in
-      let f = try WorktreeFixture(directory)
-      let service = try f.service()
-      let created = try service.create(name: "writers")
-      let admission = try service.admission(projectID: created.projectID)
+      let journal = try admissionJournal(at: directory)
+      let admission = try WorktreeAdmission(topology: VerifiedWorktreeTopology(journal))
       let a = try admission.reserve(ownerID: UUID(), executionID: UUID())
       let b = try admission.reserve(ownerID: UUID(), executionID: UUID())
       let operation = UUID()
@@ -55,7 +53,7 @@ struct WorktreeAdmissionTests {
         Set(try admission.close(operationID: operation).map(\.executionID)) == [
           a.executionID, b.executionID,
         ])
-      let recovered = try f.service().admission(projectID: created.projectID)
+      let recovered = try WorktreeAdmission(topology: VerifiedWorktreeTopology(journal))
       #expect(recovered == admission)
       #expect(throws: WorktreeError.self) { try recovered.requireOpen(a) }
       #expect(throws: WorktreeError.self) {
@@ -90,4 +88,25 @@ struct WorktreeAdmissionTests {
       #expect(throws: WorktreeError.self) { try service.admission(projectID: a.projectID) }
     }
   }
+}
+
+private func admissionJournal(at directory: URL) throws -> WorktreeCreationJournal {
+  let f = try WorktreePolicyFixture(directory)
+  let workspace = try WorktreeDirectory(directory)
+  let content = try workspace.child("content", create: true)
+  let root = try content.child("checkout", create: true)
+  let repositories = try workspace.child("private", create: true)
+  let repository = try repositories.child("repository", create: true)
+  let objects = try repository.child("objects", create: true)
+  let runtime = try workspace.child("runtime", create: true)
+  let worktreeID = UUID()
+  return WorktreeCreationJournal(
+    version: 2, operationID: worktreeID, repository: f.identity,
+    record: .init(
+      projectID: "worktree-\(worktreeID.uuidString.lowercased())", source: f.source,
+      root: root.url.path, provenance: .host(worktreeID: worktreeID, storageGeneration: UUID())),
+    branchID: UUID(), branch: "refs/heads/worktree", base: "refs/heads/main",
+    baseOID: String(repeating: "a", count: 40), phase: .active, contentParent: content.identity,
+    root: root.identity, repositoryParent: repositories.identity, objects: objects.identity,
+    runtime: runtime.identity, gitDirectory: repository.identity)
 }

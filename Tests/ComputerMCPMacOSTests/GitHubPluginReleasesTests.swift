@@ -1,3 +1,4 @@
+import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPMacOS
 import ComputerMCPTestSupport
 import CryptoKit

@@ -20,21 +20,31 @@ import Testing
 @MainActor
 @Suite(.serialized) struct H14PrivacyJourneyTests {
   @Test func everyPermissionObjectRoundTripsThroughBothPerspectives() async throws {
-    let fixture = try await makeInventory()
-    defer { try? FileManager.default.removeItem(at: fixture.root) }
-    let model = fixture.model
-    let principals = [fixture.client, fixture.package, fixture.server]
+    let live = try await makeInventory()
+    defer { try? FileManager.default.removeItem(at: live.root) }
     let packageScreen = try row(
-      ObjectKey(.screen), principal: fixture.package, in: model, perspective: .category)
+      ObjectKey(.screen), principal: live.package, in: live.model, perspective: .category)
     #expect(!packageScreen.isStored && packageScreen.effectiveValue == .ask)
-    let reviewed = model.snapshot
-    try await set(packageScreen, .granted(.allow), in: model)
-    await model.set(packageScreen, to: .denied, reviewed: reviewed)
-    #expect(model.failure != nil)
+    let reviewed = live.model.snapshot
+    try await set(packageScreen, .granted(.allow), in: live.model)
+    await live.model.set(packageScreen, to: .denied, reviewed: reviewed)
+    #expect(live.model.failure != nil)
     #expect(
-      try row(ObjectKey(.screen), principal: fixture.package, in: model, perspective: .principal)
+      try row(ObjectKey(.screen), principal: live.package, in: live.model, perspective: .principal)
         .effectiveValue == .granted(.allow))
-    model.failure = nil
+    live.model.failure = nil
+
+    let plane = try await MatrixPermissionControl(
+      inventory: live.app.fetchPrivacyPermissionInventory(),
+      profileOptions: live.app.fetchProfilePermissionOptions(
+        id: #require(live.client.sharedProfileID)))
+    let service = LivePrivacySecurityService(controlPlane: plane)
+    let model = PrivacySecurityModel(service: service)
+    await model.refresh()
+    try requireSuccess(model)
+    var fixture = live
+    fixture.model = model
+    let principals = [fixture.client, fixture.package, fixture.server]
 
     for principal in principals {
       let rows = fixture.objects
@@ -121,7 +131,7 @@ import Testing
       try await verifyInheritedAndNetworkRows(principal: principal, fixture: fixture)
     }
 
-    try await verifyExecutionAndDeclarationBounds(fixture)
+    try await verifyExecutionAndDeclarationBounds(live)
   }
 
   @Test func liveViewsRenderBothPerspectivesAndReflectScopedEdits() async throws {
@@ -456,7 +466,8 @@ import Testing
 
   private struct Inventory {
     let root: URL
-    let model: PrivacySecurityModel
+    let app: LiveAppControlPlane
+    var model: PrivacySecurityModel
     let service: LivePrivacySecurityService
     let client: PrivacyPrincipal
     let package: PrivacyPrincipal
@@ -537,7 +548,7 @@ import Testing
       #expect(client.sharedProfileID == profileID)
       #expect(request.sharedProfileName == model.principal(profileID.rawValue)?.name)
       return try Inventory(
-        root: root, model: model, service: service, client: client,
+        root: root, app: app, model: model, service: service, client: client,
         package: #require(model.principal("plugin/h14-package")),
         server: #require(model.principal("server/h14-local")), worktreeID: worktreeID)
     } catch {
@@ -654,7 +665,8 @@ import Testing
       logs: root.appendingPathComponent("Logs"))
     try directories.prepare()
 
-    let database = try GatewayDatabase(path: directories.database.path)
+    let database = try GatewayDatabase(
+      connection: GatewayDatabaseFixture.open(path: directories.database.path))
     _ = database.permissionStore(counter: TestAuthorizationEpochCounter())
     try database.bootstrapPermissionProfiles(
       GatewayProfileID.builtIns.map { GatewayConfiguration().profileGrant(for: $0) },
@@ -697,6 +709,99 @@ import Testing
     try database.saveProject(.init(id: "project", displayName: "Project", rootPath: project.path))
     return (app, host, permissionService)
   }
+}
+
+/// Holds reviewed permission records while the real UI service projects and edits them.
+@MainActor
+private final class MatrixPermissionControl: PrivacyPermissionControlling {
+  private let original: PrivacyPermissionInventory
+  private let profileOptions: ProfilePermissionOptions
+  private var revision: UInt64
+  private var profile: ProfileGrant
+  private var approvals: [PluginIdentity: GatewayProviderApproval]
+
+  init(inventory: PrivacyPermissionInventory, profileOptions: ProfilePermissionOptions) {
+    original = inventory
+    self.profileOptions = profileOptions
+    revision = inventory.permissions.revision
+    profile = profileOptions.grant
+    approvals = Dictionary(
+      uniqueKeysWithValues: inventory.providers.compactMap { provider in
+        provider.approval.map { (provider.identity, $0) }
+      })
+  }
+
+  func fetchPrivacyPermissionInventory() async throws -> PrivacyPermissionInventory {
+    let view = original.permissions
+    return PrivacyPermissionInventory(
+      permissions: GatewayPermissionView(
+        revision: revision, profiles: view.profiles.map { $0.id == profile.id ? profile : $0 },
+        subjects: view.subjects, requests: view.requests, sources: view.sources, epoch: view.epoch,
+        suspended: view.suspended, unconfirmedProfileIDs: view.unconfirmedProfileIDs,
+        profileLimits: view.profileLimits, trustedHosts: view.trustedHosts,
+        providers: view.providers, sourceProjects: view.sourceProjects,
+        providerLimits: view.providerLimits, providerFullAccess: view.providerFullAccess),
+      names: original.names, projects: original.projects,
+      providers: original.providers.map { provider in
+        ProviderPermissionOptions(
+          identity: provider.identity, name: provider.name, version: provider.version,
+          availability: provider.availability, approval: approvals[provider.identity],
+          sourceReview: provider.sourceReview, declarationDigest: provider.declarationDigest,
+          limits: provider.limits, effectiveMode: provider.effectiveMode,
+          permissionRevision: revision, epoch: provider.epoch,
+          manifestDigest: provider.manifestDigest)
+      })
+  }
+
+  func fetchProfilePermissionOptions(id: GatewayProfileID) async throws -> ProfilePermissionOptions
+  {
+    try #require(id == profile.id)
+    return ProfilePermissionOptions(
+      grant: profile, integrations: profileOptions.integrations, plugins: profileOptions.plugins,
+      projects: profileOptions.projects, permissionRevision: revision,
+      permissionEpoch: profileOptions.permissionEpoch,
+      sourceProjects: profileOptions.sourceProjects,
+      inputs: profileOptions.inputs)
+  }
+
+  func saveProfilePermissions(_ grant: ProfileGrant, reviewed: ProfilePermissionOptions)
+    async throws
+  {
+    try #require(reviewed.permissionRevision == revision && reviewed.grant == profile)
+    profile = grant
+    profile.authorizationRevision += 1
+    revision += 1
+  }
+
+  func saveProviderPermissions(
+    reviewed: ProviderPermissionOptions, permissions: Permissions, fullAccess: Bool,
+    sandboxSettings: ProviderSandboxSettings, editingApproval: Bool
+  ) async throws {
+    var approval = try #require(approvals[reviewed.identity])
+    try #require(reviewed.permissionRevision == revision && reviewed.approval == approval)
+    try #require(editingApproval && fullAccess == (approval.fullAccessConsent != nil))
+    approval.permissions = permissions
+    approval.sandboxSettings = sandboxSettings
+    approval.revision += 1
+    approvals[reviewed.identity] = approval
+    revision += 1
+  }
+
+  func fetchPermissions() async throws -> [PermissionSummary] { [] }
+  func ownerPolicyEditorService() async throws -> OwnerPolicyEditorService {
+    throw FixtureError.unexpected
+  }
+  func revokeProviderPermissions(reviewed: ProviderPermissionOptions) async throws {
+    throw FixtureError.unexpected
+  }
+  func confirmPermissionAuthority(epoch: UUID, expectedRevision: UInt64, profiles: [ProfileGrant])
+    async throws
+  { throw FixtureError.unexpected }
+  func answerPermissionRequest(id: UUID, answer: PermissionAnswer?, expectedRevision: UInt64)
+    async throws
+  { throw FixtureError.unexpected }
+
+  private enum FixtureError: Error { case unexpected }
 }
 
 private struct H14NoLaunchAtLogin: LaunchAtLoginControlling {

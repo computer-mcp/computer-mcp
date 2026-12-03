@@ -38,16 +38,57 @@ extension ExecutionAuthorizing {
 /// A host-owned logical request remains live until its downstream outcome settles.
 /// Dropping the handle does not assert that remote work stopped.
 package final class ExecutionWorkLease: Sendable {
+  private enum Completion: Sendable {
+    case callback(@Sendable () throws -> Void)
+    case owned(UUID, any ExecutionWorkCompleting)
+  }
+
   private let completed = NIOLockedValueBox(false)
-  private let completion: @Sendable () throws -> Void
-  package init(completion: @escaping @Sendable () throws -> Void) { self.completion = completion }
+  private let completion: Completion
+
+  package init(completion: @escaping @Sendable () throws -> Void) {
+    self.completion = .callback(completion)
+  }
+
+  package init(id: UUID, owner: any ExecutionWorkCompleting) {
+    completion = .owned(id, owner)
+  }
+
   package func finish() throws {
     try completed.withLockedValue { value in
       guard !value else { return }
-      try completion()
+      switch completion {
+      case .callback(let finish): try finish()
+      case .owned(let id, let owner): try owner.finishConfirmedWork([id])
+      }
       value = true
     }
   }
+
+  /// One observation can confirm several leases belonging to the same durable owner.
+  package static func finishAll(_ leases: [ExecutionWorkLease]) throws {
+    var groups:
+      [ObjectIdentifier: (owner: any ExecutionWorkCompleting, leases: [(UUID, ExecutionWorkLease)])] =
+        [:]
+    for lease in leases where !lease.completed.withLockedValue({ $0 }) {
+      switch lease.completion {
+      case .callback:
+        try lease.finish()
+      case .owned(let id, let owner):
+        groups[ObjectIdentifier(owner), default: (owner, [])].leases.append((id, lease))
+      }
+    }
+    for (owner, group) in groups.values {
+      // The owner handles duplicate completion without releasing unconfirmed work.
+      try owner.finishConfirmedWork(Set(group.map(\.0)))
+      for (_, lease) in group { lease.completed.withLockedValue { $0 = true } }
+    }
+  }
+}
+
+package protocol ExecutionWorkCompleting: AnyObject, Sendable {
+  /// Completion of IDs minted by this owner is idempotent after a successful commit.
+  func finishConfirmedWork(_ ids: Set<UUID>) throws
 }
 
 package struct ExecutionPermissionRequestGroup: Sendable {

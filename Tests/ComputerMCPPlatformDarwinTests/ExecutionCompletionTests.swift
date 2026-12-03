@@ -1,3 +1,4 @@
+import ComputerMCPProcess
 import ComputerMCPSandbox
 import ComputerMCPTestSupport
 import Darwin
@@ -461,6 +462,7 @@ import Testing
 
   @Test func nonmemberExitChurnHasDeadlineAndDoesNotPreventMemberKills() async throws {
     let fixture = try SimulatedExecution(configure: { $0.systemExitOnList = Int.max })
+    let receipt = try fixture.owner.recoveryState()
     fixture.rootExited()
     let start = ContinuousClock.now
     let failure = try await fixture.terminationFailure(after: .milliseconds(750))
@@ -469,7 +471,21 @@ import Testing
     #expect(fixture.processes.state.signals.contains { $0.1 == SIGKILL })
     #expect(fixture.markerExists)
     fixture.processes.mutate { $0.systemExitOnList = 0 }
-    #expect(try await failure.ownership.wait(until: .now.advanced(by: .seconds(2))).status == 23)
+    let processes = fixture.processes
+    var table = processes.table
+    table.wholeList = { _ in
+      let entries = processes.state.entries
+      return .init(
+        pids: Array(entries.keys) + [0],
+        watermark: (entries.values.map(\.identity.uniqueID).max() ?? 0) + 1, complete: true)
+    }
+    let launcher = ExecutionLauncher(platform: DarwinExecutionPlatform(table: table))
+    let exit = try await recoverAfterUnresolvedClassification(
+      failure, receipt: receipt, launcher: launcher, deadline: .now.advanced(by: .seconds(2)))
+    #expect(exit.status == 23)
+    #expect(fixture.processes.state.entries.isEmpty)
+    #expect(fixture.markerExists)
+    try launcher.releaseRecovery(receipt)
     #expect(!fixture.markerExists)
   }
 
@@ -718,9 +734,13 @@ import Testing
     let fixture = try SimulatedExecution(
       sandboxed: false,
       configure: { state in
-        state.entries[SimulatedExecution.leaf.pid] = .init(
-          identity: SimulatedExecution.leaf, parentUniqueID: 999,
-          group: SimulatedExecution.root.pid, session: SimulatedExecution.root.pid, state: .running)
+        // The owner can inspect the group as soon as it launches.
+        state.entries = [
+          SimulatedExecution.leaf.pid: .init(
+            identity: SimulatedExecution.leaf, parentUniqueID: 999,
+            group: SimulatedExecution.root.pid, session: SimulatedExecution.root.pid,
+            state: .running)
+        ]
       })
     fixture.rootExited()
     let failure = try await fixture.terminationFailure(after: .milliseconds(150))

@@ -112,9 +112,14 @@ jobs:
           path: ${{ env.SHARD_REPORT }}
           if-no-files-found: error
 
+  plugin-contracts:
+    uses: ./.github/workflows/plugin-contracts.yml
+    with:
+      base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || '' }}
+
   validate:
     if: always()
-    needs: [dependency-gate, linux-core, brand, macos-tests]
+    needs: [dependency-gate, linux-core, brand, macos-tests, plugin-contracts]
     permissions:
       contents: read
       actions: read
@@ -150,12 +155,14 @@ jobs:
       - name: Require successful prerequisites
         if: always()
         env:
+          CONTRACT_RESULT: ${{ needs.plugin-contracts.result }}
           LINUX_RESULT: ${{ needs.linux-core.result }}
           BRAND_RESULT: ${{ needs.brand.result }}
           DEPENDENCY_RESULT: ${{ needs.dependency-gate.result }}
           SHARD_RESULT: ${{ needs.macos-tests.result }}
           REPORT_RESULT: ${{ steps.shard-reports.outcome }}
         run: |
+          test "$CONTRACT_RESULT" = success
           test "$LINUX_RESULT" = success
           test "$BRAND_RESULT" = success
           test "$DEPENDENCY_RESULT" = success

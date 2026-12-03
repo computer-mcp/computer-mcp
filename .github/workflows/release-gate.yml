@@ -48,12 +48,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 Scripts/candidate.py wait-ci
 
+  plugin-contracts:
+    needs: wait-ci
+    if: inputs.operation == 'publish'
+    uses: ./.github/workflows/plugin-contracts.yml
+
   verify:
     name: Verify trusted candidate source
-    needs: wait-ci
+    needs: [wait-ci, plugin-contracts]
     if: >-
       !cancelled() && github.repository == 'computer-mcp/computer-mcp' && github.ref == 'refs/heads/master' &&
-      ((inputs.operation == 'publish' && needs.wait-ci.result == 'success') ||
+      ((inputs.operation == 'publish' && needs.wait-ci.result == 'success' && needs.plugin-contracts.result == 'success') ||
       (inputs.operation == 'verify-public' && needs.wait-ci.result == 'skipped'))
     runs-on: macos-26
     # Allow 300 minutes for source checks and 30 for artifact retrieval and setup.

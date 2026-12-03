@@ -6,15 +6,34 @@ import ComputerMCPPermissions
 import ComputerMCPPlugins
 import Foundation
 
+@MainActor
+protocol PrivacyPermissionControlling {
+  func ownerPolicyEditorService() async throws -> OwnerPolicyEditorService
+  func fetchPermissions() async throws -> [PermissionSummary]
+  func fetchPrivacyPermissionInventory() async throws -> PrivacyPermissionInventory
+  func fetchProfilePermissionOptions(id: GatewayProfileID) async throws -> ProfilePermissionOptions
+  func saveProfilePermissions(_ grant: ProfileGrant, reviewed: ProfilePermissionOptions)
+    async throws
+  func saveProviderPermissions(
+    reviewed: ProviderPermissionOptions, permissions: Permissions, fullAccess: Bool,
+    sandboxSettings: ProviderSandboxSettings, editingApproval: Bool
+  ) async throws
+  func revokeProviderPermissions(reviewed: ProviderPermissionOptions) async throws
+  func confirmPermissionAuthority(epoch: UUID, expectedRevision: UInt64, profiles: [ProfileGrant])
+    async throws
+  func answerPermissionRequest(id: UUID, answer: PermissionAnswer?, expectedRevision: UInt64)
+    async throws
+}
+
 /// Presents the gateway's permission store in Privacy & Security and writes the owner's
 /// changes back through the revision-checked control plane.
 @MainActor
 final class LivePrivacySecurityService: PrivacySecurityService {
-  private let controlPlane: any AppControlPlane
+  private let controlPlane: any PrivacyPermissionControlling
   private var systemPermissions: [PrivacySystemPermission.Kind: PermissionSummary] = [:]
   var requestPermission: ((PermissionSummary) -> Void)?
 
-  init(controlPlane: any AppControlPlane) {
+  init(controlPlane: any PrivacyPermissionControlling) {
     self.controlPlane = controlPlane
   }
 

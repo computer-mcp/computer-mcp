@@ -195,7 +195,8 @@ struct GatewayHTTPAdmissionTests {
   private func makeServer() throws -> OAuthAuthorizationServer {
     OAuthAuthorizationServer(
       configuration: .init(tunnelID: "tunnel", tunnelName: "named", hostname: "gateway.example"),
-      store: try GatewayDatabase(inMemory: ()))
+      store: try GatewayDatabase(inMemory: ()),
+      clock: { Date(timeIntervalSinceReferenceDate: 0) })
   }
   private func makeRuntime(
     server: OAuthAuthorizationServer? = nil, limits: GatewayHTTPLimits = .v1, enabled: Bool = true,

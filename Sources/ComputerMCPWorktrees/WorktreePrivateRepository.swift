@@ -17,7 +17,8 @@ struct WorktreePrivateMetadata {
 
   init(
     directory: WorktreeDirectory, format: WorktreeObjectFormat, io: WorktreeJournalIO,
-    limit: Int, deadline: ContinuousClock.Instant, recoveryRootLimit: Int? = nil
+    limit: Int, deadline: ContinuousClock.Instant, recoveryRootLimit: Int? = nil,
+    checkCancellation: () throws -> Void = { try Task.checkCancellation() }
   ) throws {
     var remaining = limit
     var entriesRemaining = min(limit, 250_000)
@@ -29,7 +30,7 @@ struct WorktreePrivateMetadata {
     var logsByPath: [String: [String]] = [:]
     let zero = String(repeating: "0", count: format.hexCount)
     func check() throws {
-      try Task.checkCancellation()
+      try checkCancellation()
       guard ContinuousClock.now < deadline else {
         throw WorktreeError.busy("Private metadata capture exceeded its deadline.")
       }

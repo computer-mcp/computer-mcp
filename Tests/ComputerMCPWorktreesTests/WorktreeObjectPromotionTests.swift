@@ -1,8 +1,10 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeObjectPromotionTests {
   @Test(arguments: ["sha1", "sha256"], [false, true])
   func exactClosurePublishesLooseAndPackedObjects(format: String, packed: Bool) throws {

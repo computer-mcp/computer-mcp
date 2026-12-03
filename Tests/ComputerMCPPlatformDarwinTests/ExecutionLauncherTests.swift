@@ -254,7 +254,9 @@ import Testing
     }
   }
 
-  @Test(.timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases, [false, true])
+  @Test(
+    .nativeIntegration, .timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases,
+    [false, true])
   func cancellationKillsChildIgnoringTermination(method: ExecutionLaunchMethod, sandboxed: Bool)
     async throws
   {
@@ -265,17 +267,17 @@ import Testing
       searchPath: [.init("/bin")], home: configuration.homeDirectory,
       temporary: configuration.temporaryDirectory, cache: configuration.cacheDirectory)
     let launcher = try ExecutionLauncher(platform: platform())
-    let child = Task {
-      try await ExecutionAdministration.$current.withValue(
-        .init(mode: sandboxed ? .sandbox(configuration) : .fullAccess, environment: environment)
-      ) {
-        try await launcher.run(
-          executable: .init("/bin/sh"),
-          arguments: ["-c", "trap '' TERM; echo ready > ready; exec /bin/sleep 20"],
-          directory: configuration.worktree, environment: environment,
-          mode: sandboxed ? .sandbox(configuration) : .fullAccess, method: method)
-      }
+    let mode: ExecutionMode = sandboxed ? .sandbox(configuration) : .fullAccess
+    let owner = try await ExecutionAdministration.$current.withValue(
+      .init(mode: mode, environment: environment)
+    ) {
+      try await launcher.start(
+        executable: .init("/bin/sh"),
+        arguments: ["-c", "trap '' TERM; echo ready > ready; exec /bin/sleep 20"],
+        directory: configuration.worktree, environment: environment, mode: mode, method: method)
     }
+    let receipt = try owner.recoveryState()
+    let child = Task { try await owner.wait() }
     defer { child.cancel() }
     try await waitForFile(configuration.worktree.value + "/ready")
     let start = ContinuousClock.now
@@ -283,11 +285,19 @@ import Testing
     do {
       let result = try await child.value
       #expect(result.status == 128 + SIGKILL)
+      #expect(start.duration(to: .now) < .seconds(5))
     } catch is CancellationError {
       // Subprocess reports task cancellation after its owned child has been reaped.
+      #expect(start.duration(to: .now) < .seconds(5))
+    } catch let failure as ExecutionCompletionFailure where sandboxed {
+      _ = try await recoverAfterUnresolvedClassification(
+        failure, receipt: receipt, launcher: launcher)
     }
     #expect(start.duration(to: .now) >= .milliseconds(400))
-    #expect(start.duration(to: .now) < .seconds(5))
+    #expect(
+      try DarwinExecutionProcessTable.system.read(receipt.root.processID)?.identity.uniqueID
+        != receipt.root.identity)
+    try launcher.releaseRecovery(receipt)
   }
 
   @Test(.timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases)

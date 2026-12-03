@@ -129,6 +129,17 @@ package struct MCPToolProvider: GatewayToolProvider {
             requestID: optionalString("request_id", in: object), context: invocation.context))
       }
     }
+    switch invocation.name {
+    case "mcp.tools.list", "mcp.tools.describe", "mcp.tools.find":
+      return try await withCancellableMCPDiscovery(context: invocation.context) { context in
+        try await Self.calls.perform {
+          try self.callTool(
+            .init(name: invocation.name, arguments: invocation.arguments, context: context))
+        }
+      }
+    default:
+      break
+    }
     return try await Self.calls.perform { try self.callTool(invocation) }
   }
 

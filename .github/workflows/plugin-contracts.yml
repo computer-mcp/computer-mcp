@@ -1,0 +1,91 @@
+name: Plugin interoperability
+on:
+  workflow_call:
+    inputs:
+      base:
+        description: Compare against this commit, or run every pinned consumer when no base is supplied
+        type: string
+        required: false
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      required: ${{ steps.select.outputs.required }}
+      consumers: ${{ steps.select.outputs.consumers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          required=true
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if git diff --quiet "$BASE" HEAD -- Package.swift Package.resolved Resources/PluginArchives \
+                .github/plugin-test-consumers.json .github/workflows/{ci,plugin-contracts,release-gate}.yml \
+                .github/actions/provision-plugin-smoke Scripts/provision-plugin-smoke.py Scripts/verify-package-smoke.py \
+                Documentation/Reference/{HostServices,PluginPackages}.md Tests/ComputerMCPPluginSmoke Tests/ComputerMCPMacOSTestSupport \
+                Sources ':(exclude)Sources/ComputerMCPApp/**'; then
+              required=false
+            elif [[ "$?" != 1 ]]; then
+              exit 1
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          echo "consumers=$(jq -ce . .github/plugin-test-consumers.json)" >> "$GITHUB_OUTPUT"
+
+  interop:
+    needs: scope
+    if: needs.scope.outputs.required == 'true'
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.consumers) }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+    steps:
+      - name: Check out the Host candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: host
+          persist-credentials: false
+      - name: Check out the plugin interoperability suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: computer-mcp/plugin-${{ matrix.plugin }}
+          ref: ${{ matrix.revision }}
+          path: plugin
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: '3.13'
+      - name: Verify the exact Host and plugin pair
+        env:
+          PLUGIN_REVISION: ${{ matrix.revision }}
+        run: |
+          test "$(git -C host rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C plugin rev-parse HEAD)" = "$PLUGIN_REVISION"
+          bash plugin/scripts/test-interop.sh "$PWD/host" "$GITHUB_SHA" "$RUNNER_TEMP/interop"
+      - name: Retain pair evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: interop-${{ matrix.plugin }}-${{ github.sha }}-${{ matrix.revision }}
+          path: |
+            ${{ runner.temp }}/interop/receipt.json
+            ${{ runner.temp }}/interop/cases*.json
+            ${{ runner.temp }}/interop/*/receipt.json
+            ${{ runner.temp }}/interop/*/cases.json
+            ${{ runner.temp }}/interop/case-evidence/*.json
+            ${{ runner.temp }}/interop/runtime/report.json
+          if-no-files-found: error
+          retention-days: 14

@@ -1,8 +1,10 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeMergeTests {
   @Test(arguments: ["sha1", "sha256"])
   func fastForwardPreservesUnrelatedTrackedAndStagedEdits(format: String) throws {

@@ -1,0 +1,14 @@
+import ComputerMCPFixtureSupport
+
+package typealias FixedComputerUsePermissionReader = ComputerMCPFixtureSupport
+  .FixedComputerUsePermissionReader
+package typealias FixedOpenAITunnelHTTPProxyResolver = ComputerMCPFixtureSupport
+  .FixedOpenAITunnelHTTPProxyResolver
+package typealias GatewayDatabaseFixture = ComputerMCPFixtureSupport.GatewayDatabaseFixture
+package typealias MemoryKeychainAdapter = ComputerMCPFixtureSupport.MemoryKeychainAdapter
+package typealias ScopedTemporaryDirectory = ComputerMCPFixtureSupport.ScopedTemporaryDirectory
+package typealias TestApplicationBundleLocator = ComputerMCPFixtureSupport
+  .TestApplicationBundleLocator
+package typealias TestAuthorizationEpochCounter = ComputerMCPFixtureSupport
+  .TestAuthorizationEpochCounter
+package typealias TestManagedPolicyReader = ComputerMCPFixtureSupport.TestManagedPolicyReader

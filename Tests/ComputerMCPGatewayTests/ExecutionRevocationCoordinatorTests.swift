@@ -6,6 +6,7 @@ import ComputerMCPTestSupport
 import ComputerMCPWorktrees
 import Foundation
 import GRDB
+import NIOConcurrencyHelpers
 import Testing
 
 @testable import ComputerMCPEgress
@@ -277,11 +278,12 @@ import Testing
     let admission = try f.worktreeAdmission()
     let coordinator = try f.coordinator()
     try await coordinator.recover()
+    var strictOwner: DurableTestOwnership?
     if mixed {
       let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
       let prepared = try await coordinator.prepare(
         authorizationID: id, context: f.context, worktreeAdmission: admission)
-      _ = try await f.start(prepared)
+      strictOwner = try #require(try await f.start(prepared) as? DurableTestOwnership)
       try prepared.finishAdmission()
     }
     let id = try f.paths.authorize(f.paths.project, operation: .read, once: false, fullAccess: true)
@@ -289,30 +291,37 @@ import Testing
       authorizationID: id, context: f.programContext, worktreeAdmission: admission)
     let owner = try #require(try await f.start(prepared) as? DurableTestOwnership)
     try prepared.finishAdmission()
+    let callerDeadline = ContinuousClock.now.advanced(by: .seconds(30))
+    let cleanup = ReconciliationTestGate()
     owner.setCancellation { deadline in
+      // Reconciliation can attempt its own cancellation before the caller reads the warnings.
+      guard deadline == callerDeadline else {
+        await cleanup.wait()
+        return
+      }
       if ownershipFailure {
         throw ExecutionCompletionFailure(
           ownership: owner,
           members: [.init(process: owner.member, reason: "Synthetic surviving writer")],
           reasons: ["Kill confirmation failed"], bestEffort: true)
       }
-      try await Task.sleep(
-        until: min(deadline, ContinuousClock.now.advanced(by: .milliseconds(300))),
-        clock: .continuous)
       throw ExecutionWaitExpired(ownership: owner)
     }
     defer {
       owner.setCancellation(nil)
       owner.complete()
+      Task { await cleanup.release() }
     }
     let operation = UUID()
     try await coordinator.terminateWorktreeWriters(
-      admission, operationID: operation,
-      until: .now.advanced(by: .milliseconds(250)))
+      admission, operationID: operation, until: callerDeadline)
     try admission.requireDrained(operationID: operation)
     let warnings = try admission.terminationWarnings(operationID: operation)
     #expect(warnings.contains { $0.contains("outside process-group observation") })
     #expect(warnings.contains { $0.contains("PID \(owner.member.processID)") })
+    let cause = ownershipFailure ? "Synthetic surviving writer" : "completion unconfirmed"
+    #expect(warnings.contains { $0.contains(cause) })
+    if let strictOwner { #expect(strictOwner.ended) }
     #expect(!owner.ended)
     if ownershipFailure {
       let next = try f.paths.authorize(f.paths.project, operation: .read, once: false)
@@ -322,6 +331,7 @@ import Testing
     }
     owner.setCancellation(nil)
     owner.complete()
+    await cleanup.release()
     try? await coordinator.reconcile()
   }
 
@@ -346,56 +356,77 @@ import Testing
     try await coordinator.reconcile()
   }
 
-  @Test(arguments: [false, true])
+  @Test(.timeLimit(.minutes(1)), arguments: [false, true])
   func worktreeTerminationDeadlineBoundsCallerWhileCleanupContinues(expire: Bool) async throws {
     let f = try ExecutionFixture()
     let admission = try f.worktreeAdmission()
-    let coordinator = try f.coordinator()
+    let expired = NIOLockedValueBox(false)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(60))
+    let coordinator = try ExecutionRevocationCoordinator(
+      store: f.paths.store, launcher: ExecutionLauncher(platform: f.platform),
+      directory: f.directory,
+      deadlineHasExpired: { operationDeadline in
+        #expect(operationDeadline == deadline)
+        return expired.withLockedValue { $0 }
+      }, afterWorktreeReservation: nil)
     try await coordinator.recover()
+    var contexts: [PreparedExecutionContext] = []
     for _ in 0..<3 {
       let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
       let context = try await coordinator.prepare(
         authorizationID: id, context: f.context, worktreeAdmission: admission)
       _ = try await f.start(context)
       try context.finishAdmission()
+      contexts.append(context)
     }
-    for owner in f.platform.owners {
-      owner.setCancellation { deadline in
-        if expire {
-          try await Task.sleep(
-            until: min(deadline, ContinuousClock.now.advanced(by: .milliseconds(300))),
-            clock: .continuous)
-          throw ExecutionWaitExpired(ownership: owner)
-        }
+    let cleanup = ReconciliationTestGate()
+    let (cancellations, started) = AsyncStream<Void>.makeStream(
+      bufferingPolicy: .bufferingNewest(1))
+    let owners = f.platform.owners
+    try #require(owners.count == 3 && owners.allSatisfy(\.sandboxed))
+    try #require(owners.allSatisfy { !$0.ended && $0.cancellationDeadlines.isEmpty })
+    for owner in owners {
+      owner.setCancellation { _ in
+        await cleanup.wait { started.yield(()) }
       }
     }
     let operation = UUID()
-    let start = ContinuousClock.now
-    let deadline = start.advanced(by: expire ? .milliseconds(200) : .seconds(2))
+    let termination = Task {
+      try await coordinator.terminateWorktreeWriters(
+        admission, operationID: operation, until: deadline)
+    }
+    defer {
+      started.finish()
+      termination.cancel()
+      Task { await cleanup.release() }
+    }
+    var attempts = cancellations.makeAsyncIterator()
+    try #require(await attempts.next() != nil)
     if expire {
-      await #expect(throws: (any Error).self) {
-        try await coordinator.terminateWorktreeWriters(
-          admission, operationID: operation, until: deadline)
+      expired.withLockedValue { $0 = true }
+      await withTaskCancellationHandler {
+        await #expect(throws: WorktreeError.busy("Worktree writer termination is incomplete.")) {
+          try await termination.value
+        }
+      } onCancel: {
+        termination.cancel()
+        Task { await cleanup.release() }
       }
-      #expect(start.duration(to: .now) < .milliseconds(700))
-      #expect(f.platform.owners.contains { !$0.cancellationDeadlines.isEmpty })
+      #expect(owners.allSatisfy { !$0.ended })
       #expect(throws: WorktreeError.self) { try admission.requireDrained(operationID: operation) }
       #expect(throws: WorktreeError.self) {
         try admission.reserve(ownerID: UUID(), executionID: UUID())
       }
+    }
+    await cleanup.release()
+    if expire {
+      try await coordinator.reconcile()
     } else {
-      try await coordinator.terminateWorktreeWriters(
-        admission, operationID: operation, until: deadline)
-      #expect(f.platform.owners.allSatisfy { $0.ended })
-      try admission.requireDrained(operationID: operation)
+      try await termination.value
     }
-    for owner in f.platform.owners {
-      owner.setCancellation(nil)
-      owner.complete()
-    }
-    // A monitoring pass may still be joining an injected cancellation failure.
-    if expire { try? await coordinator.reconcile() }
-    try await coordinator.reconcile()
+    #expect(owners.allSatisfy { $0.ended && !$0.cancellationDeadlines.isEmpty })
+    try admission.requireDrained(operationID: operation)
+    #expect(Set(contexts.flatMap { $0.authority.authorizationIDs }).count == 3)
   }
 
   @Test func worktreeDeadlineBoundsWaitingForUnrelatedReconciliation() async throws {
@@ -920,6 +951,85 @@ import Testing
         database, sql: "SELECT count(*) FROM auditEvents WHERE capabilityID = ?",
         arguments: ["execution." + action])
       #expect(count == 1)
+    }
+  }
+
+  @Test(arguments: [false, true])
+  func confirmedWorkFromOneObservationCommitsTogether(failSecondCompletion: Bool) async throws {
+    let f = try ExecutionFixture()
+    let coordinator = try f.coordinator()
+    try await coordinator.recover()
+    var work: [(executionID: UUID, lease: ExecutionWorkLease)] = []
+    for _ in 0..<2 {
+      let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
+      let prepared = try await coordinator.prepare(authorizationID: id, context: f.context)
+      let lease = try prepared.retainWork { Issue.record("Confirmed work was cancelled") }
+      work.append((prepared.executionID, lease))
+      try prepared.finishAdmission()
+    }
+    try f.paths.store.transactionWithDatabase { database, _ in
+      try database.execute(
+        sql: """
+          CREATE TABLE firstCompletionCommit (action TEXT PRIMARY KEY, completed INTEGER NOT NULL);
+          CREATE TRIGGER observe_first_completion AFTER UPDATE ON permissionLedger
+          BEGIN
+            INSERT INTO firstCompletionCommit
+              SELECT capabilityID, COUNT(*) FROM auditEvents
+              WHERE capabilityID IN ('execution.work.completed', 'execution.completed')
+                AND NOT EXISTS (SELECT 1 FROM firstCompletionCommit WHERE action = capabilityID)
+              GROUP BY capabilityID;
+          END;
+          """)
+    }
+
+    if failSecondCompletion {
+      try f.paths.store.transactionWithDatabase { database, _ in
+        try database.execute(
+          sql: """
+            CREATE TRIGGER reject_second_completion BEFORE INSERT ON auditEvents
+            WHEN NEW.capabilityID = 'execution.completed'
+              AND EXISTS (SELECT 1 FROM auditEvents WHERE capabilityID = 'execution.completed')
+            BEGIN SELECT RAISE(ABORT, 'fixture second completion'); END;
+            """)
+      }
+    }
+
+    try ExecutionWorkLease.finishAll(work.map(\.lease))
+    try ExecutionWorkLease.finishAll(work.map(\.lease))
+    if failSecondCompletion {
+      await #expect(throws: DatabaseError.self) {
+        // The first join may have started before the observation completed the work.
+        try await coordinator.reconcile()
+        try await coordinator.reconcile()
+      }
+      try f.paths.store.transactionWithDatabase { database, ledger in
+        let records = try ExecutionRuntimeRecord.all(database)
+        #expect(records.count == 2)
+        #expect(records.allSatisfy { !$0.completed && ledger.executions[$0.id]?.isRunning == true })
+        #expect(
+          try Int.fetchOne(
+            database,
+            sql: """
+              SELECT COUNT(*) FROM auditEvents WHERE capabilityID = 'execution.completed'
+              """) == 0)
+        try database.execute(sql: "DROP TRIGGER reject_second_completion")
+      }
+    }
+    for (id, _) in work { try await f.untilFinished(id, coordinator) }
+
+    try f.paths.store.readWithDatabase { database, _ in
+      #expect(
+        try Int.fetchAll(database, sql: "SELECT completed FROM firstCompletionCommit") == [2, 2])
+      let records = try ExecutionRuntimeRecord.all(database)
+      #expect(records.count == 2)
+      #expect(records.allSatisfy { $0.completed && ($0.workIDs?.isEmpty ?? true) })
+      #expect(
+        try Int.fetchOne(
+          database,
+          sql: """
+            SELECT COUNT(*) FROM auditEvents
+            WHERE capabilityID IN ('execution.work.completed', 'execution.completed')
+            """) == 4)
     }
   }
 
@@ -2016,10 +2126,13 @@ private actor ReconciliationTestGate {
   private var waiters: [CheckedContinuation<Void, Never>] = []
   private var released = false
   private(set) var entered = false
-  func wait() async {
+  func wait(onHold: @Sendable () -> Void = {}) async {
     entered = true
     if released { return }
-    await withCheckedContinuation { waiters.append($0) }
+    await withCheckedContinuation {
+      waiters.append($0)
+      onHold()
+    }
   }
   func release() {
     released = true

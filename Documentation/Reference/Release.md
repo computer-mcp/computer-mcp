@@ -330,9 +330,14 @@ Its temporary signing-check tag stays on the runner.
 | Cleanup | `python3 Scripts/release.py cleanup --run CHECK_RUN_ID`; add `--apply` after reviewing the preview | Run ownership and authenticated inactive outputs |
 
 `Scripts/release-checks.json` defines the shared CI and source checks. The
-`ci` profile runs the complete macOS checks serially on `master` pushes and
-manual dispatches. A successful canonical `master` push at the exact candidate
-commit can supply source check receipts to the protected release workflow.
+`ci` profile runs its macOS check stages in sequence on `master` pushes and
+manual dispatches. Full runs in this profile and in local development use separate
+SwiftPM scratch directories for the macOS Debug integration product and Release
+capacity case. Worktrees runs in the macOS Debug scratch directory after that
+product passes. File tools, Darwin platform tests, and XCTest start after both
+workers finish. XCTest and filtered runs from the diff selector execute
+serially. A successful canonical `master` push at the exact candidate commit
+can supply source check receipts to the protected release workflow.
 
 Pull request and merge queue CI run the macOS Swift tests on three independent
 runners. Each runner executes its assigned tests serially. Pull requests apply

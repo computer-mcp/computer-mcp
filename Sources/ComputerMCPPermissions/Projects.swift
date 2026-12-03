@@ -405,12 +405,12 @@ package struct ProjectSandboxSettings: Equatable, Sendable, Codable {
 
 extension NetworkAccess.Configuration {
   func hosts(trustedHosts: Set<String>) -> Set<String>? {
-    let trustedHosts = Set(trustedHosts.map(NetworkHost.canonical))
-    return switch self {
+    switch self {
     case .full: nil
     case .none: []
-    case .trusted: trustedHosts
-    case .custom(let hosts, let includesTrusted): hosts.union(includesTrusted ? trustedHosts : [])
+    case .trusted: Set(trustedHosts.map(NetworkHost.canonical))
+    case .custom(let hosts, let includesTrusted):
+      includesTrusted ? hosts.union(trustedHosts.map(NetworkHost.canonical)) : hosts
     }
   }
 

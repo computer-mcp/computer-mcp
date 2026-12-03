@@ -34,7 +34,8 @@ import Testing
   import Musl
 #endif
 
-@Suite(.timeLimit(.minutes(1)))
+// Commit gates hold synchronous SQLite writes until another task releases them.
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct OAuthControlPlaneTests {
   @Test func tunnelConfigurationDigestCoversEverySavedField() throws {
     let profile = CloudflareTunnelConfiguration(

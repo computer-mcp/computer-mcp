@@ -120,7 +120,9 @@ package final class MCPProxyClient: DownstreamMCPClient, @unchecked Sendable {
           break
         } catch let expired as GatewayDiscoveryExpired {
           try caller.check()
-          guard attempt == 0 else { throw PermissionModelError.invalidAuthorization }
+          guard attempt == 0, try pool.catalogIdentity(for: server) == source else {
+            throw PermissionModelError.invalidAuthorization
+          }
           replacement = expired.selection
         }
       }
@@ -838,6 +840,11 @@ private final class MCPConnectionPool: @unchecked Sendable {
       throw GatewayToolError.disabled("MCP registration '\(server.id)' is disabled.")
     }
     let source = try server.transport == .stdio ? hostContext?.providerSource?(server) : nil
+    if let replacement {
+      guard discovery, continuation == nil, replacement.selected.registrationID == server.id,
+        replacement.selected.sourceDigest == source?.digest
+      else { throw PermissionModelError.invalidAuthorization }
+    }
     lock.lock()
     defer { lock.unlock() }
     guard !stopped else {
@@ -1191,7 +1198,17 @@ private actor MCPProxyConnection {
     try await ensureConnected(notifyTools: false, caller: caller)
     let deliveryTimeout = Duration.milliseconds(server.requestTimeoutMs ?? 30_000)
     let tools = try await MCPToolCatalogLoader.load { [client] cursor in
-      guard settleManagedPages else { return try await client.listTools(cursor: cursor) }
+      guard settleManagedPages else {
+        do {
+          return try await client.listTools(cursor: cursor)
+        } catch {
+          if let caller {
+            try caller.check()
+            if let expired = await self.discoveryExpiry(after: error) { throw expired }
+          }
+          throw error
+        }
+      }
       try cancellation?.checkCancellation()
       // The pinned SDK convenience method hides the request ID used to settle its waiter.
       let page = ManagedMCPRequest()
@@ -1255,6 +1272,20 @@ private actor MCPProxyConnection {
     }
     if let cancellation { try cancellation.whileActive(publish) } else { try publish() }
     return catalog
+  }
+
+  private func discoveryExpiry(after error: any Error) -> GatewayDiscoveryExpired? {
+    switch error {
+    case MCPError.connectionClosed, ManagedLineProcessError.closed:
+      break
+    // The SDK settles pending requests with internalError during local disconnect.
+    // A provider can also send this error code while the connection is still open.
+    case MCPError.internalError where closeTask != nil:
+      break
+    default:
+      return nil
+    }
+    return preparedExecution?.recordedDiscoveryExpiry()
   }
 
   func callTool(

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Run the shared macOS Swift tests with the capacity case optimized."""
+"""Run the full macOS Swift test suite with the capacity case optimized."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
@@ -12,33 +13,64 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 
+MACOS_PRODUCT = "ComputerMCPMacOSTests"
+WORKTREES_PRODUCT = "ComputerMCPWorktreesTests"
+DEFERRED_DEBUG_PRODUCTS = (
+    "ComputerMCPToolsFilesTests", "ComputerMCPPlatformDarwinTests",
+)
 OPTIMIZED_TEST = (
-    "ComputerMCPMacOSTests.MCPHostInvocationTests/"
+    f"{MACOS_PRODUCT}.MCPHostInvocationTests/"
     "backgroundWorkKeepsExactContextThroughDerivedWorkAndReleasesItAtCompletion()"
 )
 # Swift Testing can append a source location to the test identifier.
 OPTIMIZED_PATTERN = "^" + re.escape(OPTIMIZED_TEST) + r"(?:/|$)"
+DEBUG_BUILD = ("--configuration", "debug", "--build-system", "swiftbuild")
+MACOS_SCRATCH = Path(".build") / "macos-integration-tests"
+RELEASE_SCRATCH = Path(".build") / "capacity-tests"
 
 
 def run_tests(*arguments):
-    command = ["/usr/bin/swift", "test", "--no-parallel", *arguments]
+    command = ["/usr/bin/swift", "test", *arguments]
     print(shlex.join(command), flush=True)
     subprocess.run(command, check=True)
 
 
 def main(optimized_only=False):
-    if not optimized_only:
-        run_tests("--configuration", "debug", "--skip", OPTIMIZED_PATTERN)
     with tempfile.TemporaryDirectory(prefix="swift-test-", dir=os.environ.get("RELEASE_WORK_DIR")) as temporary:
         report = Path(temporary) / "optimized.xml"
-        run_tests(*optimized_arguments(report))
-        verify_optimized(report)
+        if optimized_only:
+            run_optimized(report)
+            return
+
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            macos_worker = workers.submit(run_macos_debug)
+            run_optimized(report)
+            excluded = "|".join((MACOS_PRODUCT, WORKTREES_PRODUCT, *DEFERRED_DEBUG_PRODUCTS))
+            run_tests(*DEBUG_BUILD, "--disable-xctest", "--skip", rf"^(?:{excluded})(?:[./]|$)")
+            macos_worker.result()
+
+        # Isolate the archive scaling and process ownership checks from both workers.
+        for product in DEFERRED_DEBUG_PRODUCTS:
+            run_tests(*DEBUG_BUILD, "--test-product", product, "--disable-xctest")
+        run_tests(*DEBUG_BUILD, "--no-parallel", "--disable-swift-testing")
+
+
+def run_macos_debug():
+    arguments = (*DEBUG_BUILD, "--scratch-path", str(MACOS_SCRATCH), "--disable-xctest")
+    run_tests(*arguments, "--test-product", MACOS_PRODUCT, "--skip", OPTIMIZED_PATTERN)
+    run_tests(*arguments, "--test-product", WORKTREES_PRODUCT)
+
+
+def run_optimized(report):
+    run_tests("--no-parallel", *optimized_arguments(report))
+    verify_optimized(report)
 
 
 def optimized_arguments(report):
     # Swift Build exposes individual test products for the optimized run.
     return (
-        "--configuration", "release", "--build-system", "swiftbuild", "--test-product", OPTIMIZED_TEST.split(".", 1)[0],
+        "--configuration", "release", "--build-system", "swiftbuild", "--scratch-path", str(RELEASE_SCRATCH),
+        "--test-product", MACOS_PRODUCT,
         "--disable-xctest", "--filter", OPTIMIZED_PATTERN, "--xunit-output", str(report),
     )
 

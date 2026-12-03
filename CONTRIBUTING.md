@@ -7,7 +7,7 @@ focused, buildable, and covered by tests when behavior changes.
 
 ```sh
 /usr/bin/swift build
-/usr/bin/swift test
+python3 Scripts/run-swift-tests.py
 swift run computer-mcp --help
 swift run computer-mcp serve http --help
 Scripts/build-app.sh
@@ -16,10 +16,18 @@ Scripts/build-app.sh
 Use macOS 14 or newer with Swift 6.2 or newer. Standalone development modes run
 from SwiftPM; production lifecycle is owned by the App bundle.
 
-Apply `.nativeIntegration` to test suites that launch native subprocesses or
-exercise their ownership receipts. The trait admits four cases concurrently to
-bound machine-wide process and I/O pressure; concurrency within each case and
-existing suite serialization are preserved. Pure unit tests run independently.
+The full macOS runner starts the macOS Debug integration product and the single
+Release capacity case in separate SwiftPM scratch directories. The macOS Debug
+worker runs Worktrees in its existing scratch directory once macOS Debug passes.
+Most Debug products start after the capacity case on the other worker. File
+tools, Darwin platform tests, and serial XCTest run after both workers finish.
+
+Apply `.nativeIntegration` to suites or functions that launch native
+subprocesses or exercise their ownership receipts. Up to four of these
+functions run concurrently in each test process. Each function acquires a
+permit before its cases start, then runs its cases sequentially so admission
+doesn't consume their deadlines. Existing suite serialization and concurrency
+within each case still apply.
 
 ## Contribution Expectations
 
@@ -44,7 +52,7 @@ Before opening a pull request, run:
 swift-format format --in-place --recursive --configuration .swift-format Package.swift Sources Tests
 swift-format lint --strict --recursive --configuration .swift-format Package.swift Sources Tests
 /usr/bin/swift build
-/usr/bin/swift test
+python3 Scripts/run-swift-tests.py
 swift run computer-mcp config validate --config Examples/computer-mcp.toml
 ```
 
@@ -52,11 +60,13 @@ For pull requests, Linux and macOS select root Swift tests from the diff between
 the PR base commit and the checked-out merge result. Preview that selection
 locally with `python3 Scripts/select-swift-tests.py --base <base-commit> --list-only`.
 Omit `--list-only` to run it. Changes with uncertain impact run the full suite.
+Shared Swift test support changes select test targets through the SwiftPM
+dependency graph.
 
 Pull request and merge queue CI distribute selected macOS Swift tests across
 three independent runners. The merge queue selects the full suite. One runner
 also runs the shared release checks, and `validate` joins the results.
-Reproduce the serial macOS checks used on `master` with
+Reproduce the macOS checks used on `master` with
 `python3 Scripts/release.py run --run ci --profile ci`. Add
 `--pr-base <base-commit>` to apply a PR test selection. These checks need
 `actionlint`, `jq`, and `ripgrep`.
@@ -82,3 +92,15 @@ impact in the pull request.
 
 Contributions are licensed under this repository's [LICENSE](LICENSE),
 FSL-1.1-ALv2.
+
+## Plugin archive smoke tests
+
+Plugin repositories can use the [isolated Host smoke fixture](Documentation/Reference/PluginPackages.md#isolated-host-smoke-fixture)
+for their ordinary local and PR checks. Provision it from the pinned Host
+checkout separately from the plugin's timed check.
+
+Host CI runs the pinned plugin suites when a diff touches the plugin interfaces,
+worktree or execution boundaries listed in `.github/workflows/plugin-contracts.yml`.
+Each plugin owns its exact-pair test command. From the plugin checkout, run
+`bash scripts/test-interop.sh HOST_CHECKOUT HOST_COMMIT EVIDENCE_DIRECTORY` with
+absolute paths. The Host release workflow requires all pinned pairs to pass.

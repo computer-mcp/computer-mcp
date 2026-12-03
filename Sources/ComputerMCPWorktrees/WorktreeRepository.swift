@@ -84,6 +84,7 @@ package final class WorktreeRepository: Sendable {
   let cloneCreationObjects: Bool
   let lockTimeout: Duration
   let owner: RepositoryLock.Owner
+  let checkCancellation: @Sendable () throws -> Void
   let checkAuthority: @Sendable () throws -> Void
   let authorizeCreationPath: @Sendable (URL) throws -> Void
 
@@ -93,11 +94,13 @@ package final class WorktreeRepository: Sendable {
     timeoutMilliseconds: Int, maxOutputBytes: Int, lockTimeout: Duration,
     owner: RepositoryLock.Owner = .init(), journalIO: WorktreeJournalIO = .init(),
     creationLimits: WorktreePromotionLimits = .init(), cloneCreationObjects: Bool = true,
+    checkCancellation: @escaping @Sendable () throws -> Void = { try Task.checkCancellation() },
     checkAuthority: @escaping @Sendable () throws -> Void = {},
     authorizeCreationPath: @escaping @Sendable (URL) throws -> Void = { _ in }
   ) throws {
     try checkAuthority()
     self.checkAuthority = checkAuthority
+    self.checkCancellation = checkCancellation
     self.authorizeCreationPath = authorizeCreationPath
     self.source = source
     self.store = store
@@ -117,7 +120,7 @@ package final class WorktreeRepository: Sendable {
     git = WorktreeGit(
       executor: executor, home: storage.journals,
       timeoutMilliseconds: timeoutMilliseconds, maxOutputBytes: maxOutputBytes,
-      checkAuthority: checkAuthority)
+      checkAuthority: checkAuthority, checkCancellation: checkCancellation)
     identity = try WorktreeRepositoryIdentity(source: source, git: git)
     try requireSupportedLayout(identity)
     try withLock { _ in }
@@ -141,6 +144,7 @@ package final class WorktreeRepository: Sendable {
     cloneCreationObjects = false
     lockTimeout = .seconds(30)
     owner = .init()
+    checkCancellation = { try Task.checkCancellation() }
     checkAuthority = {}
     authorizeCreationPath = { _ in }
   }
@@ -151,6 +155,7 @@ package final class WorktreeRepository: Sendable {
     var owned: Set<String> = []
     var activated: [WorktreeCreationJournal] = []
     for record in try store.records() {
+      try checkCancellation()
       if record.state == .removing, record.source == source,
         let removal = try readRemoval(record.projectID), removal.record.root == record.root,
         removal.record.worktree == record.worktree,
@@ -174,6 +179,7 @@ package final class WorktreeRepository: Sendable {
         owned.insert(record.root)
         if record.source == source, journal.phase == .branch { activated.append(journal) }
       } catch {
+        try checkCancellation()
         // Unverified content remains subject to the ordinary overlap denial.
         continue
       }
@@ -193,7 +199,7 @@ package final class WorktreeRepository: Sendable {
     try checkAuthority()
     let lock = try RepositoryLock(
       commonDirectory: URL(fileURLWithPath: identity.common.path),
-      owner: owner, timeout: lockTimeout)
+      owner: owner, timeout: lockTimeout, checkCancellation: checkCancellation)
     try identity.verify()
     try lock.verify()
     try requireSupportedLayout(identity)
@@ -271,6 +277,7 @@ struct WorktreeGit: Sendable {
   let timeoutMilliseconds: Int
   let maxOutputBytes: Int
   var checkAuthority: @Sendable () throws -> Void = {}
+  var checkCancellation: @Sendable () throws -> Void = { try Task.checkCancellation() }
 
   func configurationNames(
     at root: URL, gitDirectory: URL? = nil, deadline: ContinuousClock.Instant? = nil
@@ -353,7 +360,7 @@ struct WorktreeGit: Sendable {
     try checkAuthority()
     let timeout: Int
     if let deadline {
-      try Task.checkCancellation()
+      try checkCancellation()
       let remaining = ContinuousClock.now.duration(to: deadline)
       guard remaining >= .milliseconds(1) else {
         throw WorktreeError.busy("Object verification deadline exceeded.")
@@ -376,7 +383,7 @@ struct WorktreeGit: Sendable {
       ? executor.execute(command)
       : executor.executeBounded(command, fileOutput: fileOutput, fileSizeLimit: fileSizeLimit)
     if let deadline {
-      try Task.checkCancellation()
+      try checkCancellation()
       guard ContinuousClock.now < deadline else {
         throw WorktreeError.busy("Object verification deadline exceeded.")
       }

@@ -15,7 +15,7 @@ import Testing
     let fixture = try OwnershipFixture()
     defer { fixture.files.remove() }
     let handle = try await fixture.start(method: method, variant: variant)
-    defer { Task { _ = try? await handle.cancel() } }
+    let receipt = try handle.recoveryState()
     let leaf = try await fixture.record("leaf")
     try await fixture.waitForExec(leaf.identity)
     let root = try await fixture.record("root")
@@ -29,12 +29,20 @@ import Testing
       ]
     }
     let start = ContinuousClock.now
-    let result = try await handle.cancel()
+    let result: ExecutionExit
+    do {
+      result = try await handle.cancel()
+    } catch let failure as ExecutionCompletionFailure {
+      result = try await recoverAfterUnresolvedClassification(
+        failure, receipt: receipt, launcher: ExecutionLauncher(platform: DarwinExecutionPlatform()))
+    }
     #expect(start.duration(to: .now) >= .milliseconds(400))
     #expect(result.status == 23)
     #expect(try await handle.members().isEmpty)
-    #expect(DarwinProcessIdentity.current(pid: leaf.identity.pid)?.identity != leaf.identity)
+    #expect(
+      try DarwinExecutionProcessTable.system.read(leaf.identity.pid)?.identity != leaf.identity)
     #expect(try await handle.wait() == result)
+    try DarwinExecutionPlatform().releaseRecovery(receipt)
   }
 
   @Test(.timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases)

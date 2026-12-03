@@ -13,6 +13,8 @@ import MCP
 /// with the host; an active forwarded invocation, not plugin-supplied identity, selects
 /// scope. The host lifecycle library performs every Git effect.
 actor MCPBoundHostServices {
+  private static let worktreeOperations = BlockingOperationExecutor(
+    label: "computer-mcp.host-worktree-operations", serial: false)
   private let database: GatewayDatabase
   private let directory: MCPHostToolDirectory
   private let context: MCPHostContext
@@ -485,15 +487,13 @@ actor MCPBoundHostServices {
       : .remove(force: requested["force"]?.boolValue ?? false)
     let store = operations
     let fallback = claimed.record
-    // Run the synchronous Git effect off the actor so the channel can close during drain.
-    let settled = await Task.detached { () -> Result<HostOperationRecord, any Error> in
-      Result {
-        try Self.run(
-          effect, operationID: operationID, lifecycle: authorized, service: service,
-          store: store, fallback: fallback)
-      }
-    }.value
-    return reply(try settled.get())
+    // The operation lease and claim own settlement even if the channel closes during drain.
+    let settled = try await Self.worktreeOperations.perform {
+      try Self.run(
+        effect, operationID: operationID, lifecycle: authorized, service: service,
+        store: store, fallback: fallback)
+    }
+    return reply(settled)
   }
 
   private static func run(
@@ -548,9 +548,9 @@ actor MCPBoundHostServices {
       let action = invocation.admission?.action
     else { throw MCPHostServiceError.denied("Durable lifecycle services are unavailable.") }
     let lifecycle = try Self.callAuthority(invocation, action: action, service: service)
-    return try await Task.detached {
+    return try await Self.worktreeOperations.perform {
       try InvocationExecution.$current.withValue(lifecycle) { try service.perform(.list) }
-    }.value
+    }
   }
 
   /// Lifecycle phases authorize through the call's own authorizations: the delegating

@@ -19,6 +19,7 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
+@Suite(.nativeIntegration)
 struct CLITreeGatewayTests {
   @Test
   func realCLIThroughFileCatalogAndRefresh() async throws {
@@ -64,18 +65,18 @@ struct CLITreeGatewayTests {
     )
     #expect(result.objectValue?["isError"] == .bool(false))
     #expect(Self.output(result)?["arguments"] == nil)
-    #expect(throws: GatewayToolError.self) {
-      try router.callTool(
+    await #expect(throws: GatewayToolError.self) {
+      try await router.callToolAsync(
         name: "cli.exec", arguments: .object(["id": .string("printf"), "argv": .array([])]),
         context: .empty)
     }
-    #expect(throws: GatewayToolError.self) {
-      try router.callTool(
+    await #expect(throws: GatewayToolError.self) {
+      try await router.callToolAsync(
         name: "cli.help",
         arguments: .object(["id": .string("printf"), "path": .array([.string("--anything")])]),
         context: .empty)
     }
-    let help = try router.callTool(
+    let help = try await router.callToolAsync(
       name: "cli.help", arguments: .object(["id": .string("printf")]), context: .empty)
     #expect(Self.output(help)?["executed"] == .bool(false))
     let events = router.toolChanges(context: .empty)
@@ -172,7 +173,8 @@ struct CLITreeGatewayTests {
       package, database: database, runtime: runtime.permissionRuntime,
       permissions: fixturePermissions([.project("fixture"): .granted(.write)]), fullAccess: true)
     _ = try session.approveFullAccess(expectedRevision: session.revision)
-    let tool = try #require(runtime.listTools(context: .empty).first { $0.name.hasPrefix("cli_") })
+    let tool = try #require(
+      await runtime.listToolsAsync(context: .empty).first { $0.name.hasPrefix("cli_") })
     let result = try await runtime.callToolAsync(
       name: tool.name, arguments: .object(["values": .array([.string("plugin value")])]),
       context: .empty)
@@ -190,7 +192,7 @@ struct CLITreeGatewayTests {
       platform: platform,
       plugins: [])
     let directTool = try #require(
-      directRuntime.listTools(context: .empty).first { $0.name.hasPrefix("cli_") })
+      await directRuntime.listToolsAsync(context: .empty).first { $0.name.hasPrefix("cli_") })
     #expect(directTool == tool)
     await directRuntime.shutdown()
     let observeDatabase = try GatewayDatabase(inMemory: ())
@@ -202,7 +204,7 @@ struct CLITreeGatewayTests {
       configuration: direct, context: observeContext, database: observeDatabase,
       registeredProjects: projects,
       platform: MacOSPlatform.services(launcher: testExecutionLauncher()), plugins: [])
-    #expect(try observe.listTools(context: .empty).contains { $0.name == tool.name })
+    #expect(try await observe.listToolsAsync(context: .empty).contains { $0.name == tool.name })
     await #expect(throws: (any Error).self) {
       try await observe.callToolAsync(
         name: tool.name, arguments: .object(["values": .array([.string("denied")])]),

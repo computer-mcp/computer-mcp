@@ -13,14 +13,15 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized)
 struct GatewayWorktreeExecutionContextTests {
-  @Test func verifiedContextOpensOnlyItsContentAndPrivateGit() throws {
+  @Test func verifiedContextOpensOnlyItsContentAndPrivateGit() async throws {
     let f = try WorktreeServiceFixture()
     defer { f.remove() }
     let result = try f.call(.add(name: "bound", branch: nil, base: nil))
     let id = try #require(result.objectValue?["project_id"]?.stringValue)
     let directory = URL(fileURLWithPath: try #require(result.objectValue?["path"]?.stringValue))
-    let worktree = try #require(
-      try f.database.executionWorktree(projectID: id, directory: directory, platform: f.platform))
+    let worktree = try await #require(
+      try await f.database.executionWorktree(
+        projectID: id, directory: directory, platform: f.platform))
     let authorization = try admit(f, projectID: id, directory: worktree.directory)
     let scratch = f.database.permissionExecutionRoot.appendingPathComponent(
       authorization.id.uuidString)
@@ -86,8 +87,9 @@ struct GatewayWorktreeExecutionContextTests {
     let result = try f.call(.add(name: "lease", branch: nil, base: nil))
     let id = try #require(result.objectValue?["project_id"]?.stringValue)
     let directory = URL(fileURLWithPath: try #require(result.objectValue?["path"]?.stringValue))
-    let worktree = try #require(
-      try f.database.executionWorktree(projectID: id, directory: directory, platform: f.platform))
+    let worktree = try await #require(
+      try await f.database.executionWorktree(
+        projectID: id, directory: directory, platform: f.platform))
     let authorization = try admit(f, projectID: id, directory: worktree.directory)
     let scratch = f.database.permissionExecutionRoot.appendingPathComponent(
       authorization.id.uuidString)
@@ -111,8 +113,9 @@ struct GatewayWorktreeExecutionContextTests {
     let made = try f.call(.add(name: "program", branch: nil, base: nil))
     let id = try #require(made.objectValue?["project_id"]?.stringValue)
     let directory = URL(fileURLWithPath: try #require(made.objectValue?["path"]?.stringValue))
-    let worktree = try #require(
-      try f.database.executionWorktree(projectID: id, directory: directory, platform: f.platform))
+    let worktree = try await #require(
+      try await f.database.executionWorktree(
+        projectID: id, directory: directory, platform: f.platform))
     let path = worktree.directory
     let descriptor = CapabilityDescriptor(
       id: "shell.run", risk: .fullShell,
@@ -195,8 +198,9 @@ struct GatewayWorktreeExecutionContextTests {
     let made = try f.call(.add(name: "plugin", branch: nil, base: nil))
     let id = try #require(made.objectValue?["project_id"]?.stringValue)
     let directory = URL(fileURLWithPath: try #require(made.objectValue?["path"]?.stringValue))
-    let worktree = try #require(
-      try f.database.executionWorktree(projectID: id, directory: directory, platform: f.platform))
+    let worktree = try await #require(
+      try await f.database.executionWorktree(
+        projectID: id, directory: directory, platform: f.platform))
     let proof = try admit(f, projectID: id, directory: worktree.directory)
     let descriptor = CapabilityDescriptor(
       id: tool, risk: .readOnly,

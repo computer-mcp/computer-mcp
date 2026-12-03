@@ -787,6 +787,8 @@ struct MCPInvocationDiscoveryLatch: Sendable {
                     marker.write(str(os.getpid()))
                 while not os.path.exists(latch + ".release"):
                     time.sleep(0.01)
+                if open(latch + ".release").read() == "disconnect":
+                    raise SystemExit(0)
 
     """
   }
@@ -824,8 +826,10 @@ struct MCPInvocationDiscoveryLatch: Sendable {
   }
 
   func arm(home: URL) throws { try Data().write(to: home.appendingPathComponent(prefix + ".arm")) }
-  func release(home: URL) throws {
-    try Data().write(to: home.appendingPathComponent(prefix + ".release"))
+  func release(home: URL, disconnect: Bool = false) throws {
+    let contents = disconnect ? "disconnect" : ""
+    try Data(contents.utf8).write(
+      to: home.appendingPathComponent(prefix + ".release"), options: .atomic)
   }
 
   func waitUntilEntered(home: URL) async throws -> Int32 {
@@ -839,123 +843,5 @@ struct MCPInvocationDiscoveryLatch: Sendable {
     }
     Issue.record("The independent discovery process never entered tools/list")
     throw PermissionModelError.invalidAuthorization
-  }
-}
-
-/// Aggregates only unexpanded statement classes and timing; no SQL or arguments are retained.
-final class MCPInvocationCapacityMetrics: @unchecked Sendable {
-  private struct TransactionPhase {
-    var count = 0
-    var wallSeconds: TimeInterval = 0
-    var sqlSeconds: TimeInterval = 0
-    var ledgerSaves = 0
-    var ledgerSeconds: TimeInterval = 0
-    var runtimeWrites = 0
-  }
-
-  private let lock = NSLock()
-  private var transactionPhase = "unassigned"
-  private var transactionPhases: [String: TransactionPhase] = [:]
-  private var phaseName: String?
-  private var phaseStarted = ProcessInfo.processInfo.systemUptime
-  private var phaseSeconds: [String: TimeInterval] = [:]
-  private var transactionStarted: TimeInterval?
-  private var transactionSQLSeconds: TimeInterval = 0
-  private var transactionCount = 0
-  private var rollbackCount = 0
-  private var transactionSeconds: TimeInterval = 0
-  private var sqlSeconds: TimeInterval = 0
-  private var ledgerSaves = 0
-  private var ledgerSaveSeconds: TimeInterval = 0
-  private var runtimeWrites = 0
-  private var runtimeWriteSeconds: TimeInterval = 0
-  private var hostCallWrites = 0
-  private var hostCallWriteSeconds: TimeInterval = 0
-
-  func phase(_ name: String) {
-    lock.withLock {
-      let now = ProcessInfo.processInfo.systemUptime
-      if let phaseName { phaseSeconds[phaseName, default: 0] += now - phaseStarted }
-      phaseName = name
-      phaseStarted = now
-    }
-  }
-
-  func observe(_ event: Database.TraceEvent) {
-    switch event {
-    case .statement(let statement):
-      let sql = statement.sql.lowercased()
-      if sql.hasPrefix("begin ") {
-        lock.withLock {
-          transactionStarted = ProcessInfo.processInfo.systemUptime
-          transactionPhase = phaseName ?? "unassigned"
-          transactionSQLSeconds = 0
-        }
-      }
-    case .profile(let statement, let duration):
-      let sql = statement.sql.lowercased()
-      lock.withLock {
-        guard let started = transactionStarted else { return }
-        transactionSQLSeconds += duration
-        if sql.hasPrefix("insert into permissionledger") {
-          ledgerSaves += 1
-          ledgerSaveSeconds += duration
-          transactionPhases[transactionPhase, default: TransactionPhase()].ledgerSaves += 1
-          transactionPhases[transactionPhase, default: TransactionPhase()].ledgerSeconds += duration
-        } else if sql.hasPrefix("insert into permissionruntimeexecutions")
-          || sql.hasPrefix("update permissionruntimeexecutions")
-          || sql.hasPrefix("delete from permissionruntimeexecutions")
-        {
-          runtimeWrites += 1
-          runtimeWriteSeconds += duration
-          transactionPhases[transactionPhase, default: TransactionPhase()].runtimeWrites += 1
-        } else if sql.hasPrefix("insert into hostcallrecords")
-          || sql.hasPrefix("update hostcallrecords") || sql.hasPrefix("delete from hostcallrecords")
-        {
-          hostCallWrites += 1
-          hostCallWriteSeconds += duration
-        }
-        let isRollback = sql == "rollback" || sql == "rollback transaction"
-        if sql == "commit" || sql == "commit transaction" || isRollback {
-          transactionCount += 1
-          if isRollback { rollbackCount += 1 }
-          let wall = ProcessInfo.processInfo.systemUptime - started
-          transactionSeconds += wall
-          sqlSeconds += transactionSQLSeconds
-          transactionPhases[transactionPhase, default: TransactionPhase()].count += 1
-          transactionPhases[transactionPhase, default: TransactionPhase()].wallSeconds += wall
-          transactionPhases[transactionPhase, default: TransactionPhase()].sqlSeconds +=
-            transactionSQLSeconds
-          transactionStarted = nil
-        }
-      }
-    }
-  }
-
-  func report() -> String {
-    lock.withLock {
-      let now = ProcessInfo.processInfo.systemUptime
-      var phases = phaseSeconds
-      if let phaseName { phases[phaseName, default: 0] += now - phaseStarted }
-      let phaseParts: [String] = phases.keys.sorted().map {
-        "\($0)=\(String(format: "%.3f", phases[$0]!))s"
-      }
-      let phaseSummary: String = phaseParts.joined(separator: ", ")
-      let transactionParts: [String] = transactionPhases.keys.sorted().map { name in
-        let value = transactionPhases[name]!
-        return
-          "\(name):count=\(value.count),wall_s=\(String(format: "%.3f", value.wallSeconds)),sql_s=\(String(format: "%.3f", value.sqlSeconds)),ledger=\(value.ledgerSaves),ledger_sql_s=\(String(format: "%.3f", value.ledgerSeconds)),runtime_writes=\(value.runtimeWrites)"
-      }
-      let transactionSummary: String = transactionParts.joined(separator: "; ")
-      return
-        "Capacity metrics: phases=[\(phaseSummary)] transaction_phases=[\(transactionSummary)] "
-        + "transactions=\(transactionCount) rollbacks=\(rollbackCount) "
-        + "transaction_wall_s=\(String(format: "%.3f", transactionSeconds)) "
-        + "transaction_sql_profile_s=\(String(format: "%.3f", sqlSeconds)) "
-        + "transaction_open_at_report=\(transactionStarted != nil) "
-        + "ledger_save_sql_count=\(ledgerSaves) ledger_save_sql_s=\(String(format: "%.3f", ledgerSaveSeconds)) "
-        + "runtime_record_write_sql_count=\(runtimeWrites) runtime_record_write_sql_s=\(String(format: "%.3f", runtimeWriteSeconds)) "
-        + "host_call_write_sql_count=\(hostCallWrites) host_call_write_sql_s=\(String(format: "%.3f", hostCallWriteSeconds))"
-    }
   }
 }

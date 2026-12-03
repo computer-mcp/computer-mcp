@@ -109,6 +109,7 @@ package product and does not install or bundle vendor binaries.
 | `Resources/ComputerMCPApp/` | Bundle metadata, entitlements and the imported App icon document |
 | `Tests/` | Swift Testing component, policy, transport, App, and provider tests in `Tests/<Target>Tests/` |
 | `Tests/ComputerMCPTestSupport/` | Neutral helpers shared by test targets; package checks reject any non-test target that depends on it |
+| `Tests/ComputerMCPCatalogHTTPTestSupport/` | Loopback HTTP server and download scripts for catalog and plugin tests |
 | `Tools/Validation/` | Independent Test Case catalog, probes, fixtures, evidence correlation, and reports |
 | `Sources/ComputerMCPGateway/ComputerMCPGateway.docc/` | Internal target documentation |
 | `Examples/` | Standalone development and dogfood manifests |
@@ -244,8 +245,14 @@ macOS and Linux. `ComputerMCPPluginsDarwinTests` covers native archive handling,
 application lookup and current macOS package activation/compatibility. Plugin tests
 that exercise macOS runtime assembly and control-plane workflows run in
 `ComputerMCPMacOSTests`.
-Their shared fixtures in `ComputerMCPTestSupport` use injected directory services
+That test product builds both the CLI and its private execution bootstrap.
+Shared plugin fixtures in `ComputerMCPTestSupport` use injected directory services
 and application lookup substitutes.
+
+`ComputerMCPTestSupport` uses `ComputerMCPPersistence` to seed standalone test
+databases with the current schema. Each fixture opens its own file through the
+normal gateway connection. Schema migration tests open their source databases
+directly.
 
 The release scripts assemble the SwiftPM App executable and embedded CLI into a
 standard `.app`, sign both code objects, and package the bundle in a DMG.

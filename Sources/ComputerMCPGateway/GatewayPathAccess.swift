@@ -34,6 +34,22 @@ package struct GatewayPathAccess: HostPathAccessChecking {
     try check(path, operation: operation, requestMissing: true)
   }
 
+  var invocationAuthorizationIDs: Set<UUID> {
+    additionalAuthorizationIDs.union([authorizationID])
+  }
+
+  func validateInvocationAccess() throws {
+    try validateInvocation?()
+    try store.readWithDatabase { _, ledger in
+      var snapshot = ledger
+      try validateInvocationAccess(in: &snapshot)
+    }
+  }
+
+  func validateInvocationAccess(in ledger: inout PermissionLedger) throws {
+    for id in invocationAuthorizationIDs { _ = try ledger.invocationAccess(id) }
+  }
+
   private func check(_ path: URL, operation: HostPathOperation, requestMissing: Bool) throws {
     try validateInvocation?()
     if operation == .write { try validateWorktree?() }
@@ -59,7 +75,7 @@ package struct GatewayPathAccess: HostPathAccessChecking {
           }
           try record.worktree?.verifyContent()
         }
-        for id in additionalAuthorizationIDs.union([authorizationID]) {
+        for id in invocationAuthorizationIDs {
           checkedAuthorizationID = id
           try ledger.authorizePathUse(
             id, path: CanonicalPath(canonical.path), operation: operation)

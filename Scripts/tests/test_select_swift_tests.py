@@ -164,6 +164,48 @@ class TestSelection(unittest.TestCase):
         self.commit()
         self.assertEqual(self.selected(base), {"AdapterTests.Adapter/run()", "AlphaTests.Example/run()"})
 
+    def test_shared_swift_selects_direct_and_transitive_test_consumers(self):
+        path = "Tests/SharedSupport/Fixture.swift"
+        self.targets += [
+            target("SharedSupport", "regular", path="Tests/SharedSupport"),
+            target("Adapter", "regular", [{"target": ["SharedSupport", None]}], "Tests/Adapter"),
+            target("TransitiveTests", dependencies=[{"byName": ["Adapter", None]}]),
+        ]
+        self.targets[0]["dependencies"] = [{"byName": ["SharedSupport", None]}]
+        self.inventory += ["TransitiveTests.Adapter/run()"]
+        self.write(path, "func fixture() -> Int { 1 }\n")
+        base = self.commit()
+        self.write(path, "func fixture() -> Int { 2 }\n")
+        self.commit()
+        self.assertEqual(self.selected(base), {*self.inventory[:2], self.inventory[-1]})
+
+        self.inventory.pop()
+        self.assertIn("a selected module or suite has no discovered tests", self.list_plan("--base", base))
+
+    def test_shared_non_source_or_mixed_changes_use_full_plan(self):
+        support = target("SharedSupport", "regular", path="Tests/SharedSupport")
+        support.update(resources=[{"path": "Code/Fixtures"}], exclude=["Code/Notes.swift"], sources=["Code"])
+        self.targets.append(support)
+        self.targets[0]["dependencies"] = [{"byName": ["SharedSupport", None]}]
+        source = "Tests/SharedSupport/Code/Fixture.swift"
+        self.write(source, "func fixture() {}\n")
+        base = self.commit()
+        for path in (
+            "Tests/SharedSupport/Code/Fixtures/Data.swift",
+            "Tests/SharedSupport/Code/Notes.swift",
+            "Tests/SharedSupport/Undeclared.swift",
+            "Tests/SharedSupport/Code/data.json",
+            "Tests/Unknown/Fixture.swift",
+            "Package.swift",
+            ".github/workflows/ci.yml",
+        ):
+            with self.subTest(path=path):
+                self.git("reset", "--hard", base)
+                self.write(source, "func fixture() { print(1) }\n")
+                self.write(path, "fixture\n")
+                self.commit()
+                self.assertIn("Command: swift test --no-parallel\n", self.list_plan("--base", base))
+
     def test_uncertain_baselines_and_paths_use_full_linux_plan(self):
         self.targets += [target("SharedSupport", "regular", path="Tests/SharedSupport"), target("Adapter", "regular")]
         self.write("Tests/AlphaTests/Example.swift", "struct Example {}\n")
@@ -178,6 +220,7 @@ class TestSelection(unittest.TestCase):
             "Sources/Adapter/runtime.toml",
             "Sources/Adapter/Consumerless.swift",
             "Tests/SharedSupport/fixture",
+            "Tests/SharedSupport/Consumerless.swift",
             "Tests/AlphaTests/link.swift",
         ):
             with self.subTest(path=path):

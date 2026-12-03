@@ -1,9 +1,11 @@
 import ComputerMCPPersistence
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeCreationRecoveryTests {
   enum ActivationWindow: CaseIterable, Sendable {
     case beforeBranchPublication, beforeLedgerCommit, afterLedgerCommit

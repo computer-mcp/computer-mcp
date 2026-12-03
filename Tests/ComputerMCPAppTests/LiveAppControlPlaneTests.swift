@@ -1,4 +1,5 @@
 import AppKit
+import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPMacOS
 import ComputerMCPPermissions
 import ComputerMCPProcess
@@ -31,7 +32,7 @@ import Vision
 @MainActor
 @Suite(.serialized)
 final class LiveAppControlPlaneTests {
-  @Test
+  @Test(.nativeIntegration)
   func h12AppReadsManagedForeignAndRetainedWorktreeRecords() async throws {
     try await withAppControlPlaneFixture { fixture in
       let source = fixture.root.appendingPathComponent("source")
@@ -1580,7 +1581,7 @@ final class LiveAppControlPlaneTests {
     }
   }
 
-  @Test
+  @Test(.nativeIntegration)
   func h16RecoverySettingsUseLiveWorktreeAndRecoveryOperations() async throws {
     let interruption = H16ReleaseInterruption()
     try await withAppControlPlaneFixture(recoveryWillSync: interruption.check) { fixture in

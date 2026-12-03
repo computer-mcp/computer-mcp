@@ -354,6 +354,9 @@ let neutralTargets: [Target] =
         .product(name: "GRDB", package: "GRDB.swift"),
         .product(name: "MCP", package: "swift-sdk"),
         .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
+        .product(name: "NIOCore", package: "swift-nio"),
+        .product(name: "NIOHTTP1", package: "swift-nio"),
+        .product(name: "NIOPosix", package: "swift-nio"),
       ]
     ),
     .target(
@@ -396,14 +399,23 @@ let neutralTargets: [Target] =
       ]
     ),
     .target(
+      name: "ComputerMCPFixtureSupport",
+      dependencies: ["ComputerMCPPersistence", "ComputerMCPPlatform", "ComputerMCPTunnels"],
+      path: "Tests/ComputerMCPFixtureSupport"),
+    .target(
       name: "ComputerMCPTestSupport",
       dependencies: [
+        "ComputerMCPFixtureSupport",
         "ComputerMCPCore", "ComputerMCPPlatform", "ComputerMCPProcess", "ComputerMCPSandbox",
-        "ComputerMCPPlatformPOSIX",
+        "ComputerMCPPersistence", "ComputerMCPPlatformPOSIX",
         "ComputerMCPConfiguration", "ComputerMCPTunnels", "ComputerMCPPlugins",
         .product(name: "Crypto", package: "swift-crypto"),
       ],
       path: "Tests/ComputerMCPTestSupport", resources: [.copy("Fixtures")]),
+    .target(
+      name: "ComputerMCPCatalogHTTPTestSupport",
+      dependencies: ["ComputerMCPPlugins"],
+      path: "Tests/ComputerMCPCatalogHTTPTestSupport"),
     .testTarget(
       name: "ComputerMCPTransportTests",
       dependencies: [
@@ -584,12 +596,33 @@ let neutralTargets: [Target] =
           .copy("Resources/zh-Hans.lproj"),
         ]
       ),
+      .target(
+        name: "ComputerMCPMacOSTestSupport",
+        dependencies: [
+          "ComputerMCPConfiguration", "ComputerMCPControlPlane", "ComputerMCPCore",
+          "ComputerMCPFixtureSupport", "ComputerMCPGateway", "ComputerMCPMacOS",
+          "ComputerMCPPersistence", "ComputerMCPPlatform", "ComputerMCPPlatformDarwin",
+          "ComputerMCPPlugins", "ComputerMCPProcess", "ComputerMCPSandbox",
+          "ComputerMCPTunnels",
+        ],
+        path: "Tests/ComputerMCPMacOSTestSupport"),
+      .executableTarget(
+        name: "computer-mcp-plugin-smoke",
+        dependencies: [
+          "ComputerMCPConfiguration", "ComputerMCPControlPlane", "ComputerMCPCore",
+          "ComputerMCPGateway", "ComputerMCPMacOSTestSupport", "ComputerMCPPermissions",
+          "ComputerMCPPlatform", "ComputerMCPPlatformDarwin", "ComputerMCPPlugins",
+          "ComputerMCPProcess", "ComputerMCPTransport",
+        ],
+        path: "Tests/ComputerMCPPluginSmoke"),
       .testTarget(
         name: "ComputerMCPMacOSTests",
         dependencies: [
+          "ComputerMCPMacOSTestSupport",
+          "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPWorktrees",
           "ComputerMCPSandbox", "ComputerMCPPermissions",
-          "computer-mcp",
+          "computer-mcp", "computer-mcp-execution-bootstrap",
           "ComputerMCPComputerUse",
           "ComputerMCPControlPlane",
           "ComputerMCPConfiguration",
@@ -680,6 +713,7 @@ let neutralTargets: [Target] =
       .testTarget(
         name: "ComputerMCPPluginsDarwinTests",
         dependencies: [
+          "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPPlugins", "ComputerMCPCore", "ComputerMCPConfiguration",
           "ComputerMCPPlatform",
           "ComputerMCPPlatformDarwin", "ComputerMCPProcess", "ComputerMCPTransport",
@@ -691,6 +725,7 @@ let neutralTargets: [Target] =
         name: "ComputerMCPAppTests",
         dependencies: [
           "ComputerMCPAuthorization",
+          "ComputerMCPCatalogHTTPTestSupport",
           "ComputerMCPPlugins",
           "ComputerMCPApp", "ComputerMCPControlPlane", "ComputerMCPGateway",
           "ComputerMCPMacOS",

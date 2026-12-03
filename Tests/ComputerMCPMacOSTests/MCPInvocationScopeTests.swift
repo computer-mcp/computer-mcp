@@ -98,22 +98,23 @@ struct MCPInvocationScopeTests {
       registeredProjects: [project],
       platform: fixtureHostedPlatform())
     do {
-      #expect(try runtime.listTools(context: .empty).contains { $0.name == "file.read" })
+      #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "file.read" })
       var revoked = try #require(database.profiles().first { $0.id == .chatGPTOperate })
       try revoked.permissions.set(.denied, for: .project("fixture"))
       try database.saveProfile(revoked, expectedRevision: revoked.authorizationRevision)
-      #expect(try runtime.listTools(context: .empty).contains { $0.name == "file.read" })
-      #expect(throws: (any Error).self) {
-        try runtime.callTool(
+      #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "file.read" })
+      await #expect(throws: (any Error).self) {
+        try await runtime.callToolAsync(
           name: "file.read", arguments: .object(["path": .string("private.txt")]), context: .empty)
       }
       var unbound = context
       unbound.projectID = nil
-      #expect(
-        try runtime.listTools(context: unbound, invocationContext: .empty).contains {
-          $0.name == "file.read"
-        })
-      let list = try runtime.callTool(
+      let catalog = try await BlockingOperationExecutor(label: "unbound-gateway-catalog").perform {
+        [unbound] in
+        try runtime.listTools(context: unbound, invocationContext: .empty)
+      }
+      #expect(catalog.contains { $0.name == "file.read" })
+      let list = try await runtime.callToolAsync(
         name: "project.list", arguments: .object([:]), context: unbound, invocationContext: .empty
       )
       let rows = try #require(
@@ -123,7 +124,7 @@ struct MCPInvocationScopeTests {
       #expect(rows.first?.objectValue?["id"] == .string("fixture"))
       #expect(rows.first?.objectValue?["caller_access"] == .string("deny"))
       #expect(!String(describing: rows).contains(root.path))
-      let description = try runtime.callTool(
+      let description = try await runtime.callToolAsync(
         name: "project.describe", arguments: .object(["project_id": .string("fixture")]),
         context: unbound, invocationContext: .empty)
       #expect(!String(describing: description).contains(root.path))

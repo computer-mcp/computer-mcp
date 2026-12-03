@@ -1343,3 +1343,74 @@ See [HTTP credentials](Config.md#http-credentials).
 Publisher risk metadata accepts the version-1 `workspace-write` value as project
 write risk. This wire compatibility does not apply to host TOML configuration,
 which uses `project-write`.
+
+## Isolated Host smoke fixture
+
+Provision the test fixture once on macOS from a clean Host checkout at the full
+commit pinned by the plugin. The command prints the fixture directory under the
+cache's `macos-<architecture>/<host-revision>` entry. Use a dedicated SwiftPM
+scratch directory. `--scratch-path` can reuse a compatible build in that checkout.
+
+```sh
+python3 Scripts/provision-plugin-smoke.py "$HOST_REVISION" "$FIXTURE_CACHE"
+```
+
+Keep the entire provisioned directory together. It contains the runner, the
+production CLI and archive worker, the native execution bootstrap, Swift runtime
+libraries and resource bundles, `host-revision`, and `SHA256SUMS`. Verify a fetched
+fixture's trusted artifact digest and the included inventory before reuse. The
+plugin gate invokes the prebuilt runner with its exact Host pin and a request
+file. It can run from the plugin checkout independently of SwiftPM or Host sources.
+
+```sh
+"$HOST_FIXTURE/computer-mcp-plugin-smoke" "$HOST_REVISION" "$REQUEST_JSON"
+```
+
+The request contains the plugin packager's absolute archive path, its SHA-256,
+the package ID and version, and one contribution call. Keys use this form.
+
+```json
+{
+  "archive": "/absolute/path/plugin.zip",
+  "sha256": "64 lowercase hexadecimal digits",
+  "pluginID": "example",
+  "version": "1.0.0",
+  "dependencyExecutables": { "vendor": "/absolute/path/to/fixture-peer" },
+  "call": {
+    "kind": "mcp",
+    "component": "native",
+    "tool": "example.echo",
+    "arguments": { "text": "smoke" }
+  }
+}
+```
+
+- `kind: "mcp"` selects one declared stdio MCP contribution and calls its named
+  downstream tool through the public gateway socket after catalog discovery.
+- `kind: "cli"` selects one declared CLI tree contribution. `tool` is the command
+  ID in the tree or its advertised MCP tool name. The runner resolves the command
+  against the installed registration in the gateway catalog.
+- `dependencyExecutables` binds declared dependencies to absolute fixture
+  executables. Supply the executable for the selected contribution's external or
+  managed vendor dependency. Use a deterministic peer for vendor protocols.
+- Optional `projectFiles` maps individual filenames to UTF-8 text. The runner
+  writes them into the disposable project before the call. For a project-write
+  declaration the Host creates a managed worktree, and relative file arguments
+  resolve within that worktree.
+
+The fixture calls `computer-mcp plugins install` through a private App control
+socket, checks the child exit status, and enables the selected contribution with
+reviewed sandbox permissions. Its private database, project, sockets and provider
+containers are removed after the run. The fixture uses an in-memory secret
+store, and the provider runs with native sandboxing and with network access
+disabled. It grants the selected gateway client access to the installed package,
+its named MCP server when applicable, and any declared project access within the
+disposable project. The selected MCP tool gets a read-only risk setting when the
+archive declares no project-write access. For an explicitly bound fixture peer,
+declared screen and desktop-control approvals exist only in the fixture ledger.
+
+Stdout is the actual gateway `tools/call` result as JSON. The runner exits
+nonzero on setup, installation, transport or tool failure, including a nonzero
+CLI child exit. The plugin gate checks the exit status and asserts the
+plugin-specific expected result from stdout. Full product tests own vendor
+protocol behavior and cross-boundary acceptance at the exact plugin and Host pair.

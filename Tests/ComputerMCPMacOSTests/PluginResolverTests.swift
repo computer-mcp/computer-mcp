@@ -423,7 +423,7 @@ struct PluginResolverTests {
     #expect(settings.mcp["previous-component"]?.allowAnyTool == true)
   }
 
-  @Test
+  @Test(.nativeIntegration)
   func explicitRawCLIUsesExistingArgvRunnerAndStructuredSourcesCannotBypassConstraints()
     async throws
   {
@@ -436,14 +436,16 @@ struct PluginResolverTests {
       let provider = CLIToolProvider(
         environment: ToolEnvironment(
           launcher: fixture.ownerLauncher, configuration: composition.runtimeConfiguration))
-      let output = try fixture.withOwnerLaunch {
-        try provider.callTool(
-          .init(
-            name: "cli.exec",
-            arguments: .object([
-              "id": .string("commands"),
-              "argv": .array([.string("%s"), .string("空 格;$(no-execution)")]),
-            ]), context: .empty))
+      let output = try await BlockingOperationExecutor(label: "test.plugin-raw-cli").perform {
+        try fixture.withOwnerLaunch {
+          try provider.callTool(
+            .init(
+              name: "cli.exec",
+              arguments: .object([
+                "id": .string("commands"),
+                "argv": .array([.string("%s"), .string("空 格;$(no-execution)")]),
+              ]), context: .empty))
+        }
       }
       let payload = try #require(output.objectValue?["structuredContent"]?.objectValue?["result"])
       #expect(payload.objectValue?["stdout"] == .string("空 格;$(no-execution)"))
@@ -505,7 +507,7 @@ struct PluginResolverTests {
       fixture.package, database: database, runtime: runtime.permissionRuntime,
       permissions: .newPrincipal)
     do {
-      let listed = try runtime.listTools(context: .empty)
+      let listed = try await runtime.listToolsAsync(context: .empty)
       let tools = listed.map(\.name)
       #expect(client.discoveryCount == 0 && client.callCount == 0)
       let inspect = try #require(listed.first { $0.name == "package.inspect" })
@@ -515,18 +517,19 @@ struct PluginResolverTests {
           == .object(["type": .string("string")]))
       #expect(tools.contains("package.inspect"))
       #expect(tools.contains("package.future") == all)
-      _ = try runtime.callTool(name: "package.inspect", arguments: .object([:]), context: .empty)
+      _ = try await runtime.callToolAsync(
+        name: "package.inspect", arguments: .object([:]), context: .empty)
       #expect(client.discoveryCount == 1)
       #expect(client.callCount == 1)
-      _ = try runtime.callTool(
+      _ = try await runtime.callToolAsync(
         name: "mcp.tools.call",
         arguments: .object([
           "server": .string("native"), "tool": .string("inspect"), "arguments": .object([:]),
         ]), context: .empty)
       #expect(client.discoveryCount == 2)
       #expect(client.callCount == 2)
-      #expect(throws: (any Error).self) {
-        try runtime.callTool(
+      await #expect(throws: (any Error).self) {
+        try await runtime.callToolAsync(
           name: "mcp.tools.call",
           arguments: .object([
             "server": .string("private"), "tool": .string("inspect"), "arguments": .object([:]),
@@ -538,13 +541,14 @@ struct PluginResolverTests {
       let revision = grant.authorizationRevision
       try grant.permissions.set(.notGranted, for: .plugin(fixture.package.manifest.id))
       try database.saveProfile(grant, expectedRevision: revision)
-      let requestable = try runtime.listTools(context: .empty).map(\.name)
+      let requestable = try await runtime.listToolsAsync(context: .empty).map(\.name)
       #expect(requestable.contains("package.inspect"))
       #expect(requestable.contains("package.future") == all)
       #expect(client.discoveryCount == 2)
       #expect(client.callCount == 2)
       do {
-        _ = try runtime.callTool(name: "package.inspect", arguments: .object([:]), context: .empty)
+        _ = try await runtime.callToolAsync(
+          name: "package.inspect", arguments: .object([:]), context: .empty)
         Issue.record("An ungranted Plugin dispatched a downstream call")
       } catch let error as GatewayPermissionCallError {
         guard case .required(let requests, _, _) = error else { throw error }

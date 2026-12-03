@@ -1,4 +1,4 @@
-import ComputerMCPTestSupport
+import ComputerMCPCatalogHTTPTestSupport
 import Foundation
 import Testing
 
@@ -114,7 +114,7 @@ struct StaticPluginCatalogHTTPTests {
           threading.Event().wait(20)
         try: self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError): pass
-    server = http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    server = CatalogLoopbackHTTPServer(('127.0.0.1',0),Handler)
     print(server.server_port, flush=True)
     server.serve_forever()
     """#

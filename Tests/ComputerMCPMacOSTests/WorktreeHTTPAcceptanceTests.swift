@@ -79,8 +79,8 @@ struct WorktreeHTTPAcceptanceTests {
                 try ProjectPathResolver.resolve($0.path, relativeTo: URL(fileURLWithPath: "/")).path
               }))
         }
-        let binding = try #require(
-          try f.database.executionWorktree(
+        let binding = try await #require(
+          try await f.database.executionWorktree(
             projectID: id, directory: URL(fileURLWithPath: path), platform: f.platform))
         try binding.binding.verify()
         #expect(try f.database.profiles() == profiles)

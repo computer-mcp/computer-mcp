@@ -1,3 +1,4 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
@@ -32,6 +33,7 @@ func expectRecoveryObject(
       root: fixture.directory) == record.oid)
 }
 
+@Suite(.nativeIntegration)
 struct WorktreeLifecycleRecoveryTests {
   @Test func retainedPrivateCommitIsNotExportedBySourceMirrors() async throws {
     try await removalFixture { f in

@@ -12,7 +12,8 @@ import Testing
 
 @testable import ComputerMCPGateway
 
-@Suite struct GatewayDerivedProjectTests {
+@Suite(.nativeIntegration)
+struct GatewayDerivedProjectTests {
   @Test func sourceRemovalRetainsDataAndCannotReattachToAReusedID() throws {
     let f = try DerivedAuthorityFixture()
     defer { f.remove() }

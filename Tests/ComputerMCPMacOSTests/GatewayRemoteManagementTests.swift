@@ -1,4 +1,6 @@
+import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPMacOS
+import ComputerMCPMacOSTestSupport
 import ComputerMCPPlatform
 import ComputerMCPPlatformPOSIX
 import ComputerMCPSandbox
@@ -897,12 +899,15 @@ struct GatewayRemoteManagementAuthorityTests {
       ],
       platform: MacOSPlatform.services(launcher: testExecutionLauncher()),
       bundledPlugins: .load(directory: nil))
+    let synchronous = BlockingOperationExecutor(label: "test.gateway-management-authority")
     for name in GatewayRemoteManagement.definitions.map(\.tool.name) {
       #expect(throws: GatewayToolError.unknownTool(name)) {
         try runtime.capabilityDescriptor(named: name)
       }
-      #expect(throws: GatewayToolError.unknownTool(name)) {
-        try runtime.callTool(name: name, arguments: .object([:]), context: .empty)
+      await #expect(throws: GatewayToolError.unknownTool(name)) {
+        try await synchronous.perform {
+          try runtime.callTool(name: name, arguments: .object([:]), context: .empty)
+        }
       }
       await #expect(throws: GatewayToolError.unknownTool(name)) {
         try await runtime.callToolAsync(name: name, arguments: .object([:]), context: .empty)

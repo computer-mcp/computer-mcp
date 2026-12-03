@@ -170,7 +170,7 @@ extension WorktreeRepository {
       _ = try WorktreePrivateMetadata(
         directory: topology.gitDirectory, format: repository.format,
         io: io, limit: git.maxOutputBytes * 8,
-        deadline: .now.advanced(by: creationLimits.duration))
+        deadline: .now.advanced(by: creationLimits.duration), checkCancellation: checkCancellation)
     }
     try topology.verifyDirectories()
     return topology

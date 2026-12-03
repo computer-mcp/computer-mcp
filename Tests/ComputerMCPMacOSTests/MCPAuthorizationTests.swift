@@ -55,6 +55,7 @@ struct MCPAuthorizationTests {
       permissions: fixturePermissions([.project("fixture"): .granted(.write)]), fullAccess: true)
     let session = try #require(context.controlSession as? GatewayControlSession)
     _ = try session.approveFullAccess(expectedRevision: session.revision)
+    let synchronous = BlockingOperationExecutor(label: "test.mcp-authorization")
     do {
       for name in ["mcp.tools.call", "remote.inspect"] {
         let arguments: JSONValue =
@@ -63,7 +64,9 @@ struct MCPAuthorizationTests {
             "server": .string("remote"), "tool": .string("inspect"), "arguments": .object([:]),
           ])
           : .object([:])
-        _ = try runtime.callTool(name: name, arguments: arguments, context: .empty)
+        _ = try await synchronous.perform {
+          try runtime.callTool(name: name, arguments: arguments, context: .empty)
+        }
         _ = try await runtime.callToolAsync(name: name, arguments: arguments, context: .empty)
       }
       #expect(client.callCount == 4)
@@ -89,7 +92,8 @@ struct MCPAuthorizationTests {
         caller: .secureTunnel, profileID: .chatGPTObserve,
         trustedPrincipalID: "verified-requestable-client"),
       platform: fixtureHostedPlatform(), mcpClient: client)
-    #expect(try runtime.listTools(context: .empty).contains { $0.name == "remote.inspect" })
+    #expect(
+      try await runtime.listToolsAsync(context: .empty).contains { $0.name == "remote.inspect" })
     #expect(client.callCount == 0)
     await runtime.shutdown()
   }

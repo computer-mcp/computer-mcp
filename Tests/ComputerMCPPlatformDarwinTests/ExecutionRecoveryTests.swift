@@ -7,6 +7,39 @@ import Testing
 
 @testable import ComputerMCPPlatformDarwin
 
+/// A failed classification keeps the original outcome and its durable receipt available.
+func recoverAfterUnresolvedClassification(
+  _ failure: ExecutionCompletionFailure, receipt: ExecutionRecoveryState,
+  launcher: ExecutionLauncher, deadline: ContinuousClock.Instant = .now.advanced(by: .seconds(5))
+) async throws -> ExecutionExit {
+  try #require(!failure.bestEffort && receipt.sandboxed && receipt.payload != nil)
+  try #require(try failure.ownership.recoveryState().root == receipt.root)
+  let classificationReasons = failure.reasons.dropLast(
+    failure.reasons.last == "Process inspection is pending" ? 1 : 0)
+  try #require(
+    !classificationReasons.isEmpty && classificationReasons.allSatisfy(isClassificationReason),
+    "\(failure)")
+  print("Initial cancellation left process membership unresolved; recovering its durable receipt.")
+  let recovered = try await launcher.recover(receipt)
+  _ = try await recovered.cancel(until: deadline)
+  #expect(try await recovered.members().isEmpty)
+  return try await failure.ownership.wait(until: deadline)
+}
+
+private func isClassificationReason(_ reason: String) -> Bool {
+  guard let match = reason.wholeMatch(of: /PID ([1-9][0-9]*)(:?) (.+)/) else { return false }
+  if match.2 == ":" {
+    return match.3 == "PID \(match.1) zombie membership cannot be classified"
+  }
+  switch match.3 {
+  case "disappeared during classification", "changed during membership inspection",
+    "is at or above the snapshot watermark", "zombie membership cannot be classified":
+    return true
+  default:
+    return false
+  }
+}
+
 @Suite(.nativeIntegration, .serialized) struct ExecutionRecoveryTests {
   @Test(.timeLimit(.minutes(1)), arguments: ExecutionLaunchMethod.allCases, [false, true])
   func abruptHostExitRecoversOwnedSurvivorsWithoutReplay(

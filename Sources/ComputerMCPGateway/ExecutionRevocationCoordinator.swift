@@ -13,6 +13,7 @@ import GRDB
 /// Owns durable launch reservations and their physical resources. All permission
 /// decisions use the store; local handles only identify resources to terminate.
 package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing,
+  ExecutionWorkCompleting,
   @unchecked Sendable
 {
   package typealias ProxyFactory =
@@ -30,6 +31,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   private let storageDirectory: URL
   private let refreshPolicy: (@Sendable () throws -> Void)?
   private let afterWorktreeReservation: (@Sendable (WorktreeWriterUse) async -> Void)?
+  private let deadlineHasExpired: @Sendable (ContinuousClock.Instant) -> Bool
   private let lock = NSLock()
   private let publication = NSLock()
   private let reconciliation = ExecutionReconciliation()
@@ -64,6 +66,9 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   init(
     store: SQLitePermissionStore, launcher: ExecutionLauncher, directory: URL,
     proxyFactory: ProxyFactory? = nil, refreshPolicy: (@Sendable () throws -> Void)? = nil,
+    deadlineHasExpired: @escaping @Sendable (ContinuousClock.Instant) -> Bool = {
+      ContinuousClock.now >= $0
+    },
     afterWorktreeReservation: (@Sendable (WorktreeWriterUse) async -> Void)?
   ) throws {
     try FileManager.default.createDirectory(
@@ -74,6 +79,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
     self.launcher = launcher
     self.proxyFactory = proxyFactory
     self.refreshPolicy = refreshPolicy
+    self.deadlineHasExpired = deadlineHasExpired
     self.afterWorktreeReservation = afterWorktreeReservation
     let ownerID = UUID()
     self.ownerID = ownerID
@@ -511,7 +517,9 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   package func stopExecutions(
     _ ids: Set<UUID>, until deadline: ContinuousClock.Instant? = nil
   ) async throws {
-    try await ExecutionReconciliation().run(until: deadline) { [self] in
+    try await ExecutionReconciliation().run(until: deadline, deadlineHasExpired: deadlineHasExpired)
+    {
+      [self] in
       try await stopExecutionResources(ids)
     }
   }
@@ -587,17 +595,17 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       throw WorktreeError.busy("A sandbox writer has unconfined children.")
     }
     try Task.checkCancellation()
-    guard ContinuousClock.now < deadline else {
+    guard !deadlineHasExpired(deadline) else {
       throw WorktreeError.busy("Writer deadline expired.")
     }
     try await stopExecutions(Set(uses.map(\.executionID)), until: deadline)
     while true {
       try Task.checkCancellation()
-      guard ContinuousClock.now < deadline else {
+      guard !deadlineHasExpired(deadline) else {
         throw WorktreeError.busy("Worktree writer termination is incomplete.")
       }
       try await reconcile(until: deadline)
-      guard ContinuousClock.now < deadline else {
+      guard !deadlineHasExpired(deadline) else {
         throw WorktreeError.busy("Worktree writer termination is incomplete.")
       }
       do {
@@ -732,7 +740,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         try admission.requireDrained(operationID: operationID)
         return
       } catch WorktreeError.busy {
-        guard ContinuousClock.now < deadline else {
+        guard !deadlineHasExpired(deadline) else {
           throw WorktreeError.busy(
             "Host invocations or sandboxed writer receipts are still pending.")
         }
@@ -786,7 +794,8 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
   }
 
   package func reconcile(until deadline: ContinuousClock.Instant? = nil) async throws {
-    try await reconciliation.run(until: deadline) { [self] in
+    try await reconciliation.run(until: deadline, deadlineHasExpired: deadlineHasExpired) {
+      [self] in
       do {
         try await reconcileResources()
         try resumeAfterReconciliationIfDrained()
@@ -883,8 +892,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
           }
           if operation == .writeInput, decision == .denied(.executionEnded),
             let discovery, discovery.executionID == id, !localStop,
-            ledger.executions[id]?.limitEndReason == .timeLimit,
-            (try? discovery.validate(in: &ledger, operation: .readResult, now: Date())) != nil
+            (try? discovery.validateExpiry(in: &ledger, now: Date())) != nil
           {
             result = .failure(GatewayDiscoveryExpired(selection: discovery))
           } else {
@@ -899,6 +907,21 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       }
     if outcome.1 { notify() }
     return try outcome.0.get()
+  }
+
+  fileprivate func hasRecordedDiscoveryExpiry(_ selected: GatewayDiscoverySelection) -> Bool {
+    guard
+      lock.withLock({
+        ready && !pendingOwnerStops.contains(selected.executionID)
+          && pendingAuthorizationRevocations.isDisjoint(with: selected.authorizationIDs)
+      })
+    else { return false }
+    return
+      (try? store.readWithDatabase { _, ledger -> Bool in
+        var snapshot = ledger
+        try selected.validateExpiry(in: &snapshot, now: Date())
+        return true
+      }) == true
   }
 
   /// Local stop publication precedes the policy transaction, never the reverse.
@@ -1107,23 +1130,38 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         logicalWork[workID] = ExecutionLogicalWork(executionID: authority.executionID, cancellation)
       }
     }
-    return ExecutionWorkLease { [self] in
-      lock.withLock { logicalWork[workID]?.confirmCompletion() }
-      defer { notify() }
-      try persistWorkCompletion(workID, executionID: authority.executionID)
-    }
+    return ExecutionWorkLease(id: workID, owner: self)
   }
 
-  private func persistWorkCompletion(_ workID: UUID, executionID: UUID) throws {
-    try store.transactionWithDatabase { database, _ in
-      guard var record = try ExecutionRuntimeRecord.load(executionID, database) else { return }
-      if record.workIDs?.remove(workID) != nil {
-        try record.auditIdentity?.record(
-          "work.completed", executionID: record.id, database: database, childID: workID)
-        try record.save(database)
+  package func finishConfirmedWork(_ ids: Set<UUID>) throws {
+    let completed = lock.withLock {
+      ids.compactMap { id -> (workID: UUID, executionID: UUID)? in
+        guard let work = logicalWork[id] else { return nil }
+        work.confirmCompletion()
+        return (id, work.executionID)
       }
     }
-    lock.withLock { logicalWork[workID] = nil }
+    guard !completed.isEmpty else { return }
+    defer { notify() }
+    try persistWorkCompletion(completed)
+  }
+
+  private func persistWorkCompletion(_ completed: [(workID: UUID, executionID: UUID)]) throws {
+    guard !completed.isEmpty else { return }
+    try store.transactionWithDatabase { database, _ in
+      for (executionID, work) in Dictionary(grouping: completed, by: \.executionID) {
+        guard var record = try ExecutionRuntimeRecord.load(executionID, database) else { continue }
+        let previousWork = record.workIDs
+        for (workID, _) in work where record.workIDs?.remove(workID) != nil {
+          try record.auditIdentity?.record(
+            "work.completed", executionID: record.id, database: database, childID: workID)
+        }
+        if record.workIDs != previousWork { try record.save(database) }
+      }
+    }
+    lock.withLock {
+      for (workID, _) in completed { logicalWork[workID] = nil }
+    }
   }
 
   fileprivate func finishAdmission(_ id: UUID) throws {
@@ -1208,7 +1246,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       )
     }
     for id in pending.0 { try persistAdmissionClosure(id) }
-    for (id, executionID) in pending.1 { try persistWorkCompletion(id, executionID: executionID) }
+    try persistWorkCompletion(pending.1)
     try await reconcileIndependentOwnership()
     func validate(_ ledger: inout PermissionLedger) {
       // This reconciles every live proof and queues dependent terminations in
@@ -1234,6 +1272,8 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       snapshot = (preview.0, preview.1)
     }
     let completedWorktreeReceipts = try worktreeReceiptsForCompletedExecutions(in: snapshot.0)
+    let settled = try completeSettledExecutions(in: snapshot.0, ledger: snapshot.1)
+    var removedScratch: [UUID: String] = [:]
     var firstError: (any Error)?
     for record in snapshot.0 {
       if let firstError { throw firstError }
@@ -1319,34 +1359,35 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
           record.completed || terminate
           || (record.children.values.allSatisfy(\.completed) && (record.workIDs?.isEmpty ?? true)
             && (record.admissionFinished || terminate))
-        let completed: ExecutionRuntimeRecord? =
-          record.completed
-          ? record
-          : !mayComplete
-            ? nil
-            : try store.transactionWithDatabase { database, ledger in
-              guard var current = try ExecutionRuntimeRecord.load(record.id, database) else {
-                return nil
-              }
-              guard current.children.values.allSatisfy(\.completed),
-                current.workIDs?.isEmpty ?? true,
-                current.invocationInFlight != true,
-                current.admissionFinished
-                  || ledger.pendingExecutionTerminations.contains(current.id)
-                  || ledger.executions[current.id] == nil
-              else { return nil }
-              if !current.completed {
-                if ledger.executions[current.id] != nil {
-                  try ledger.finishExecution(
-                    current.id, retainUntil: Date().addingTimeInterval(86_400))
-                }
-                try current.auditIdentity?.record(
-                  "completed", executionID: current.id, database: database)
-                current.completed = true
-                try current.save(database)
-              }
-              return current
+        let completed: ExecutionRuntimeRecord?
+        if record.completed {
+          completed = record
+        } else if let settled = settled[record.id] {
+          completed = settled
+        } else if mayComplete {
+          completed = try store.transactionWithDatabase { database, ledger in
+            guard var current = try ExecutionRuntimeRecord.load(record.id, database) else {
+              return nil
             }
+            guard current.children.values.allSatisfy(\.completed),
+              current.workIDs?.isEmpty ?? true,
+              current.invocationInFlight != true,
+              current.admissionFinished
+                || ledger.pendingExecutionTerminations.contains(current.id)
+                || ledger.executions[current.id] == nil
+            else { return nil }
+            if !current.completed {
+              if ledger.executions[current.id] != nil {
+                try ledger.finishExecution(
+                  current.id, retainUntil: Date().addingTimeInterval(86_400))
+              }
+              try current.recordCompletion(database)
+            }
+            return current
+          }
+        } else {
+          completed = nil
+        }
         if let completed {
           guard sealAdmissionIfDrained(completed.id) else { continue }
           if let use = completed.worktreeUse {
@@ -1394,12 +1435,10 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
             if FileManager.default.fileExists(atPath: url.path) {
               try FileManager.default.removeItem(at: url)
             }
-            try store.transactionWithDatabase { database, _ in
-              guard var record = try ExecutionRuntimeRecord.load(completed.id, database) else {
-                return
-              }
-              record.scratchDirectory = nil
-              try record.save(database)
+            if settled[completed.id] != nil {
+              removedScratch[completed.id] = scratch
+            } else {
+              try persistRemovedScratch([completed.id: scratch])
             }
           }
           if snapshot.1.pendingExecutionTerminations.contains(completed.id) {
@@ -1422,6 +1461,55 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       } catch { firstError = firstError ?? error }
     }
     if let firstError { throw firstError }
+    try persistRemovedScratch(removedScratch)
+  }
+
+  private func completeSettledExecutions(
+    in records: [ExecutionRuntimeRecord], ledger: PermissionLedger
+  ) throws -> [UUID: ExecutionRuntimeRecord] {
+    func isSettled(_ record: ExecutionRuntimeRecord, in ledger: PermissionLedger) -> Bool {
+      !record.completed && record.admissionFinished && record.invocationInFlight != true
+        && record.children.isEmpty && (record.workIDs?.isEmpty ?? true)
+        && record.worktreeUse == nil && record.worktreeDurable != true
+        && ledger.executions[record.id]?.isRunning == true
+        && !ledger.pendingExecutionTerminations.contains(record.id)
+        && ledger.pendingEpochRecovery?.executionsToTerminate.contains(record.id) != true
+    }
+    let candidates = lock.withLock {
+      records.filter {
+        isSettled($0, in: ledger) && proxies[$0.id] == nil && !pendingOwnerStops.contains($0.id)
+      }
+    }
+    guard candidates.count > 1 else { return [:] }
+    return try store.transactionWithDatabase { database, ledger in
+      var records = try candidates.compactMap { candidate -> ExecutionRuntimeRecord? in
+        guard let current = try ExecutionRuntimeRecord.load(candidate.id, database),
+          isSettled(current, in: ledger)
+        else { return nil }
+        return current
+      }
+      guard records.count > 1 else { return [:] }
+      let now = Date()
+      guard
+        try ledger.finishSettledExecutions(
+          records.map(\.id), retainUntil: now.addingTimeInterval(86_400), now: now)
+      else { return [:] }
+      for index in records.indices { try records[index].recordCompletion(database) }
+      return Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+    }
+  }
+
+  private func persistRemovedScratch(_ removed: [UUID: String]) throws {
+    guard !removed.isEmpty else { return }
+    try store.transactionWithDatabase { database, _ in
+      for (id, path) in removed {
+        guard var record = try ExecutionRuntimeRecord.load(id, database), record.completed,
+          record.scratchDirectory == path
+        else { continue }
+        record.scratchDirectory = nil
+        try record.save(database)
+      }
+    }
   }
 
   private func reconcileIndependentOwnership() async throws {
@@ -1796,6 +1884,12 @@ struct ExecutionRuntimeRecord: Codable {
   var invocationInFlight: Bool?
   var worktreeDurable: Bool?
 
+  mutating func recordCompletion(_ database: Database) throws {
+    try auditIdentity?.record("completed", executionID: id, database: database)
+    completed = true
+    try save(database)
+  }
+
   func save(_ database: Database) throws {
     try database.execute(
       sql:
@@ -1824,6 +1918,7 @@ private actor ExecutionReconciliation {
 
   func run(
     until deadline: ContinuousClock.Instant? = nil,
+    deadlineHasExpired: @Sendable (ContinuousClock.Instant) -> Bool = { ContinuousClock.now >= $0 },
     _ operation: @escaping @Sendable () async throws -> Void
   ) async throws {
     if current == nil {
@@ -1840,7 +1935,7 @@ private actor ExecutionReconciliation {
       // the owner retains the in-flight cleanup and its durable completion proof.
       while current?.id == work.id {
         try Task.checkCancellation()
-        guard ContinuousClock.now < deadline else {
+        guard !deadlineHasExpired(deadline) else {
           throw WorktreeError.busy("Worktree writer termination is incomplete.")
         }
         try await Task.sleep(
@@ -1928,20 +2023,37 @@ private final class ExecutionLogicalWork: @unchecked Sendable {
   }
 }
 
+extension PreparedExecutionContext {
+  func recordedDiscoveryExpiry() -> GatewayDiscoveryExpired? {
+    guard let authority = authority as? GatewayExecutionAuthority,
+      let selected = authority.discovery, let provider,
+      authority.authorizationIDs == provider.authorizationIDs,
+      selected == GatewayDiscoverySelection(executionID: executionID, binding: provider),
+      authority.coordinator.hasRecordedDiscoveryExpiry(selected)
+    else { return nil }
+    return GatewayDiscoveryExpired(selection: selected)
+  }
+}
+
 extension GatewayDiscoveryCaller {
   init(context: InvocationContext) {
-    let prepared =
-      (context.executionAuthority ?? InvocationExecution.current) as? PreparedExecutionContext
+    let execution = context.executionAuthority ?? InvocationExecution.current
+    let prepared = execution as? PreparedExecutionContext
+    // A public tools/list call carries live invocation proofs without a process execution.
+    let pathAccess = prepared == nil ? execution?.pathAccess as? GatewayPathAccess : nil
     let authority = prepared?.authority as? GatewayExecutionAuthority
     let cancelled = context.isDiscoveryCancelled
     executionID = prepared?.executionID
-    authorizationIDs = prepared?.authority.authorizationIDs ?? []
+    authorizationIDs =
+      prepared?.authority.authorizationIDs ?? pathAccess?.invocationAuthorizationIDs
+      ?? []
     check = {
       do {
         if cancelled?() == true { throw CancellationError() }
         if let prepared {
           _ = try prepared.accessExecution(prepared.executionID, operation: .writeInput)
         }
+        try pathAccess?.validateInvocationAccess()
       } catch { throw GatewayDiscoveryCallerStopped(underlying: error) }
     }
     checkLedger = { ledger, now in
@@ -1955,6 +2067,7 @@ extension GatewayDiscoveryCaller {
               == .allowed
           else { throw PermissionModelError.invalidAuthorization }
         }
+        try pathAccess?.validateInvocationAccess(in: &ledger)
       } catch { throw GatewayDiscoveryCallerStopped(underlying: error) }
     }
   }

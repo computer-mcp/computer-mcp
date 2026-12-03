@@ -1,8 +1,10 @@
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeRecoveryCaptureTests {
   @Test(arguments: ["sha1", "sha256"])
   func capturesAllRootsAndSeparateExpectedClosure(format: String) throws {

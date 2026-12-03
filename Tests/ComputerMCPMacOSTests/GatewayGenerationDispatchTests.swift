@@ -26,7 +26,7 @@ import Testing
   import ComputerMCPDarwinTestSupport
 #endif
 
-@Suite(.nativeIntegration, .serialized)
+@Suite(.nativeIntegration)
 struct GatewayGenerationDispatchTests {
 
   @Test(.timeLimit(.minutes(1)))
@@ -1959,31 +1959,39 @@ struct GatewayGenerationDispatchTests {
   }
 
   @Test(
-    .timeLimit(.minutes(1)), arguments: [false, true], ["plugin", "register", "repair", "manifest"])
-  func listenerStopJoinsConfigurationPublication(cancel: Bool, change: String) async throws {
-    let project = change != "plugin"
+    .timeLimit(.minutes(1)),
+    arguments: [
+      (false, PublicationChange.plugin), (false, .register), (false, .repair), (false, .manifest),
+      // Cancellation at runtime preparation is shared. Repair also resolves the selected folder
+      // before it prepares any runtime.
+      (true, .plugin), (true, .repair),
+    ])
+  func listenerStopJoinsConfigurationPublication(cancel: Bool, change: PublicationChange)
+    async throws
+  {
     let bookmark = GatedBookmarkService()
     let fixture = try GenerationFixture(bookmarkService: bookmark)
     defer { fixture.removeFiles() }
     try await fixture.activate(version: 1)
     try await fixture.service.start(profile: .chatGPTOperate)
     let client = try await fixture.connect()
-    var manifestCandidate = try await fixture.control.activeConfiguration()
-    manifestCandidate.server.name = "published"
-    let manifest = try manifestCandidate.exportedTOML()
-    let addedRoot = fixture.root.appendingPathComponent("added")
-    try FileManager.default.createDirectory(at: addedRoot, withIntermediateDirectories: true)
+    let originalName = try await fixture.control.activeConfiguration().server.name
     bookmark.arm()
     let mutation = Task {
-      if change == "manifest" {
+      switch change {
+      case .manifest:
+        var candidate = try await fixture.control.activeConfiguration()
+        candidate.server.name = "published"
         _ = try await fixture.service.changeManifest(
-          manifest, expectedDigest: try await fixture.control.configurationDigest())
-      } else if change == "repair" {
+          candidate.exportedTOML(), expectedDigest: try await fixture.control.configurationDigest())
+      case .repair:
         _ = try await fixture.service.changeProjects(
           .repair(id: "fixture", root: fixture.root, displayName: nil))
-      } else if project {
+      case .register:
+        let addedRoot = fixture.root.appendingPathComponent("added")
+        try FileManager.default.createDirectory(at: addedRoot, withIntermediateDirectories: true)
         _ = try await fixture.service.changeProjects(.register(addedRoot, displayName: "Added"))
-      } else {
+      case .plugin:
         _ = try await fixture.service.changePlugins(
           .enabled(pluginID: "future-plugin", true), expectedRevision: 0)
       }
@@ -2000,8 +2008,13 @@ struct GatewayGenerationDispatchTests {
       }
       await stopping.value
       #expect(await fixture.service.snapshot().state == .stopped)
-      #expect(try fixture.database.pluginStoreSnapshot().revision == (cancel || project ? 0 : 1))
-      #expect(try fixture.database.projects().count == (change == "register" && !cancel ? 2 : 1))
+      #expect(
+        try fixture.database.pluginStoreSnapshot().revision
+          == (change == .plugin && !cancel ? 1 : 0))
+      #expect(try fixture.database.projects().count == (change == .register && !cancel ? 2 : 1))
+      #expect(
+        try await fixture.control.activeConfiguration().server.name
+          == (change == .manifest && !cancel ? "published" : originalName))
       #expect(try fixture.pids().allSatisfy { !alive($0) })
       await client.disconnect()
       try await fixture.service.start(profile: .chatGPTOperate)
@@ -2047,7 +2060,7 @@ struct GatewayGenerationDispatchTests {
         phase = "select \(profile.id.rawValue)"
         try await fixture.service.selectProfile(profile.id)
         phase = "connect \(profile.id.rawValue)"
-        clients.append(try await fixture.connect())
+        clients.append(try await fixture.connect(consent: false))
       }
       phase = "publish at capacity"
       let before = try fixture.database.configurationState()
@@ -2109,10 +2122,19 @@ struct GatewayGenerationDispatchTests {
   func configurationPublicationCoordinatesAdmissionAndIrreversibleAuthorityChanges(
     outcome: PublicationOutcome, change: PublicationChange
   ) async throws {
+    let native: Bool
+    switch (outcome, change) {
+    case (.publish, .repair), (.publish, .manifest), (.cancel, .repair),
+      (.profileConflict, .plugin),
+      (.staleManifest, .manifest):
+      native = true
+    default:
+      native = false
+    }
     let bookmark = GatedBookmarkService()
     let fixture = try GenerationFixture(bookmarkService: bookmark)
     defer { fixture.removeFiles() }
-    try await fixture.activate(version: 1, shellEnabled: true)
+    try await fixture.activate(version: 1, shellEnabled: native, includeProvider: native)
     let future = try #require(GatewayProfileID(rawValue: "future-client"))
     var configuration = try await fixture.control.activeConfiguration()
     let original = try #require(configuration.profiles.first)
@@ -2131,15 +2153,23 @@ struct GatewayGenerationDispatchTests {
     let admittedManifest = try Data(contentsOf: manifestURL)
     let unadmittedManifest = Data("schema_version = 999\n".utf8)
     try await fixture.service.start(profile: .chatGPTOperate)
-    let first = try await fixture.connect()
+    let first = try await fixture.connect(consent: native)
     try await fixture.service.selectProfile(.cloudflareOperate)
-    let second = try await fixture.connect()
+    let second = try await fixture.connect(consent: native)
     let liveArguments: [String: JSONValue] = ["handle": .string("live")]
-    let started = try await first.call(toolName: "fixture.start", arguments: .object(liveArguments))
-    try #require(started.result.objectValue?["isError"] != .bool(true), "\(started.result)")
-    let previous = try pid(started)
-    let previousOwner = try #require(try await owners(first, kind: "mcpResource").first)
-    let secondPID = try pid(await second.call(toolName: "fixture.identity"))
+    let previous: (first: Int32, owner: JSONValue, second: Int32)?
+    let projectArguments = JSONValue.object(["project_id": .string("fixture")])
+    if native {
+      let started = try await first.call(
+        toolName: "fixture.start", arguments: .object(liveArguments))
+      try #require(started.result.objectValue?["isError"] != .bool(true), "\(started.result)")
+      previous = (
+        try pid(started), try #require(try await owners(first, kind: "mcpResource").first),
+        try pid(await second.call(toolName: "fixture.identity"))
+      )
+    } else {
+      previous = nil
+    }
     let before = try fixture.database.configurationState()
     let addedRoot = fixture.root.appendingPathComponent("added")
     try FileManager.default.createDirectory(at: addedRoot, withIntermediateDirectories: true)
@@ -2163,8 +2193,22 @@ struct GatewayGenerationDispatchTests {
     do {
       try await wait { bookmark.entered }
       #expect(try fixture.database.configurationState() == before)
-      #expect(try pid(await first.call(toolName: "fixture.identity")) == previous)
-      #expect(try pid(await second.call(toolName: "fixture.identity")) == secondPID)
+      if let previous {
+        #expect(try pid(await first.call(toolName: "fixture.identity")) == previous.first)
+        #expect(try pid(await second.call(toolName: "fixture.identity")) == previous.second)
+      } else {
+        for client in [first, second] {
+          let metadata = try await client.call(
+            toolName: "project.describe", arguments: projectArguments
+          )
+          .result.objectValue?["structuredContent"]?.objectValue?["result"]?.objectValue
+          #expect(metadata?["caller_access"] == .string("write"))
+          let root = try #require(metadata?["root_path"]?.stringValue)
+          #expect(
+            GatewayDatabase.canonicalProjectRoot(root)
+              == GatewayDatabase.canonicalProjectRoot(fixture.root.path))
+        }
+      }
       await #expect(throws: PluginHostError.changeInProgress) {
         try await fixture.service.changePlugins(
           .enabled(pluginID: "competing", true), expectedRevision: 0)
@@ -2174,7 +2218,7 @@ struct GatewayGenerationDispatchTests {
           profileID: .cloudflareObserve, trace: .init(transport: "http"))
       }
       try await fixture.service.selectProfile(future)
-      connecting = Task { try await fixture.connect(consent: outcome != .staleManifest) }
+      connecting = Task { try await fixture.connect(consent: native && outcome != .staleManifest) }
       let deadline = ContinuousClock.now + .seconds(5)
       while await fixture.service.snapshot().connectionCount < 3, ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
@@ -2183,11 +2227,23 @@ struct GatewayGenerationDispatchTests {
       if outcome == .cancel { mutation.cancel() }
       if outcome == .profileConflict {
         var grant = try #require(before.profiles.first { $0.id == .chatGPTOperate })
-        grant.permissions.removeEntry(for: .mcpServer("fixture"))
+        if native {
+          grant.permissions.removeEntry(for: .mcpServer("fixture"))
+        } else {
+          try grant.permissions.set(.denied, for: .project("fixture"))
+        }
         try fixture.database.saveProfile(grant, expectedRevision: grant.authorizationRevision)
         let denied = try await first.call(
-          toolName: "fixture.inspect", arguments: .object(["handle": .string("live")]))
-        #expect(denied.result.objectValue?["isError"] == .bool(true))
+          toolName: native ? "fixture.inspect" : "project.describe",
+          arguments: native ? .object(liveArguments) : projectArguments)
+        if native {
+          #expect(denied.result.objectValue?["isError"] == .bool(true))
+        } else {
+          let metadata = denied.result.objectValue?["structuredContent"]?.objectValue?["result"]?
+            .objectValue
+          #expect(metadata?["caller_access"] == .string("deny"))
+          #expect(metadata?["root_path"] == nil)
+        }
       }
       if outcome == .staleManifest {
         try unadmittedManifest.write(to: manifestURL, options: .atomic)
@@ -2216,9 +2272,15 @@ struct GatewayGenerationDispatchTests {
       if outcome != .publish {
         #expect(try fixture.database.pluginStoreSnapshot() == before.plugins)
         #expect(try fixture.database.projects() == before.projects)
+        #expect(
+          try Data(contentsOf: manifestURL)
+            == (outcome == .staleManifest ? unadmittedManifest : admittedManifest))
       }
       let third = try await #require(connecting).value
       if outcome == .staleManifest {
+        #expect(try fixture.database.configurationState() == before)
+      }
+      if native && outcome == .staleManifest {
         let sessions = await fixture.service.controlSessions().filter { $0.profileID == future }
         try #require(sessions.count == 1)
         #expect(sessions.first?.fullAccessConsent == nil)
@@ -2256,8 +2318,6 @@ struct GatewayGenerationDispatchTests {
         #expect(
           await fixture.service.controlSessions().first(where: { $0.profileID == future })?
             .fullAccessConsent == nil)
-        #expect(try fixture.database.configurationState() == before)
-        #expect(try Data(contentsOf: manifestURL) == unadmittedManifest)
         // A new consent waits for the owner to restore admitted manifest bytes.
         try admittedManifest.write(to: manifestURL, options: .atomic)
         try await approveConnectedSession(fixture, profileID: future)
@@ -2271,63 +2331,73 @@ struct GatewayGenerationDispatchTests {
         #expect(FileManager.default.fileExists(atPath: marker.path))
         try await fixture.discover(third)
       }
-      _ = try pid(
-        await third.call(
-          toolName: "fixture.identity", arguments: .object(["project_id": .string("fixture")])))
+      if native {
+        _ = try pid(
+          await third.call(toolName: "fixture.identity", arguments: projectArguments))
+      } else {
+        #expect(
+          try await third.call(toolName: "project.list").result.objectValue?["isError"]
+            != .bool(true))
+        #expect(
+          try await second.call(toolName: "project.list").result.objectValue?["isError"]
+            != .bool(true))
+      }
       await third.disconnect()
       connecting = nil
-      if outcome == .publish, change == .register || change == .repair {
-        try await wait { !alive(previous) && !alive(secondPID) }
-        let beforeApproval = try fixture.calls()
-        let denied = try await call(
-          first, owner: previousOwner, tool: "fixture.inspect", arguments: liveArguments)
-        #expect(denied.result.objectValue?["isError"] == .bool(true), "\(denied.result)")
-        #expect(try fixture.calls() == beforeApproval)
-        try await approveConnectedSession(fixture, profileID: .chatGPTOperate)
-        try await approveConnectedSession(fixture, profileID: .cloudflareOperate)
-        let freshPID = try pid(await fixture.identity(first))
-        #expect(freshPID != previous)
-        #expect(try pid(await fixture.identity(second)) != secondPID)
-        let afterApproval = try fixture.calls()
-        let retired = try await call(
-          first, owner: previousOwner, tool: "fixture.finish", arguments: liveArguments)
-        #expect(retired.result.objectValue?["isError"] == .bool(true), "\(retired.result)")
-        #expect(try fixture.calls() == afterApproval)
-        let freshArguments = JSONValue.object([
-          "project_id": .string("fixture"), "handle": .string("fresh"),
-        ])
-        #expect(
-          try pid(await first.call(toolName: "fixture.start", arguments: freshArguments))
-            == freshPID)
-        let freshOwner = try await observedResourceOwner(first, excluding: [previousOwner])
-        #expect(
-          try pid(
-            await call(
-              first, owner: freshOwner, tool: "fixture.finish",
-              arguments: try #require(freshArguments.objectValue)))
-            == freshPID)
-        #expect(!alive(previous) && !alive(secondPID))
-      } else if outcome == .publish {
-        #expect(try pid(await fixture.identity(first)) != previous)
-        #expect(try pid(await fixture.identity(second)) != secondPID)
-        #expect(
-          try pid(
-            await first.call(
-              toolName: "fixture.inspect", arguments: .object(liveArguments)))
-            == previous)
-        try await wait { !alive(secondPID) }
-      } else {
-        #expect(try pid(await second.call(toolName: "fixture.identity")) == secondPID)
-        if outcome == .profileConflict {
-          try await wait { !alive(previous) }
+      if let previous {
+        if outcome == .publish, change == .register || change == .repair {
+          try await wait { !alive(previous.first) && !alive(previous.second) }
+          let beforeApproval = try fixture.calls()
+          let denied = try await call(
+            first, owner: previous.owner, tool: "fixture.inspect", arguments: liveArguments)
+          #expect(denied.result.objectValue?["isError"] == .bool(true), "\(denied.result)")
+          #expect(try fixture.calls() == beforeApproval)
+          try await approveConnectedSession(fixture, profileID: .chatGPTOperate)
+          try await approveConnectedSession(fixture, profileID: .cloudflareOperate)
+          let freshPID = try pid(await fixture.identity(first))
+          #expect(freshPID != previous.first)
+          #expect(try pid(await fixture.identity(second)) != previous.second)
+          let afterApproval = try fixture.calls()
+          let retired = try await call(
+            first, owner: previous.owner, tool: "fixture.finish", arguments: liveArguments)
+          #expect(retired.result.objectValue?["isError"] == .bool(true), "\(retired.result)")
+          #expect(try fixture.calls() == afterApproval)
+          let freshArguments = JSONValue.object([
+            "project_id": .string("fixture"), "handle": .string("fresh"),
+          ])
+          #expect(
+            try pid(await first.call(toolName: "fixture.start", arguments: freshArguments))
+              == freshPID)
+          let freshOwner = try await observedResourceOwner(first, excluding: [previous.owner])
+          #expect(
+            try pid(
+              await call(
+                first, owner: freshOwner, tool: "fixture.finish",
+                arguments: try #require(freshArguments.objectValue)))
+              == freshPID)
+          #expect(!alive(previous.first) && !alive(previous.second))
+        } else if outcome == .publish {
+          #expect(try pid(await fixture.identity(first)) != previous.first)
+          #expect(try pid(await fixture.identity(second)) != previous.second)
+          #expect(
+            try pid(
+              await first.call(
+                toolName: "fixture.inspect", arguments: .object(liveArguments)))
+              == previous.first)
+          try await wait { !alive(previous.second) }
         } else {
-          #expect(alive(previous))
+          #expect(try pid(await second.call(toolName: "fixture.identity")) == previous.second)
+          if outcome == .profileConflict {
+            try await wait { !alive(previous.first) }
+          } else {
+            #expect(alive(previous.first))
+          }
         }
       }
       await first.disconnect()
       await second.disconnect()
       await fixture.service.stop()
-      #expect(try fixture.pids().allSatisfy { !alive($0) })
+      if native { #expect(try fixture.pids().allSatisfy { !alive($0) }) }
     } catch {
       mutation.cancel()
       bookmark.release()
@@ -3463,14 +3533,12 @@ private struct GenerationFixture: Sendable {
         manifestURL: directories.manifest, database: database,
         loader: GatewayManifestConfigurationLoader(
           database: database,
-          applications: MacOSPlatform.services(launcher: testExecutionLauncher()).applications)),
+          applications: native.applications)),
       defaultManifest: DefaultGatewayConfiguration.manifest,
       secretStore: secrets,
       openAITunnelSupervisor: OpenAITunnelSupervisor(
-        launcher: testExecutionLauncher(),
-        secretStore: secrets,
-        executableSearchDirectories: MacOSPlatform.services(launcher: testExecutionLauncher())
-          .executableSearchDirectories,
+        launcher: launcher, secretStore: secrets,
+        executableSearchDirectories: native.executableSearchDirectories,
         proxyResolver: FixedOpenAITunnelHTTPProxyResolver()
       ),
       gatewayExecutablePath: try nativeGatewayTestExecutable().path,
@@ -3487,42 +3555,45 @@ private struct GenerationFixture: Sendable {
 
   func activate(
     version: Int, shellEnabled: Bool = false, destructiveFinish: Bool = false,
-    callers: [GatewayCallerKind] = [.localMCP]
+    callers: [GatewayCallerKind] = [.localMCP], includeProvider: Bool = true
   ) async throws {
     let names = [
       "start", "inspect", "finish", "identity", "change", "wait", "generation_\(version)",
     ]
     let existing = try database.profiles().first { $0.id == .chatGPTOperate }
+    var permissions: [Permission: PermissionState] = [
+      .project("fixture"): .granted(.write), .plugin("live-fixture"): .granted(.use),
+    ]
+    if includeProvider { permissions[.mcpServer("fixture")] = .granted(.all) }
     let profile = ProfileGrantConfig(
       grant: existing
         ?? ProfileGrant(
           id: .chatGPTOperate,
-          permissions: fixturePermissions([
-            .project("fixture"): .granted(.write),
-            .mcpServer("fixture"): .granted(.all),
-            .plugin("live-fixture"): .granted(.use),
-          ]),
+          permissions: fixturePermissions(permissions),
           fullAccess: true, allowedCallers: Set(callers)))
     let configuration = GatewayConfiguration(
       runtime: .init(caller: .localMCP, profileID: .chatGPTOperate),
       policy: .init(shellEnabled: shellEnabled), profiles: [profile],
-      mcp: .init(servers: [
-        .init(
-          id: "fixture", transport: .stdio, command: try providerInterpreter(),
-          args: [
-            root.appendingPathExtension("py").path, root.path, String(version),
-            reportWork ? "yes" : "no",
-          ],
-          exposure: .reexport, prefix: "fixture", allowAnyTool: true,
-          startupTimeoutMs: 5_000, requestTimeoutMs: 5_000,
-          toolRisks: Dictionary(
-            uniqueKeysWithValues: names.map {
-              (
-                $0,
-                destructiveFinish && ($0 == "finish" || $0 == "change") ? .destructive : .readOnly
-              )
-            }))
-      ]), projectDirectory: root)
+      mcp: .init(
+        servers: includeProvider
+          ? [
+            .init(
+              id: "fixture", transport: .stdio, command: try providerInterpreter(),
+              args: [
+                root.appendingPathExtension("py").path, root.path, String(version),
+                reportWork ? "yes" : "no",
+              ],
+              exposure: .reexport, prefix: "fixture", allowAnyTool: true,
+              startupTimeoutMs: 5_000, requestTimeoutMs: 5_000,
+              toolRisks: Dictionary(
+                uniqueKeysWithValues: names.map {
+                  (
+                    $0,
+                    destructiveFinish && ($0 == "finish" || $0 == "change")
+                      ? .destructive : .readOnly
+                  )
+                }))
+          ] : []), projectDirectory: root)
     if existing == nil { try database.saveProfile(profile.grant) }
     if FileManager.default.fileExists(atPath: control.directories.manifest.path) {
       _ = try await service.changeManifest(
@@ -3595,16 +3666,15 @@ private struct GenerationFixture: Sendable {
   }
 
   func connect(consent: Bool = true) async throws -> GatewayClientSession {
+    let socketURL = service.socketConfiguration.socketURL
+    guard consent else { return try await GatewayClientSession.connectSocket(socketURL: socketURL) }
     let previous = Set(await service.controlSessions().map(\.id))
-    let client = try await GatewayClientSession.connectSocket(
-      socketURL: service.socketConfiguration.socketURL)
+    let client = try await GatewayClientSession.connectSocket(socketURL: socketURL)
     do {
-      if consent {
-        for session in await service.controlSessions() where !previous.contains(session.id) {
-          if session.profile?.grant.fullAccess == true {
-            _ = try await self.consent(session)
-            try await discover(client)
-          }
+      for session in await service.controlSessions() where !previous.contains(session.id) {
+        if session.profile?.grant.fullAccess == true {
+          _ = try await self.consent(session)
+          try await discover(client)
         }
       }
       return client

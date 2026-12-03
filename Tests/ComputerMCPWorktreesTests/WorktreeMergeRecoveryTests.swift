@@ -4,6 +4,7 @@ import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeMergeRecoveryTests {
   @Test(arguments: ["dirty", "captured", "prepared"])
   func preCheckoutCandidateCanBeReplacedAfterOwnerCommitAndRebase(interruption: String) throws {

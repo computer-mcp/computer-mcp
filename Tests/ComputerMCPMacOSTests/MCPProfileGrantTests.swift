@@ -61,45 +61,48 @@ struct MCPProfileGrantTests {
         permissions: fixturePermissions([.project(project.id): .granted(.read)]), fullAccess: true)
     }
     do {
-      #expect(try runtime.listTools(context: .empty).contains { $0.name == publicName })
-      _ = try runtime.callTool(name: publicName, arguments: .object([:]), context: .empty)
-      _ = try runtime.callTool(name: "review.inspect", arguments: .object([:]), context: .empty)
-      _ = try runtime.callTool(
+      #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == publicName })
+      _ = try await runtime.callToolAsync(
+        name: publicName, arguments: .object([:]), context: .empty)
+      _ = try await runtime.callToolAsync(
+        name: "review.inspect", arguments: .object([:]), context: .empty)
+      _ = try await runtime.callToolAsync(
         name: "mcp.tools.call", arguments: Self.callArguments(server: "alpha", tool: "inspect"),
         context: .empty)
 
       client.replace(server: "beta", revision: 2)
       try await runtime.refreshTools(context: .empty)
-      #expect(try runtime.listTools(context: .empty).contains { $0.name == publicName })
-      #expect(throws: (any Error).self) {
-        try runtime.callTool(name: publicName, arguments: .object([:]), context: .empty)
+      #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == publicName })
+      await #expect(throws: (any Error).self) {
+        try await runtime.callToolAsync(name: publicName, arguments: .object([:]), context: .empty)
       }
-      #expect(throws: (any Error).self) {
-        try runtime.callTool(
+      await #expect(throws: (any Error).self) {
+        try await runtime.callToolAsync(
           name: "mcp.tools.call", arguments: Self.callArguments(server: "beta", tool: "inspect"),
           context: .empty)
       }
       do {
-        _ = try runtime.callTool(
+        _ = try await runtime.callToolAsync(
           name: "mcp.tools.list", arguments: .object(["server": .string("beta")]), context: .empty)
         Issue.record("A known server without its object permission should request access")
       } catch {
         #expect(GatewayRuntime.auditErrorCode(for: error) == "permission.required")
       }
-      #expect(throws: (any Error).self) {
-        try runtime.callTool(name: "review.inspect", arguments: .object([:]), context: .empty)
+      await #expect(throws: (any Error).self) {
+        try await runtime.callToolAsync(
+          name: "review.inspect", arguments: .object([:]), context: .empty)
       }
       #expect(client.calledServers.allSatisfy { $0 == "alpha" })
 
       client.replace(server: "alpha", revision: 3)
       try await runtime.refreshTools(context: .empty)
       let restored = try #require(
-        try runtime.listTools(context: .empty).first { $0.name == publicName })
+        try await runtime.listToolsAsync(context: .empty).first { $0.name == publicName })
       #expect(restored.description == "revision 3")
       #expect(
         restored.inputSchema.objectValue?["properties"]?.objectValue?["value"]?.objectValue?[
           "const"] == .number(3))
-      _ = try runtime.callTool(
+      _ = try await runtime.callToolAsync(
         name: publicName, arguments: .object(["value": .number(3)]), context: .empty)
       #expect(client.calledServers.allSatisfy { $0 == "alpha" })
       await runtime.shutdown()
@@ -131,7 +134,8 @@ struct MCPProfileGrantTests {
         permissions: .newPrincipal, fullAccess: false)
     }
     do {
-      #expect(try runtime.listTools(context: .empty).contains { $0.name == "alpha.inspect" })
+      #expect(
+        try await runtime.listToolsAsync(context: .empty).contains { $0.name == "alpha.inspect" })
       do {
         _ = try await runtime.callToolAsync(
           name: "alpha.inspect", arguments: .object([:]), context: .empty)
@@ -140,7 +144,8 @@ struct MCPProfileGrantTests {
         #expect(GatewayRuntime.auditErrorCode(for: error) == "permission.required")
       }
       let servers = try Self.result(
-        runtime.callTool(name: "mcp.servers.list", arguments: .object([:]), context: .empty))
+        await runtime.callToolAsync(
+          name: "mcp.servers.list", arguments: .object([:]), context: .empty))
       #expect(servers == .array([]))
       #expect(client.calledServers.isEmpty)
       await runtime.shutdown()

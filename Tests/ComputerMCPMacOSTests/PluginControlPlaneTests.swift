@@ -1,4 +1,6 @@
+import ComputerMCPCatalogHTTPTestSupport
 import ComputerMCPMacOS
+import ComputerMCPMacOSTestSupport
 import ComputerMCPPermissions
 import ComputerMCPSandbox
 import ComputerMCPTestSupport
@@ -1010,85 +1012,18 @@ struct PluginControlPlaneTests {
   }
 }
 
-struct PluginControlFixture: Sendable {
-  let root: URL
-  let directories: AppControlPlaneServiceDirectories
-  let database: GatewayDatabase
-  let host: AppControlPlaneService
-  let gateway: AppGatewayService
-  let socket: ControlSocketService
-  let cliExecutable: URL
-
+extension PluginControlFixture {
   init(
     worker: String = "computer-mcp", releases: GitHubPluginReleases = GitHubPluginReleases(),
-    download: GitHubPluginDownload = GitHubPluginDownload(),
-    bundled: BundledPlugins = .current,
+    download: GitHubPluginDownload = GitHubPluginDownload(), bundled: BundledPlugins = .current,
     cliExecutable: URL? = nil,
     executionLauncher: (@Sendable (URL) throws -> ExecutionLauncher)? = nil,
     permissionPolicyReader: (any ManagedPolicyReading)? = nil
   ) throws {
-    self.cliExecutable = try cliExecutable ?? nativeGatewayTestExecutable()
-    root = URL(fileURLWithPath: "/private/tmp/cm-pc-\(UUID().uuidString.prefix(8))")
-    directories = AppControlPlaneServiceDirectories(
-      applicationSupport: root.appendingPathComponent("support"),
-      logs: root.appendingPathComponent("logs"))
-    try directories.prepare()
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
-    database = try fixturePermissionDatabase(path: directories.database.path)
-    let launcher = try executionLauncher?(root) ?? testExecutionLauncher()
-    var platform = MacOSPlatform.services(launcher: launcher)
-    platform.permissionPolicyReader = permissionPolicyReader ?? TestManagedPolicyReader()
-    let permissionControl = try fixturePermissionControl(database: database, platform: platform)
-    let manifestStore = try AtomicManifestStore(
-      manifestURL: directories.manifest, database: database,
-      loader: GatewayManifestConfigurationLoader(
-        database: database, bundledPlugins: bundled,
-        applications: platform.applications))
-    _ = try manifestStore.activate(
-      manifest: GatewayConfiguration(projectDirectory: root).exportedTOML())
-    let secrets = try KeychainSecretStore(adapter: MemoryKeychainAdapter())
-    host = AppControlPlaneService(
-      directories: directories, database: database,
-      permissionControl: permissionControl,
-      manifestStore: manifestStore,
-      defaultManifest: DefaultGatewayConfiguration.manifest,
-      secretStore: secrets,
-      openAITunnelSupervisor: OpenAITunnelSupervisor(
-        launcher: testExecutionLauncher(),
-        secretStore: secrets,
-        executableSearchDirectories: MacOSPlatform.services(launcher: testExecutionLauncher())
-          .executableSearchDirectories,
-        proxyResolver: FixedOpenAITunnelHTTPProxyResolver()
-      ),
-      gatewayExecutablePath: worker,
-      launchAtLoginController: SMAppServiceLaunchAtLoginController(),
-      computerUsePermissionReader: FixedComputerUsePermissionReader(),
-      platform: platform,
-      pluginReleases: releases,
-      pluginDownload: download,
-      bundledPlugins: bundled)
-    gateway = AppGatewayService.live(controlPlane: host, directories: directories)
-    socket = ControlSocketService(
-      controlPlane: host, gatewayService: gateway, socketURL: directories.controlSocket)
+    try self.init(
+      worker: worker, releases: releases, download: download, bundled: bundled,
+      cliExecutable: cliExecutable ?? nativeGatewayTestExecutable(),
+      cliLauncher: testExecutionLauncher(), executionLauncher: executionLauncher,
+      permissionPolicyReader: permissionPolicyReader)
   }
-
-  func cli(_ arguments: [String]) async throws -> CommandResult {
-    let executable = cliExecutable
-    return try await BlockingOperationExecutor(label: "plugin-cli-test").perform {
-      let environment = ["PATH": "/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path]
-      let administration = ExecutionAdministration(
-        mode: .fullAccess, environment: try ExecutionEnvironment(fullAccessVariables: environment))
-      return try ExecutionAdministration.$current.withValue(administration) {
-        try ProcessCommandRunner(launcher: testExecutionLauncher(), environment: environment).run(
-          executable: executable.path,
-          arguments: ["plugins"] + arguments + [
-            "--control-socket", directories.controlSocket.path,
-          ],
-          workingDirectory: root, environment: environment, timeoutMilliseconds: 30_000,
-          maxOutputBytes: 1_048_576)
-      }
-    }
-  }
-
-  func remove() { try? FileManager.default.removeItem(at: root) }
 }

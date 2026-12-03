@@ -1,9 +1,11 @@
 import ComputerMCPPersistence
+import ComputerMCPTestSupport
 import Foundation
 import Testing
 
 @testable import ComputerMCPWorktrees
 
+@Suite(.nativeIntegration)
 struct WorktreeRemovalTests {
   @Test(arguments: [false, true])
   func ownedRemovalChecksTheExactParentPath(directoryHint: Bool) throws {

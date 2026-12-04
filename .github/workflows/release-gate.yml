@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
 
 jobs:
   wait-ci:
@@ -60,7 +60,7 @@ jobs:
       !cancelled() && github.repository == 'computer-mcp/computer-mcp' && github.ref == 'refs/heads/master' &&
       ((inputs.operation == 'publish' && needs.wait-ci.result == 'success' && needs.plugin-contracts.result == 'success') ||
       (inputs.operation == 'verify-public' && needs.wait-ci.result == 'skipped'))
-    runs-on: macos-26
+    runs-on: xcode-27
     # Allow 300 minutes for source checks and 30 for artifact retrieval and setup.
     timeout-minutes: 330
     outputs:
@@ -87,7 +87,7 @@ jobs:
     name: Build and publish signed release
     needs: verify
     if: github.repository == 'computer-mcp/computer-mcp' && github.ref == 'refs/heads/master'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     environment: production
     permissions:

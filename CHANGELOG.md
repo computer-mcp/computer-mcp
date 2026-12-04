@@ -8,7 +8,9 @@ All notable user-visible changes to Computer MCP are documented here.
 
 ### Fixed
 
-- Build 50 brings the Computer MCP brand to the downloadable macOS app icon and the repository’s localized READMEs and social preview.
+- Build 51 uses Xcode 27.0 to package the new Computer MCP app icon in the
+  downloadable macOS app and updates the repository’s localized READMEs and
+  social preview.
 
 ## 0.1.0 — 2026-11-30
 

@@ -4,6 +4,12 @@ All notable user-visible changes to Computer MCP are documented here.
 
 ## Unreleased
 
+## 0.1.1 — 2026-12-04
+
+### Fixed
+
+- Build 50 brings the Computer MCP brand to the downloadable macOS app icon and the repository’s localized READMEs and social preview.
+
 ## 0.1.0 — 2026-11-30
 
 ### Added

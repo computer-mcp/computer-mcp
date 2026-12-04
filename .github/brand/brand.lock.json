@@ -1,32 +1,29 @@
 {
   "schema_version": 2,
   "authority": "https://github.com/computer-mcp/.github",
-  "revision": "2d9913a442afcb22faca90f5272d3988eb961be6e858b71c5067303cf7c627d6",
+  "revision": "b7c9d5b086418ebba0686f97cdb71e8c1084d5f5",
   "consumer": "computer-mcp",
   "files": {
-    "Documentation/Brand/header-light.png": "be4f591070fe6092bb39882e5ebe562b87cb0171ac3ad8df81109b6a6558a86c",
-    "Documentation/Brand/header-dark.png": "38b4e4ce42cb440e658fe837899575da34761766b909482ef5a185a12251b841",
-    "Documentation/Brand/header-zh-CN-light.png": "c72c89c9abc2ee4668220cd33c6192da93dbf31a747151814010acab9b2f1430",
-    "Documentation/Brand/header-zh-CN-dark.png": "08d8f006bf3e1eefcbb13627fdf5ab024c164f92b978dc8019ccd8af9bded15c",
-    ".github/brand/social.png": "574a4ddb9e0787880af0db87a611e81f101280cf0588176ffcdbf15d303e4c69",
-    ".github/brand/social-zh-CN.png": "7f5b90e73ec27078796db3e20b339d850cb0afb24bdb17d738d26ce185ccc744",
-    "Resources/ComputerMCPApp/AppIcon.icon/Assets/glyph.svg": "bd32f4608a2eab804d8cf0111aa57fc36d3a4941d1e799f1acbe59adb5a45dab",
-    "Resources/ComputerMCPApp/AppIcon.icon/Assets/plane-capabilities.svg": "29c598be035a6270d387c7b0b46cb83de415160c55b275c9aa83bbdf4952396e",
-    "Resources/ComputerMCPApp/AppIcon.icon/Assets/plane-result.svg": "e0beeac54b3e1a1a442a13527032d5ced644040f5e9b2f877d431d36a458170e",
-    "Resources/ComputerMCPApp/AppIcon.icon/Assets/plane-workspace.svg": "b745481845148ba636bef4a5cdbc070cf3d48aaa0ee778eb12e10ee8bd5395c9",
-    "Resources/ComputerMCPApp/AppIcon.icon/icon.json": "e2238e493bc3d2e98bc9a170a3eca4344f0cdf55eca84d4a770c1fe3c0b8938b"
+    ".github/assets/logo/logo-dark.png": "0176b4ea92d4df926edbb9bc5c47e706186a05c23264806a295e31675c68c77e",
+    ".github/assets/logo/logo-light.png": "71cbd902b28a083e7726abfa5d2fe506c860b5d954fd398686af1478e6250e80",
+    ".github/assets/social-preview/social-preview.png": "f736b2fe940299ecb3b72d2cd445cd35e1c9ae8469713528a193eee20b910cc8",
+    "Resources/ComputerMCPApp/AppIcon.icon/Assets/01-01.svg": "5695b3bb0134f47ca6950438df98dce38c92591b57af14ff6114135e857b9d0c",
+    "Resources/ComputerMCPApp/AppIcon.icon/Assets/02-01.svg": "ab43ecd6e819f7f8713ddf9deecf02198c81d6ebcd0f1b86d4f159db506f98c7",
+    "Resources/ComputerMCPApp/AppIcon.icon/Assets/03-01.svg": "497967f011f5147ccf039ff5fee3993764aad2c45746ce411f5058a392ca65a4",
+    "Resources/ComputerMCPApp/AppIcon.icon/Assets/04-01.svg": "1323e36e89c20fce714888872965af41b2f5a17738d7a49aa69a198b95d9af54",
+    "Resources/ComputerMCPApp/AppIcon.icon/icon.json": "5daf706ea7f4aba95985a2efc9a2cf1eeea797d4ef59db1c20920e61db10a2dd"
   },
   "entries": {
     "README.md": [
       "Computer MCP",
-      "Documentation/Brand/header-light.png",
-      "Documentation/Brand/header-dark.png",
+      ".github/assets/logo/logo-light.png",
+      ".github/assets/logo/logo-dark.png",
       "Wherever you chat, your computer is there."
     ],
     "README.zh-CN.md": [
       "Computer MCP",
-      "Documentation/Brand/header-zh-CN-light.png",
-      "Documentation/Brand/header-zh-CN-dark.png",
+      ".github/assets/logo/logo-light.png",
+      ".github/assets/logo/logo-dark.png",
       "聊天在哪，你的电脑就在哪。"
     ]
   }

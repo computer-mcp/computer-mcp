@@ -1,20 +1,22 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="Documentation/Brand/header-zh-CN-dark.png">
-  <img alt="Computer MCP — 聊天在哪，你的电脑就在哪。" src="Documentation/Brand/header-zh-CN-light.png">
-</picture>
-
-# Computer MCP
-
-**聊天在哪，你的电脑就在哪。**
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo/logo-dark.png">
+    <img alt="Computer MCP 图标" src=".github/assets/logo/logo-light.png" width="128" height="128">
+  </picture>
+  <h1>Computer MCP</h1>
+  <p><strong>聊天在哪，你的电脑就在哪。</strong></p>
+  <p>
+    <a href="#快速开始">快速开始</a> ·
+    <a href="https://computer-mcp.github.io/">产品官网</a> ·
+    <a href="Documentation/README.md">文档</a> ·
+    <a href="https://github.com/computer-mcp/computer-mcp/releases/latest">最新版本</a> ·
+    <a href="README.md">English</a>
+  </p>
+</div>
 
 让 ChatGPT 或其他兼容 MCP 的客户端直接使用本机能力。组合类型明确的工具、CLI、
 MCP、Skills 与 Computer Use，跨多台电脑推进工作，每台宿主独立管理访问权限。
 Codex 是可选集成。
-
-[快速开始](#快速开始) · [产品官网](https://computer-mcp.github.io/) ·
-[文档](Documentation/README.md) ·
-[最新版本](https://github.com/computer-mcp/computer-mcp/releases/latest) ·
-[English](README.md)
 
 - **接上你的 CLI 工具。** 注册命令或安装 CLI 插件，让 ChatGPT 调用已开放的工具、
   读取执行结果。

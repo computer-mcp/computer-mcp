@@ -4,6 +4,14 @@ All notable user-visible changes to Computer MCP are documented here.
 
 ## Unreleased
 
+## 0.1.1 — 2026-12-04
+
+### Fixed
+
+- Build 51 uses Xcode 27.0 to package the new Computer MCP app icon in the
+  downloadable macOS app and updates the repository’s localized READMEs and
+  social preview.
+
 ## 0.1.0 — 2026-11-30
 
 ### Added

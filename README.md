@@ -1,21 +1,23 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="Documentation/Brand/header-dark.png">
-  <img alt="Computer MCP — Wherever you chat, your computer is there." src="Documentation/Brand/header-light.png">
-</picture>
-
-# Computer MCP
-
-**Wherever you chat, your computer is there.**
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo/logo-dark.png">
+    <img alt="Computer MCP icon" src=".github/assets/logo/logo-light.png" width="128" height="128">
+  </picture>
+  <h1>Computer MCP</h1>
+  <p><strong>Wherever you chat, your computer is there.</strong></p>
+  <p>
+    <a href="#quick-start">Get started</a> ·
+    <a href="https://computer-mcp.github.io/">Product site</a> ·
+    <a href="Documentation/README.md">Documentation</a> ·
+    <a href="https://github.com/computer-mcp/computer-mcp/releases/latest">Latest release</a> ·
+    <a href="README.zh-CN.md">简体中文</a>
+  </p>
+</div>
 
 Connect local tools directly to ChatGPT or another compatible MCP client.
 Compose typed capabilities, CLI tools, MCP servers, Skills and Computer Use
 across your computers, with access governed on each host. Codex is an optional
 integration.
-
-[Get started](#quick-start) · [Product site](https://computer-mcp.github.io/) ·
-[Documentation](Documentation/README.md) ·
-[Latest release](https://github.com/computer-mcp/computer-mcp/releases/latest) ·
-[简体中文](README.zh-CN.md)
 
 - **Put your CLI tools to work.** Register commands or install a CLI plugin so
   ChatGPT can invoke exposed tools and read their results.

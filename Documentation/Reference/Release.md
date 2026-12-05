@@ -108,6 +108,10 @@ read-only. The `production` job has repository content-write and Actions-read
 permissions, and runs only an explicitly requested canonical `master` commit.
 Its Environment authorization permits the complete release operation.
 
+Host CI and the release workflow select Xcode 27.0 on GitHub's `xcode-27`
+runner to compile and verify the App icon. Select Xcode 27.0 with
+`DEVELOPER_DIR` when running the distribution checks locally.
+
 Candidate identity is the protected Actions run and attempt, bound to source
 and artifact hashes. `Scripts/candidate.py` preserves the built artifact and
 authenticates GitHub artifact retrieval. `Scripts/publish-release.py` assembles

@@ -1,0 +1,6 @@
+version: 1
+components:
+  - kind: instructions
+    agents: [claude-code, codex]
+    sections:
+      - {name: guide}

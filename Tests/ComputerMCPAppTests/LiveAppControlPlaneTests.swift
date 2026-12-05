@@ -8,13 +8,11 @@ import ComputerMCPTestSupport
 import ComputerMCPTransport
 import ComputerMCPTunnels
 import ComputerMCPWorktrees
-import CoreML
 import Darwin
 import Foundation
 import GRDB
 import SwiftUI
 import Testing
-import Vision
 
 @testable import ComputerMCPApp
 @testable import ComputerMCPConfiguration
@@ -1822,7 +1820,31 @@ final class LiveAppControlPlaneTests {
         nil
       }
     let route = project == nil ? "privacy" : "projects"
-    _ = NSApplication.shared
+    // SwiftUI publishes its AppKit accessibility nodes when the application is
+    // in accessibility mode. This sets the attribute on our own test process.
+    let app = NSApplication.shared
+    let mode = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+    let previous = app.accessibilityAttributeValue(mode) as? Bool ?? false
+    app.accessibilitySetValue(true, forAttribute: mode)
+    defer { app.accessibilitySetValue(previous, forAttribute: mode) }
+
+    func shell(locale: Locale, scheme: ColorScheme) -> some View {
+      AppShellView()
+        .environmentObject(model)
+        .environment(\.locale, locale)
+        .environment(\.colorScheme, scheme)
+    }
+
+    model.selectedSection = project == nil ? .permissions : .projects
+    let viewport = NSRect(x: 0, y: 0, width: 1120, height: 1440)
+    let host = NSHostingView(rootView: shell(locale: Locale(identifier: "en"), scheme: .light))
+    host.sizingOptions = []
+    host.frame = viewport
+    let window = NSWindow(
+      contentRect: viewport, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.close() }
 
     for language in ["en", "zh-Hans"] {
       let locale = Locale(identifier: language)
@@ -1830,9 +1852,25 @@ final class LiveAppControlPlaneTests {
       let recoveryTitle = chinese ? "保留的提交与存储" : "Retained Commits & Storage"
       let recoverySection = chinese ? "工作树与恢复" : "Worktrees & Recovery"
       let worktreeSection = chinese ? "工作树" : "Worktrees"
+      let recoveryDetail =
+        chinese
+        ? "查看保留的提交并回收已释放的存储空间"
+        : "Review retained commits and reclaim released storage"
+      let retainedSection = chinese ? "保留的提交" : "Retained Commits"
+      let result =
+        if project == nil {
+          chinese
+            ? "已审阅的选择发生变化，请刷新后重新审阅。"
+            : "The reviewed selection changed. Refresh and review it again."
+        } else {
+          chinese ? "已确认工作树移除" : "Worktree removal verified"
+        }
       let reclaim = chinese ? "回收存储空间…" : "Reclaim Storage…"
       #expect(AppLocalization.string("commits.standalone.title", locale: locale) == recoveryTitle)
       #expect(AppLocalization.string("entry.privacy.row_title", locale: locale) == recoveryTitle)
+      #expect(
+        AppLocalization.string("entry.privacy.row_subtitle", locale: locale) == recoveryDetail)
+      #expect(AppLocalization.string("commits.section.title", locale: locale) == retainedSection)
       #expect(
         AppLocalization.string("entry.projects.section_title", locale: locale) == recoverySection)
       #expect(AppLocalization.string("worktree.section.title", locale: locale) == worktreeSection)
@@ -1841,55 +1879,42 @@ final class LiveAppControlPlaneTests {
       for scheme in [ColorScheme.light, .dark] {
         let appearance: NSAppearance.Name = scheme == .dark ? .darkAqua : .aqua
         let capture = "h16-\(route)-\(language)-\(scheme == .dark ? "dark" : "light")"
-        model.selectedSection = project == nil ? .permissions : .projects
+        // Keep one shell mounted so a departing navigation stack cannot reset
+        // the shared route as the next appearance is being checked.
         model.projectRecoveryPath = []
         model.privacySecurity.path = []
-        let host = NSHostingView(
-          rootView: AppShellView()
-            .environmentObject(model)
-            .environment(\.locale, locale)
-            .environment(\.colorScheme, scheme))
-        host.sizingOptions = []
-        let viewport = NSRect(x: 0, y: 0, width: 1120, height: 1440)
-        host.frame = viewport
-        let window = NSWindow(
-          contentRect: viewport, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: appearance)
-        window.contentView = host
-        defer { window.close() }
+        host.rootView = shell(locale: locale, scheme: scheme)
         window.display()
         try #require(
           host.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance,
           "\(capture) effective appearance")
 
-        let entryLabels =
-          project.map { [$0.displayName] }
-          ?? [chinese ? "提交与存储" : recoveryTitle, recoverySection]
-        let entryName = "\(capture)-entry"
-        let entry = try await h16FindLabels(
-          entryLabels, in: host, language: language, capture: entryName)
-        try h16Capture(entry, name: entryName)
+        let entry: [H16Label] =
+          if let project {
+            [.init(.button, project.displayName, id: "project.\(project.id).worktrees")]
+          } else {
+            [
+              .init(Self.h16Heading, recoverySection),
+              .init(.button, [recoveryTitle, recoveryDetail], id: "privacy.recovery.storage"),
+            ]
+          }
+        try await h16VerifyFrame(entry, in: host, name: "\(capture)-entry")
         if let project {
           model.projectRecoveryPath.append(project)
         } else {
           model.privacySecurity.path.append(.recovery)
         }
 
-        // These operation results exist only in the recovery model populated by this fixture.
-        let resultKey = project == nil ? "recovery.review_changed" : "worktree.removal.verified"
-        let sharedResult =
-          chinese && project == nil
-          ? "选择发生变化" : AppLocalization.string(resultKey, locale: locale)
-        let section =
-          project == nil
-          ? AppLocalization.string("commits.section.title", locale: locale) : worktreeSection
-        let destinationName = "\(capture)-destination"
-        let destination = try await h16FindLabels(
-          [section, sharedResult, reclaim],
-          in: host, language: language, capture: destinationName,
+        // The operation result must come from the mounted recovery destination.
+        try await h16VerifyFrame(
+          [
+            .init(Self.h16Heading, project == nil ? retainedSection : worktreeSection),
+            .init(.staticText, result),
+            .init(.button, reclaim),
+          ],
+          in: host, name: "\(capture)-destination",
           isReady: { !model.worktreeRecovery.isWorking })
-        try h16Capture(destination, name: destinationName)
       }
     }
   }
@@ -1914,162 +1939,107 @@ final class LiveAppControlPlaneTests {
     }
   }
 
-  private func h16FindLabels(
-    _ labels: [String], in host: NSView, language: String, capture: String,
-    isReady: () -> Bool = { true }
-  ) async throws -> NSBitmapImageRep {
+  private func h16VerifyFrame(
+    _ labels: [H16Label], in host: NSView, name: String, isReady: () -> Bool = { true }
+  ) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-    let expected = labels.map(Self.h16Normalized)
-    var recognized: [String]?
+    var failure = H16NavigationError.labelsMissing(name, labels.flatMap(\.text))
     repeat {
       host.layoutSubtreeIfNeeded()
       host.displayIfNeeded()
       if isReady() {
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: bitmap)
-        let image = try #require(bitmap.cgImage)
-        let result: [String]
-        do {
-          result = try await Task.detached {
-            try Self.h16RecognizeLabels(language: language, capture: capture, expected: expected) {
-              VNImageRequestHandler(cgImage: image)
-            }
-          }.value
-        } catch let failure as H16VisionCaptureError {
-          if let directory = ProcessInfo.processInfo.environment[
-            "COMPUTER_MCP_H16_VISION_DIAGNOSTICS_DIR"]
-          {
-            await h16RecordVisionFailure(
-              failure, bitmap: bitmap, language: language, labels: labels, expected: expected,
-              directory: directory)
+        let viewport = host.accessibilityFrame()
+        let visible = h16VisibleElements(in: host, viewport: viewport)
+        let matches = labels.map { label in visible.first { label.matches($0) } }
+        let missing = zip(labels, matches).filter { $0.1 == nil }.flatMap { $0.0.text }
+        if missing.isEmpty {
+          let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+          host.cacheDisplay(in: host.bounds, to: bitmap)
+          let image = try #require(bitmap.cgImage)
+          let unrendered = matches.compactMap { $0 }.filter {
+            !h16HasRenderedContent(image, viewport: viewport, frame: $0.frame)
+          }.map(\.text)
+          if unrendered.isEmpty {
+            try h16Capture(bitmap, name: name)
+            return
           }
-          throw failure
-        }
-        recognized = result
-        if isReady(), Self.h16MatchesLabels(result, expected: expected) {
-          return bitmap
+          failure = .labelsNotRendered(name, unrendered)
+        } else {
+          failure = .labelsMissing(name, missing)
         }
       }
       try await Task.sleep(for: .milliseconds(150))
     } while .now < deadline
-    guard let recognized else { throw H16NavigationError.captureNotReady(labels) }
-    throw H16NavigationError.labelsMissing(labels, recognized)
+    throw failure
   }
 
-  nonisolated private static func h16RecognizeLabels(
-    language: String, capture: String, expected: [String],
-    makeHandler: () -> VNImageRequestHandler
-  ) throws -> [String] {
-    let lines = try h16RecognizeText(language: language, capture: capture, makeHandler: makeHandler)
-    let heading = "worktrees"
-    guard expected.contains(heading), !h16MatchesLabels(lines, expected: [heading])
-    else { return lines }
-    let alternatives = try h16RecognizeText(
-      language: language, capture: capture, headingPass: true, makeHandler: makeHandler)
-    return lines + alternatives.filter { h16Normalized($0) == heading }
-  }
+  private static let h16Heading = NSAccessibility.Role(rawValue: "AXHeading")
 
-  nonisolated private static func h16RecognizeText(
-    language: String, capture: String, headingPass: Bool = false,
-    makeHandler: () -> VNImageRequestHandler
-  ) throws -> [String] {
-    let request = VNRecognizeTextRequest()
-    request.recognitionLanguages = language == "zh-Hans" ? ["zh-Hans", "en-US"] : ["en-US"]
-    request.recognitionLevel = .accurate
-    // Recognize the short compound heading without dictionary correction.
-    request.usesLanguageCorrection = !headingPass
-    let devicesByStage: [VNComputeStage: [MLComputeDevice]]
-    do {
-      devicesByStage = try request.supportedComputeStageDevices
-    } catch {
-      throw H16VisionCaptureError(
-        capture: capture, cause: error, phase: "supportedComputeStageDevices", stageDevices: nil)
-    }
-    for (stage, devices) in devicesByStage {
-      if let cpu = devices.first(where: { if case .cpu = $0 { true } else { false } }) {
-        request.setComputeDevice(cpu, for: stage)
+  private func h16VisibleElements(in host: NSView, viewport: NSRect) -> [H16Element] {
+    var visible: [H16Element] = []
+
+    func visit(_ element: NSAccessibilityElementProtocol, inside clip: NSRect) {
+      // SwiftUI's virtual nodes expose the AppKit methods without conforming
+      // to the full NSAccessibilityProtocol.
+      let node: AnyObject = element
+      guard node.isAccessibilityHidden?() != true else { return }
+      if let view = element as? NSView, view.isHiddenOrHasHiddenAncestor || view.alphaValue == 0 {
+        return
       }
-    }
-    do {
-      try makeHandler().perform([request])
-    } catch {
-      let stageDevices = devicesByStage.map { stage, devices in
-        let selected = request.computeDevice(for: stage).map { String(describing: $0) }
-        return "\(stage.rawValue): supported=\(devices), selected=\(selected ?? "Vision default")"
-      }.sorted()
-      throw H16VisionCaptureError(
-        capture: capture, cause: error, phase: "perform", stageDevices: stageDevices)
-    }
-    return (request.results ?? []).flatMap { observation in
-      observation.topCandidates(headingPass ? 3 : 1).map(\.string)
-    }
-  }
-
-  private func h16RecordVisionFailure(
-    _ failure: H16VisionCaptureError, bitmap: NSBitmapImageRep, language: String,
-    labels: [String], expected: [String], directory: String
-  ) async {
-    var isDirectory: ObjCBool = false
-    guard directory.hasPrefix("/"),
-      FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory),
-      isDirectory.boolValue
-    else {
-      print("H16 Vision diagnostics require an existing absolute directory.")
-      return
-    }
-    let output = URL(fileURLWithPath: directory, isDirectory: true)
-    let capture = failure.capture
-    func write(_ data: Data, suffix: String) {
-      do {
-        try data.write(
-          to: output.appendingPathComponent("\(capture)-\(suffix)"), options: .withoutOverwriting)
-      } catch {
-        print("Could not save H16 Vision diagnostic \(capture)-\(suffix): \(error)")
-      }
-    }
-
-    write(
-      Data(
-        """
-        pixels: \(bitmap.pixelsWide) x \(bitmap.pixelsHigh)
-        expected visible labels: \(labels)
-        \(failure.diagnosticDescription)
-        """.utf8), suffix: "cgimage.txt")
-    guard let png = bitmap.representation(using: .png, properties: [:]) else {
-      write(Data("Could not encode the failed bitmap as PNG.".utf8), suffix: "png.txt")
-      return
-    }
-    write(png, suffix: "failed-frame.png")
-
-    let comparison: String
-    do {
-      let lines = try await Task.detached {
-        try Self.h16RecognizeLabels(language: language, capture: capture, expected: expected) {
-          VNImageRequestHandler(data: png)
+      let frame = element.accessibilityFrame()
+      let clip =
+        if let scroll = element as? NSScrollView, let window = scroll.window {
+          clip.intersection(
+            window.convertToScreen(scroll.contentView.convert(scroll.contentView.bounds, to: nil)))
+        } else if node.accessibilityRole?() == .scrollArea {
+          clip.intersection(frame)
+        } else {
+          clip
         }
-      }.value
-      comparison = """
-        labels matched: \(Self.h16MatchesLabels(lines, expected: expected))
-        recognized text: \(lines)
-        """
-    } catch let comparisonFailure as H16VisionCaptureError {
-      comparison = comparisonFailure.diagnosticDescription
-    } catch {
-      comparison = String(reflecting: error)
+      guard !clip.isEmpty else { return }
+      if let role = node.accessibilityRole?(),
+        [Self.h16Heading, .staticText, .button].contains(role),
+        !frame.isEmpty, clip.contains(frame),
+        let object = element as? NSObject
+      {
+        let text =
+          if role == .staticText, object.responds(to: #selector(NSView.accessibilityValue)) {
+            object.value(forKey: "accessibilityValue") as? String
+          } else {
+            node.accessibilityLabel?() ?? node.accessibilityTitle?()
+          }
+        if let text {
+          visible.append(
+            .init(role: role, id: node.accessibilityIdentifier?(), text: text, frame: frame))
+        }
+      }
+      for child in node.accessibilityChildren?() ?? [] {
+        if let child = child as? NSAccessibilityElementProtocol {
+          visit(child, inside: clip)
+        }
+      }
     }
-    write(Data(comparison.utf8), suffix: "png.txt")
+
+    visit(host, inside: viewport)
+    return visible
   }
 
-  nonisolated private static func h16MatchesLabels(_ lines: [String], expected: [String]) -> Bool {
-    let normalized = lines.map(Self.h16Normalized)
-    return expected.allSatisfy { label in
-      if label == "worktrees" { return normalized.contains(label) }
-      return normalized.contains(where: { $0.contains(label) })
+  private func h16HasRenderedContent(_ image: CGImage, viewport: NSRect, frame: NSRect) -> Bool {
+    let scaleX = CGFloat(image.width) / viewport.width
+    let scaleY = CGFloat(image.height) / viewport.height
+    let pixels = CGRect(
+      x: (frame.minX - viewport.minX) * scaleX,
+      y: (viewport.maxY - frame.maxY) * scaleY,
+      width: frame.width * scaleX, height: frame.height * scaleY)
+    guard let crop = image.cropping(to: pixels.integral) else { return false }
+    let bitmap = NSBitmapImageRep(cgImage: crop)
+    let background = bitmap.colorAt(x: 0, y: 0)
+    for y in 0..<bitmap.pixelsHigh {
+      for x in 0..<bitmap.pixelsWide where bitmap.colorAt(x: x, y: y) != background {
+        return true
+      }
     }
-  }
-
-  nonisolated private static func h16Normalized(_ text: String) -> String {
-    text.lowercased().filter { $0.isLetter || $0.isNumber }
+    return false
   }
 
   private func h16Capture(_ bitmap: NSBitmapImageRep, name: String) throws {
@@ -2997,22 +2967,37 @@ private final class AppControlPlaneFixture {
 private enum H16NavigationError: Error {
   case projectLoadFailed(String)
   case projectLoadTimedOut(String)
-  case captureNotReady([String])
-  case labelsMissing([String], [String])
+  case labelsMissing(String, [String])
+  case labelsNotRendered(String, [String])
 }
 
-private struct H16VisionCaptureError: Error, CustomStringConvertible {
-  let capture: String
-  let cause: any Error
-  let phase: String
-  let stageDevices: [String]?
+private struct H16Element {
+  let role: NSAccessibility.Role
+  let id: String?
+  let text: String
+  let frame: NSRect
+}
 
-  var description: String {
-    "Vision OCR failed for \(capture): \(String(reflecting: cause))"
+private struct H16Label {
+  let role: NSAccessibility.Role
+  let text: [String]
+  let id: String?
+
+  init(_ role: NSAccessibility.Role, _ text: String, id: String? = nil) {
+    self.init(role, [text], id: id)
   }
 
-  var diagnosticDescription: String {
-    "\(description)\nphase: \(phase)\nstage devices: \(stageDevices?.joined(separator: "\n") ?? "unavailable")"
+  init(_ role: NSAccessibility.Role, _ text: [String], id: String? = nil) {
+    self.role = role
+    self.text = text
+    self.id = id
+  }
+
+  func matches(_ element: H16Element) -> Bool {
+    guard role == element.role, id == nil || id == element.id else { return false }
+    if text.count == 1 { return text.first == element.text }
+    // A native link announces its title and subtitle as a single label.
+    return text.allSatisfy { element.text.contains($0) }
   }
 }
 

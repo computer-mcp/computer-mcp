@@ -15,17 +15,79 @@ struct PluginCatalogView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Text("Official plugin search", bundle: AppLocalization.resourceBundle).font(.title2.bold())
-        Spacer()
-        Button {
-          dismiss()
-        } label: {
-          Text("Done", bundle: AppLocalization.resourceBundle)
+    PluginSheetLayout(title: "Official plugin search") {
+      searchControls
+      if let result = model.result {
+        SettingsPage {
+          catalogSummary(result)
+          SettingsGroup {
+            if result.entries.isEmpty {
+              Text("No matching plugins.", bundle: AppLocalization.resourceBundle)
+                .foregroundStyle(.secondary)
+            }
+            ForEach(result.entries) { entry in
+              entryView(entry)
+            }
+          }
+          if !result.issues.isEmpty {
+            catalogIssues(result.issues)
+          }
         }
-        .keyboardShortcut(.cancelAction)
+        .id(result.page)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(
+            "Search, filters and pages use the cached catalog.",
+            bundle: AppLocalization.resourceBundle)
+          Text(
+            "Official source identifies the publisher, not a verified artifact or signature. Discovery does not install packages or grant access.",
+            bundle: AppLocalization.resourceBundle)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+      } else {
+        Text(
+          "Discovery does not install packages or grant access.",
+          bundle: AppLocalization.resourceBundle
+        )
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
+    } actions: {
+      if let result = model.result {
+        PluginPageButtons(page: result.page, nextPage: result.nextPage) { page in
+          Task { await model.page(page) }
+        }
+        .disabled(model.isLoading)
+        Button {
+          Task { await model.refresh() }
+        } label: {
+          Text("Refresh catalog", bundle: AppLocalization.resourceBundle)
+        }
+        .disabled(model.isLoading)
+      }
+      Spacer()
+      Button {
+        dismiss()
+      } label: {
+        Text("Done", bundle: AppLocalization.resourceBundle)
+      }
+      .keyboardShortcut(.cancelAction)
+    }
+    .frame(minWidth: 560, idealWidth: 720, minHeight: 480, idealHeight: 680)
+    .task { if model.result == nil { await model.search() } }
+    .onDisappear { model.cancel() }
+    .sheet(item: $release) { selection in
+      PluginReleaseView(
+        management: management, selection: selection,
+        model: PluginReleaseModel(entry: selection.entry, controlPlane: management.controlPlane))
+    }
+  }
+
+  private var searchControls: some View {
+    VStack(alignment: .leading, spacing: 10) {
       Text(
         "Search published official plugins. Results are filtered for this Mac.",
         bundle: AppLocalization.resourceBundle
@@ -53,19 +115,16 @@ struct PluginCatalogView: View {
           Text("Search", bundle: AppLocalization.resourceBundle)
         }.disabled(model.isLoading)
       }
-      if let refusal = model.refusal {
-        PluginRefusalNotice(refusal: refusal)
-      } else if let error = model.errorMessage {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: error).foregroundStyle(.red)
-          if model.result != nil {
-            Text(
-              "Previous results are shown below; the latest request failed.",
-              bundle: AppLocalization.resourceBundle
-            )
-            .foregroundStyle(.secondary)
-          }
-        }.textSelection(.enabled)
+      if let error = model.errorMessage {
+        PluginErrorMessage(message: error, refusal: model.refusal)
+        if model.result != nil {
+          Text(
+            "Previous results are shown below; the latest request failed.",
+            bundle: AppLocalization.resourceBundle
+          )
+          .foregroundStyle(.secondary)
+          .textSelection(.enabled)
+        }
       }
       if model.isLoading {
         HStack {
@@ -79,168 +138,103 @@ struct PluginCatalogView: View {
           }
         }
       }
-      if let result = model.result {
-        results(result)
-      } else {
-        Spacer()
-        Text(
-          "Discovery does not install packages or grant access.",
-          bundle: AppLocalization.resourceBundle
-        )
-        .foregroundStyle(.secondary)
-        Spacer()
-      }
     }
-    .padding(24)
-    .frame(minWidth: 700, idealWidth: 760, minHeight: 600, idealHeight: 680)
-    .task { if model.result == nil { await model.search() } }
-    .onDisappear { model.cancel() }
-    .sheet(item: $release) { selection in
-      PluginReleaseView(
-        management: management, selection: selection,
-        model: PluginReleaseModel(entry: selection.entry, controlPlane: management.controlPlane))
-    }
+    .padding(.horizontal, 20)
+    .padding(.top, 10)
   }
 
-  private func results(_ result: PluginCatalogSearchResult) -> some View {
+  private func catalogSummary(_ result: PluginCatalogSearchResult) -> some View {
     let pageLabel = AppLocalization.formatted(
       "Catalog page %@", locale: locale, String(result.page))
     let fetchedTime = result.fetchedAt.formatted(
       Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
-    return VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        Text(verbatim: pageLabel)
-        Spacer()
-        Group {
-          if result.cached {
-            Text("Cached", bundle: AppLocalization.resourceBundle)
-          } else {
-            Text("Loaded from official catalog", bundle: AppLocalization.resourceBundle)
+    return SettingsGroup {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack {
+          Text(verbatim: pageLabel).fontWeight(.medium)
+          Spacer()
+          Group {
+            if result.cached {
+              Text("Cached", bundle: AppLocalization.resourceBundle)
+            } else {
+              Text("Loaded from official catalog", bundle: AppLocalization.resourceBundle)
+            }
+            Text(verbatim: fetchedTime)
           }
-        }.foregroundStyle(.secondary)
-        Text(verbatim: fetchedTime)
           .foregroundStyle(.secondary)
-      }
-      if let status = result.catalog {
-        let generationLabel = AppLocalization.formatted(
-          "Catalog generation %@", locale: locale, String(status.generation))
-        let publicationLabel = AppLocalization.formatted(
-          "Published %@", locale: locale,
-          status.generatedAt.formatted(
-            Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))
-        if status.stale {
+        }
+        if let status = result.catalog {
+          let publication = status.generatedAt.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
+          HStack {
+            Text(
+              verbatim: AppLocalization.formatted(
+                "Catalog generation %@", locale: locale, String(status.generation)))
+            Spacer()
+            Text(verbatim: AppLocalization.formatted("Published %@", locale: locale, publication))
+          }
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          if status.stale {
+            StalePluginCatalogNotice()
+          }
+        }
+        if !result.query.isEmpty {
+          PluginValue("Results for", result.query)
+        }
+        if let kind = result.kind {
+          PluginValue("Contribution", kind.rawValue)
+        }
+        if !result.issues.isEmpty {
           Label {
             Text(
-              "Catalog could not be refreshed. Showing saved results.",
+              "Some catalog data is unavailable. Review the details below.",
               bundle: AppLocalization.resourceBundle)
           } icon: {
-            Image(systemName: "exclamationmark.triangle")
+            Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
           }
-          .foregroundStyle(.orange)
-        }
-        Text(verbatim: generationLabel)
-          .font(.caption).foregroundStyle(.secondary)
-        Text(verbatim: publicationLabel)
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      if !result.query.isEmpty {
-        LabeledContent {
-          Text(verbatim: result.query)
-        } label: {
-          Text("Results for", bundle: AppLocalization.resourceBundle)
         }
       }
-      if let kind = result.kind {
-        LabeledContent {
-          Text(verbatim: kind.rawValue)
-        } label: {
-          Text("Contribution", bundle: AppLocalization.resourceBundle)
-        }
-      }
-      if !result.issues.isEmpty {
-        Label {
-          Text(
-            "Some catalog data is unavailable. Review the details below.",
-            bundle: AppLocalization.resourceBundle)
-        } icon: {
-          Image(systemName: "exclamationmark.triangle")
-        }
-        .foregroundStyle(.secondary)
-      }
-      ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-          if result.entries.isEmpty {
-            Text("No matching plugins.", bundle: AppLocalization.resourceBundle)
-              .font(.headline).padding(.vertical, 24)
+    }
+  }
+
+  private func catalogIssues(_ issues: [PluginCatalogIssue]) -> some View {
+    SettingsGroup {
+      DisclosureGroup {
+        ForEach(Array(issues.enumerated()), id: \.offset) { _, issue in
+          VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: issue.repository).fontWeight(.medium)
+            Text(verbatim: issueMessage(issue))
+            Text(verbatim: issue.code).font(.caption).foregroundStyle(.secondary)
           }
-          ForEach(result.entries) { entry in
-            entryView(entry)
-            Divider()
-          }
-          if !result.issues.isEmpty {
-            DisclosureGroup {
-              ForEach(Array(result.issues.enumerated()), id: \.offset) { _, issue in
-                VStack(alignment: .leading, spacing: 4) {
-                  Text(verbatim: issue.repository).font(.headline)
-                  Text(verbatim: issueMessage(issue))
-                  Text(verbatim: issue.code).font(.caption).foregroundStyle(.secondary)
-                }.padding(.vertical, 6)
-              }
-            } label: {
-              Text("Catalog issues", bundle: AppLocalization.resourceBundle)
-            }
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-      }
-      HStack {
-        Button {
-          Task { await model.page(result.page - 1) }
-        } label: {
-          Text("Previous page", bundle: AppLocalization.resourceBundle)
+          .textSelection(.enabled)
         }
-        .disabled(result.page <= 1 || model.isLoading)
-        Button {
-          if let next = result.nextPage { Task { await model.page(next) } }
-        } label: {
-          Text("Next page", bundle: AppLocalization.resourceBundle)
-        }
-        .disabled(result.nextPage == nil || model.isLoading)
-        Spacer()
-        Button {
-          Task { await model.refresh() }
-        } label: {
-          Text("Refresh catalog", bundle: AppLocalization.resourceBundle)
-        }.disabled(model.isLoading)
+      } label: {
+        Text("Catalog issues", bundle: AppLocalization.resourceBundle)
       }
-      Text(
-        "Search, filters and pages use the cached catalog.", bundle: AppLocalization.resourceBundle
-      )
-      .font(.caption).foregroundStyle(.secondary)
-      Text(
-        "Official source identifies the publisher, not a verified artifact or signature. Discovery does not install packages or grant access.",
-        bundle: AppLocalization.resourceBundle
-      )
-      .font(.caption).foregroundStyle(.secondary)
     }
   }
 
   private func entryView(_ entry: PluginCatalogEntry) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(alignment: .leading, spacing: 7) {
       HStack {
-        Text(verbatim: entry.name).font(.headline)
-        Spacer()
+        Text(verbatim: entry.name).fontWeight(.semibold)
         Text(verbatim: entry.version.description).foregroundStyle(.secondary)
-      }
-      if let summary = entry.summary { Text(verbatim: summary) }
-      Link(destination: entry.repositoryURL) { Text(verbatim: entry.repository) }
-      Button {
-        if let revision = management.snapshot?.state.revision {
-          release = PluginReleaseSelection(entry: entry, revision: revision)
+        Spacer(minLength: 0)
+        Button {
+          if let revision = management.snapshot?.state.revision {
+            release = PluginReleaseSelection(entry: entry, revision: revision)
+          }
+        } label: {
+          Text("Choose release archive", bundle: AppLocalization.resourceBundle)
         }
-      } label: {
-        Text("Choose release archive", bundle: AppLocalization.resourceBundle)
+        .fixedSize()
+        .disabled(management.snapshot == nil || management.isSaving)
       }
-      .disabled(management.snapshot == nil || management.isSaving)
+      if let summary = entry.summary {
+        Text(verbatim: summary).fixedSize(horizontal: false, vertical: true)
+      }
+      Link(destination: entry.repositoryURL) { Text(verbatim: entry.repository) }
       HStack(spacing: 16) {
         if !entry.mcp.isEmpty {
           Label {
@@ -264,40 +258,9 @@ struct PluginCatalogView: View {
           }
         }
       }.font(.caption)
-      DisclosureGroup {
-        LabeledContent {
-          Text(verbatim: entry.pluginID)
-        } label: {
-          Text("Plugin", bundle: AppLocalization.resourceBundle)
-        }
-        LabeledContent {
-          Text(verbatim: String(entry.repositoryID))
-        } label: {
-          Text("Repository ID", bundle: AppLocalization.resourceBundle)
-        }
-        LabeledContent {
-          Text(verbatim: String(entry.publisherID))
-        } label: {
-          Text("Publisher ID", bundle: AppLocalization.resourceBundle)
-        }
-        LabeledContent {
-          Text(verbatim: entry.revision)
-        } label: {
-          Text("Commit", bundle: AppLocalization.resourceBundle)
-        }
-        LabeledContent {
-          Text(verbatim: entry.manifestSHA256)
-        } label: {
-          Text("Manifest SHA-256", bundle: AppLocalization.resourceBundle)
-        }
-        Link(destination: entry.manifestURL) {
-          Text("Open pinned declaration", bundle: AppLocalization.resourceBundle)
-        }
-      } label: {
-        Text("Source details", bundle: AppLocalization.resourceBundle)
-      }
-      .font(.caption).textSelection(.enabled)
+      PluginSourceDetails(entry: entry)
     }
+    .padding(.vertical, 4)
   }
 
   private func issueMessage(_ issue: PluginCatalogIssue) -> String {
@@ -307,5 +270,68 @@ struct PluginCatalogView: View {
     }
     return AppLocalization.errorDescription(
       issue.message, preferredLocalizations: [locale.identifier])
+  }
+}
+
+struct StalePluginCatalogNotice: View {
+  var body: some View {
+    Label {
+      Text(
+        "Catalog could not be refreshed. Showing saved results.",
+        bundle: AppLocalization.resourceBundle)
+    } icon: {
+      Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
+    }
+  }
+}
+
+struct PluginPageButtons: View {
+  let page: Int
+  let nextPage: Int?
+  let navigate: (Int) -> Void
+
+  var body: some View {
+    HStack {
+      Button {
+        navigate(page - 1)
+      } label: {
+        Text("Previous page", bundle: AppLocalization.resourceBundle)
+      }
+      .disabled(page <= 1)
+      Button {
+        if let nextPage { navigate(nextPage) }
+      } label: {
+        Text("Next page", bundle: AppLocalization.resourceBundle)
+      }
+      .disabled(nextPage == nil)
+    }
+  }
+}
+
+struct PluginSourceDetails: View {
+  let entry: PluginCatalogEntry
+  var releaseID: Int64? = nil
+
+  var body: some View {
+    DisclosureGroup {
+      if releaseID == nil { PluginValue("Plugin", entry.pluginID) }
+      PluginValue("Repository ID", String(entry.repositoryID))
+      if let releaseID {
+        PluginValue("Release ID", String(releaseID))
+      } else {
+        PluginValue("Publisher ID", String(entry.publisherID))
+      }
+      PluginValue("Commit", entry.revision)
+      PluginValue("Manifest SHA-256", entry.manifestSHA256)
+      if releaseID == nil {
+        Link(destination: entry.manifestURL) {
+          Text("Open pinned declaration", bundle: AppLocalization.resourceBundle)
+        }
+      }
+    } label: {
+      Text("Source details", bundle: AppLocalization.resourceBundle)
+    }
+    .font(.callout)
+    .textSelection(.enabled)
   }
 }

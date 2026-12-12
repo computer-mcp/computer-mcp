@@ -112,6 +112,8 @@ package enum CloudflareTunnelLifecycleState: String, Codable, Equatable, Sendabl
 }
 
 package struct CloudflareTunnelStatus: Codable, Equatable, Sendable {
+  /// In-process comparison only. Local executable paths and client policy stay out of status JSON.
+  package var launchConfiguration: CloudflareTunnelTransportConfig?
   package var profileID: String
   package var state: CloudflareTunnelLifecycleState
   package var processID: Int32?
@@ -133,6 +135,7 @@ package struct CloudflareTunnelStatus: Codable, Equatable, Sendable {
   }
 
   package init(
+    launchConfiguration: CloudflareTunnelTransportConfig? = nil,
     profileID: String,
     state: CloudflareTunnelLifecycleState,
     processID: Int32?,
@@ -142,6 +145,7 @@ package struct CloudflareTunnelStatus: Codable, Equatable, Sendable {
     startedAt: Date?,
     lastError: String?
   ) {
+    self.launchConfiguration = launchConfiguration
     self.profileID = profileID
     self.state = state
     self.processID = processID

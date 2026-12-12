@@ -501,7 +501,7 @@ private struct CloudflareTunnelRow: View {
       )
 
       if tunnel.requiresRestart {
-        Text("Restart the tunnel to use its new address.", bundle: AppLocalization.resourceBundle)
+        Text("Restart the tunnel to apply your changes.", bundle: AppLocalization.resourceBundle)
           .font(.callout)
           .foregroundStyle(.secondary)
       }

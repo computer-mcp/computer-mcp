@@ -21,6 +21,15 @@ import Foundation
 #endif
 
 extension CloudflareTunnelConfiguration {
+  var originURLString: String { "http://127.0.0.1:\(localPort)/mcp" }
+
+  /// OAuth policy is read from the active manifest on each request. These settings are bound at launch.
+  func matchesLaunch(_ launch: CloudflareTunnelTransportConfig) -> Bool {
+    id == launch.id && tunnelName == launch.tunnelName && publicHostname == launch.publicHostname
+      && gatewayProfile == launch.gatewayProfile && localPort == launch.localPort
+      && metricsPort == launch.metricsPort && cloudflaredPath == launch.cloudflaredPath
+  }
+
   /// SHA-256 of the saved transport's compact JSON with sorted keys and unescaped slashes.
   package var configurationDigest: String {
     get throws {
@@ -34,7 +43,9 @@ extension CloudflareTunnelConfiguration {
 
 extension CloudflareTunnelStatus {
   package func requiresRestart(for profile: CloudflareTunnelConfiguration) -> Bool {
-    state == .running && publicURL != profile.mcpURL?.absoluteString
+    guard state == .running else { return false }
+    guard let launchConfiguration else { return true }
+    return !profile.matchesLaunch(launchConfiguration)
   }
 }
 
@@ -345,10 +356,11 @@ extension AppControlPlaneService {
         let running = runtime.process?.isRunning == true
         let exitedBeforeCleanupStarted = runtime.state == .running && !running
         return CloudflareTunnelStatus(
+          launchConfiguration: profile.transportConfiguration,
           profileID: profile.id,
           state: exitedBeforeCleanupStarted ? .stopping : runtime.state,
           processID: running ? runtime.process?.processIdentifier : nil,
-          originURL: "http://127.0.0.1:\(profile.localPort)/mcp",
+          originURL: profile.originURLString,
           publicURL: profile.mcpURL?.absoluteString,
           metricsURL: "http://127.0.0.1:\(profile.metricsPort)/metrics",
           startedAt: runtime.startedAt,
@@ -361,7 +373,7 @@ extension AppControlPlaneService {
           ? .stopping
           : cloudflareStartTasks[profile.id] != nil ? .starting : .stopped,
         processID: nil,
-        originURL: "http://127.0.0.1:\(profile.localPort)/mcp",
+        originURL: profile.originURLString,
         publicURL: profile.mcpURL?.absoluteString,
         metricsURL: "http://127.0.0.1:\(profile.metricsPort)/metrics",
         startedAt: nil,
@@ -404,7 +416,8 @@ extension AppControlPlaneService {
     if !accessTokenPresent { diagnostics.append("Computer MCP Access Token missing") }
     if !callerAllowed { diagnostics.append("profile does not allow cloudflare-tunnel") }
     let running = cloudflareRuntimes[profileID]?.process?.isRunning == true
-    let metricsHealthy = running ? await Self.metricsHealthy(port: profile.metricsPort) : nil
+    let metricsPort = cloudflareRuntimes[profileID]?.profile.metricsPort ?? profile.metricsPort
+    let metricsHealthy = running ? await Self.metricsHealthy(port: metricsPort) : nil
     if metricsHealthy == false {
       diagnostics.append("local cloudflared metrics endpoint unhealthy")
     }

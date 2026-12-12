@@ -33,6 +33,127 @@ extension CloudflareTunnelConfiguration {
 }
 
 extension AppControlPlaneService {
+  package func makeCloudflareProvisioning(customPath: String?) async throws
+    -> CloudflareProvisioning
+  {
+    _ = try await prepareCloudflared(customPath: customPath)
+    let cli = try await prepareCloudflareCLI()
+    try Task.checkCancellation()
+    return CloudflareProvisioning(
+      node: cli.node, entry: cli.entry, directories: directories, platform: platform)
+  }
+
+  package func validateCloudflareSetup(
+    _ preview: CloudflareProvisioningPreview, customPath: String?
+  ) async throws {
+    await beginCloudflareCredentialMutation(profileID: preview.tunnelName)
+    defer { endCloudflareCredentialMutation(profileID: preview.tunnelName) }
+    _ = try await cloudflareSetupCandidate(preview, customPath: customPath)
+  }
+
+  package func provisionCloudflareTunnel(
+    session: CloudflareProvisioning, confirmed: CloudflareProvisioningPreview, customPath: String?
+  ) async throws -> CloudflareOnboardingResult {
+    try await validateCloudflareSetup(confirmed, customPath: customPath)
+    return try await session.provision(confirmed) { _, token in
+      try await self.insertCloudflareSetup(confirmed, customPath: customPath, tunnelToken: token)
+    }
+  }
+
+  /// Both callers hold the mutation slot for the receipt's stable, per-setup name.
+  private func cloudflareSetupCandidate(
+    _ preview: CloudflareProvisioningPreview, customPath: String?
+  ) async throws -> (
+    profile: CloudflareTunnelConfiguration, configuration: GatewayConfiguration, digest: String
+  ) {
+    try Task.checkCancellation()
+    let id = preview.tunnelName
+    let base = try manifestStore.activeConfiguration()
+    var ports: Set<Int> = []
+    // A running tunnel may still use the ports from an earlier manifest revision.
+    let existing =
+      base.transports.cloudflare + cloudflareRuntimes.values.map(\.profile.transportConfiguration)
+    for tunnel in existing {
+      let host = tunnel.publicHostname.lowercased()
+      guard tunnel.id.lowercased() != id, tunnel.tunnelName.lowercased() != id,
+        (host.hasSuffix(".") ? String(host.dropLast()) : host) != preview.hostname
+      else { throw CloudflareProvisioningError.conflict }
+      ports.insert(tunnel.localPort)
+      ports.insert(tunnel.metricsPort)
+    }
+    var profile = CloudflareTunnelConfiguration(
+      id: id, tunnelName: id, publicHostname: preview.hostname, gatewayProfile: .cloudflareObserve,
+      localPort: preview.localPort, cloudflaredPath: customPath, oauthEnabled: true,
+      tunnelTokenReference: try SecretReference(account: "cloudflare.\(id).tunnel-token"),
+      accessTokenReference: try SecretReference(account: "cloudflare.\(id).access-token"))
+    guard ports.insert(profile.localPort).inserted,
+      let metrics = (profile.metricsPort...65_535).first(where: { !ports.contains($0) })
+    else { throw CloudflareProvisioningError.conflict }
+    profile.metricsPort = metrics
+    try profile.validate()
+    let proposed = configuration(savingCloudflareProfile: profile, in: base)
+    try proposed.validate()
+    guard try await !keychainContainsSecret(profile.accessTokenReference),
+      try await !keychainContainsSecret(profile.tunnelTokenReference)
+    else { throw CloudflareProvisioningError.conflict }
+    try Task.checkCancellation()
+    return (profile, proposed, try manifestStore.admittedDigest(for: base))
+  }
+
+  private func insertCloudflareSetup(
+    _ preview: CloudflareProvisioningPreview, customPath: String?, tunnelToken: String
+  ) async throws -> CloudflareOnboardingResult {
+    await beginCloudflareCredentialMutation(profileID: preview.tunnelName)
+    defer { endCloudflareCredentialMutation(profileID: preview.tunnelName) }
+    let (profile, proposed, digest) = try await cloudflareSetupCandidate(
+      preview, customPath: customPath)
+    let accessToken = Self.secureRandomToken()
+    var attempted: [(SecretReference, String)] = []
+    do {
+      for (reference, value) in [
+        (profile.tunnelTokenReference, tunnelToken), (profile.accessTokenReference, accessToken),
+      ] {
+        guard try await !keychainContainsSecret(reference) else {
+          throw CloudflareProvisioningError.conflict
+        }
+        try Task.checkCancellation()
+        attempted.append((reference, value))
+        try await setKeychainSecret(value, for: reference)
+      }
+      for (reference, value) in attempted {
+        guard
+          try await secretStore.valueAsynchronously(for: reference, authenticationUI: .fail)
+            == value
+        else { throw CloudflareProvisioningError.conflict }
+      }
+      await manifestStore.publicationLock.acquire()
+      defer { manifestStore.publicationLock.release() }
+      try Task.checkCancellation()
+      try activateTransportConfiguration(proposed, expectedDigest: digest)
+    } catch {
+      // Join rollback even if dismissal cancelled the save. Skip values that no longer match.
+      let restored = await Task { [attempted, secretStore] in
+        var complete = true
+        for (reference, value) in attempted.reversed() {
+          do {
+            if try await secretStore.valueAsynchronously(for: reference, authenticationUI: .fail)
+              == value
+            {
+              try await secretStore.deleteAsynchronously(reference)
+            }
+          } catch {
+            complete = false
+          }
+        }
+        return complete
+      }.value
+      guard restored else { throw CloudflareProvisioningError.storage }
+      throw error
+    }
+    cloudflareAccessCredential(profileID: profile.id, token: accessToken).replace(with: accessToken)
+    return CloudflareOnboardingResult(profile: profile, generatedAccessToken: accessToken)
+  }
+
   package func cloudflareTunnelConfigurations() throws -> [CloudflareTunnelConfiguration] {
     let configured = try manifestStore.activeConfiguration().transports.cloudflare
     return try configured.map { definition in

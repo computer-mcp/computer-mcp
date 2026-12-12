@@ -434,7 +434,8 @@ final class LiveAppControlPlane: AppControlPlane {
           connectedAt: status?.startedAt,
           lastError: status?.lastError,
           oauthEnabled: profile.oauthEnabled,
-          oauthClientAllowlist: profile.oauthClientAllowlist
+          oauthClientAllowlist: profile.oauthClientAllowlist,
+          requiresRestart: status?.requiresRestart(for: profile) ?? false
         ))
     }
     return summaries
@@ -917,6 +918,14 @@ final class LiveAppControlPlane: AppControlPlane {
           oauthClients: quick.oauthClients, verification: verifications[quick.id]))
     }
     for profile in named where profile.state == .running {
+      if profile.requiresRestart {
+        warning =
+          warning
+          ?? AppLocalization.string(
+            "The running tunnel still uses its previous address. Stop and start it in Manage Tunnels."
+          )
+        continue
+      }
       guard let url = URL(string: "https://" + profile.publicHostname + "/mcp") else { continue }
       let verification = verifications[profile.id]
       endpoints.append(

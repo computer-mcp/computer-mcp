@@ -1824,6 +1824,8 @@
 	<string>Resolved folder: %@</string>
 	<key>Resolved registrations do not confirm a working connection. Caller permissions still apply.</key>
 	<string>Resolved registrations do not confirm a working connection. Caller permissions still apply.</string>
+	<key>Restart the tunnel to use its new address.</key>
+	<string>Restart the tunnel to use its new address.</string>
 	<key>Restoring cloudflared…</key>
 	<string>Restoring cloudflared…</string>
 	<key>Result unknown</key>
@@ -2246,6 +2248,8 @@
 	<string>The request is correlated with the current gateway or tunnel start boundary.</string>
 	<key>The required credential is stored in Keychain or this profile does not require one.</key>
 	<string>The required credential is stored in Keychain or this profile does not require one.</string>
+	<key>The running tunnel still uses its previous address. Stop and start it in Manage Tunnels.</key>
+	<string>The running tunnel still uses its previous address. Stop and start it in Manage Tunnels.</string>
 	<key>The saved policy has no readable limits.</key>
 	<string>The saved policy has no readable limits.</string>
 	<key>The saved policy sets no limits for this context.</key>

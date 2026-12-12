@@ -273,6 +273,7 @@ struct CloudflareTunnelSummary: Identifiable, Sendable {
   var lastError: String?
   var oauthEnabled = false
   var oauthClientAllowlist: [String] = []
+  var requiresRestart = false
 }
 
 struct LocalMCPConnectionSummary: Sendable {

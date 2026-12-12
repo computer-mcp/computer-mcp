@@ -10,7 +10,8 @@ computer-mcp doctor --journey chatgpt --json
 ```
 
 The command exits 0 only for Ready or Verified. A blocked App connection still
-returns parseable, redacted schema-1 JSON.
+returns parseable, redacted schema-1 JSON. The Cloudflare journey checks
+named tunnels. For Quick, check the selected address on **Cloudflare**.
 
 ## App Does Not Start
 
@@ -174,9 +175,45 @@ Use the official local admin UI and endpoints:
 If ChatGPT asks for OAuth, recreate the integration as a Tunnel connection
 instead of pasting the OpenAI-hosted Tunnel endpoint as a Server URL.
 
+## Cloudflare connection problems
+
+- **No address appears.** Open **Advanced → cloudflared**. If a custom
+  executable moved, select it again or click **Reset path**. For a saved
+  named tunnel, check its path under **Edit** and click **Run Diagnostics**.
+  Check the public hostname route and local origin port.
+- **401 from the MCP server.** Check the full URL including `/mcp`. After a
+  Quick restart, replace the URL and sign in again or copy a fresh header
+  value. For a named tunnel, use the Computer MCP Access Token in the
+  [Authorization header](CloudflareRunbook.md#consumer-authentication).
+  The Cloudflare tunnel token is for `cloudflared` only. If revoked, replace
+  it in **Edit** and restart the tunnel.
+- **405 on Quick.** A session GET for SSE is unsupported. Use a client that
+  accepts JSON replies to POST or switch to a named tunnel.
+- **No sign-in request.** Check [account availability](CloudflareRunbook.md#connect-a-client)
+  and the connection's [OAuth settings](CloudflareRunbook.md#oauth-client-pairing).
+  A named tunnel must forward discovery and OAuth routes with the public
+  Host intact. Check any Cloudflare Access policy. Restart sign-in for an
+  expired pairing code. Deny an unexpected request.
+- **Address ready but waiting for a call.** Check the selected hostname and
+  ask the client to run `system.time`. Inspect **Audit Log** for a completed
+  call since this tunnel started. Review any pending request in
+  **Privacy & Security** and ask the client to retry after approval.
+
+### Domain setup stopped
+
+If the Cloudflare device code expired, sign in again. If no domain appears,
+check the selected account and its zone permissions. If sign-out needs
+attention, review the device authorization in Cloudflare.
+
+For a partial setup, [review the same route](CloudflareRunbook.md#use-your-own-domain)
+and compare the saved IDs with Cloudflare before resuming. Leave existing
+DNS records in place. If setup finished but startup failed, use the saved
+connection under **Cloudflare named tunnel**.
+
 ## Provider Is Unavailable
 
-Open **Providers** and run Doctor. Optional providers do not block the gateway.
+Open **Tool Providers** and click **Run Diagnostics**. Optional providers
+do not block the gateway.
 Confirm the executable is available in the App launch environment, not only an
 interactive shell.
 
@@ -205,11 +242,11 @@ files. Runtime-specific diagnosis belongs to the plugin; see the [Codex plugin](
 ## Computer Use Is Denied
 
 Open **Privacy & Security**. Review the calling principal’s **Screen** permission
-for observation and **Desktop control** permission for actions. A missing grant
+for observation and **Desktop Control** permission for actions. A missing grant
 creates an owner request; an explicit denial must be changed by the owner. Also
-grant Accessibility or Screen Recording to the signed
-`Computer MCP.app` with the local **Request Access** action, complete the
-highlighted step in System Settings, then relaunch if macOS requires it. The
+check **This Mac** on the same page. Click **Open System Settings** for
+Accessibility or Screen Recording, grant access to the signed
+`Computer MCP.app` and relaunch if macOS requires it. The
 App automatically rechecks the permission while the guide is visible. Remote
 calls never trigger TCC prompts.
 

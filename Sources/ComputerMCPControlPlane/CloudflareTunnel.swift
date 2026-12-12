@@ -32,6 +32,12 @@ extension CloudflareTunnelConfiguration {
   }
 }
 
+extension CloudflareTunnelStatus {
+  package func requiresRestart(for profile: CloudflareTunnelConfiguration) -> Bool {
+    state == .running && publicURL != profile.mcpURL?.absoluteString
+  }
+}
+
 extension AppControlPlaneService {
   package func makeCloudflareProvisioning(customPath: String?) async throws
     -> CloudflareProvisioning
@@ -334,6 +340,8 @@ extension AppControlPlaneService {
     let profiles = (try? cloudflareTunnelConfigurations()) ?? []
     return profiles.map { profile in
       if let runtime = cloudflareRuntimes[profile.id] {
+        // A manifest publication can change the next launch without replacing this listener.
+        let profile = runtime.profile
         let running = runtime.process?.isRunning == true
         let exitedBeforeCleanupStarted = runtime.state == .running && !running
         return CloudflareTunnelStatus(

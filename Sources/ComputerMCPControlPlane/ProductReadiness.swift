@@ -403,7 +403,7 @@ package enum ProductReadinessEvaluator {
       )
       checks.append(credentials)
       blocked = blocked || credentials.status == .fail
-      checks.append(cloudflareTunnelStateCheck(tunnel.status))
+      checks.append(cloudflareTunnelStateCheck(tunnel))
       checks.append(projectCheck(count: input.projectCount))
       verifiedRequest = verifiedCloudflareRequest(tunnel, input: input)
     }
@@ -610,9 +610,19 @@ package enum ProductReadinessEvaluator {
   }
 
   private static func cloudflareTunnelStateCheck(
-    _ status: CloudflareTunnelStatus
+    _ tunnel: CloudflareTunnelReadinessInput
   ) -> ProductReadinessCheck {
-    tunnelStateCheck(
+    let status = tunnel.status
+    if status.requiresRestart(for: tunnel.configuration) {
+      return ProductReadinessCheck(
+        id: "cloudflare.tunnel_running", status: .fail, required: true,
+        summary: "Restart the tunnel to use its new address.",
+        detail:
+          "The running tunnel still uses its previous address. Stop and start it in Manage Tunnels.",
+        nextAction: ProductReadinessNextAction(
+          kind: .openApp, label: "Manage Tunnels", redactedTarget: "cloudflare"))
+    }
+    return tunnelStateCheck(
       id: "cloudflare.tunnel_running",
       state: status.state.rawValue,
       running: status.state == .running,
@@ -749,11 +759,14 @@ extension AppControlPlaneService {
     }
     for profile in try cloudflareTunnelConfigurations() {
       guard let runtime = cloudflareRuntimes[profile.id], runtime.state == .running,
-        runtime.process?.isRunning == true, let start = runtime.startedAt
+        runtime.profile.mcpURL == profile.mcpURL, runtime.process?.isRunning == true,
+        let start = runtime.startedAt
       else { continue }
       let grants =
         profile.oauthEnabled
         ? try await oauthServer(for: profile).grants(approver: .localApp) : []
+      guard cloudflareRuntimes[profile.id]?.startedAt == start, runtime.process?.isRunning == true
+      else { continue }
       let principals = CloudflarePrincipals(
         bearer: cloudflareAccessCredentials[profile.id]?.currentPrincipalID,
         profile: profile.gatewayProfile, grants: grants, resource: profile.mcpURL?.absoluteString,

@@ -1,6 +1,8 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Restart the tunnel to use its new address." : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Restart the tunnel to use its new address."}}, "zh-Hans" : {"stringUnit" : {"state" : "translated", "value" : "重新启动隧道以使用新地址。"}}}},
+    "The running tunnel still uses its previous address. Stop and start it in Manage Tunnels." : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "The running tunnel still uses its previous address. Stop and start it in Manage Tunnels."}}, "zh-Hans" : {"stringUnit" : {"state" : "translated", "value" : "正在运行的隧道仍使用原地址。请前往“管理隧道”，先停止再启动此隧道。"}}}},
     "Antigravity" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Antigravity"}}, "zh-Hans" : {"stringUnit" : {"state" : "translated", "value" : "Antigravity 客户端"}}}},
     "Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth." : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth."}}, "zh-Hans" : {"stringUnit" : {"state" : "translated", "value" : "在本机应用、命令行或 IDE 中添加 MCP 地址，然后通过 OAuth 登录。"}}}},
     "Setup Guide" : {"localizations" : {"en" : {"stringUnit" : {"state" : "translated", "value" : "Setup Guide"}}, "zh-Hans" : {"stringUnit" : {"state" : "translated", "value" : "设置指南"}}}},

@@ -1824,6 +1824,8 @@
 	<string>已解析文件夹：%@</string>
 	<key>Resolved registrations do not confirm a working connection. Caller permissions still apply.</key>
 	<string>解析成功不代表连接可用。调用方仍须具备相应权限。</string>
+	<key>Restart the tunnel to use its new address.</key>
+	<string>重新启动隧道以使用新地址。</string>
 	<key>Restoring cloudflared…</key>
 	<string>正在恢复旧版 cloudflared…</string>
 	<key>Result unknown</key>
@@ -2246,6 +2248,8 @@
 	<string>该请求已与当前网关或隧道的启动边界关联。</string>
 	<key>The required credential is stored in Keychain or this profile does not require one.</key>
 	<string>所需凭据已存储在钥匙串中，或此配置方案不需要凭据。</string>
+	<key>The running tunnel still uses its previous address. Stop and start it in Manage Tunnels.</key>
+	<string>正在运行的隧道仍使用原地址。请前往“管理隧道”，先停止再启动此隧道。</string>
 	<key>The saved policy has no readable limits.</key>
 	<string>已保存的策略没有可读取的限制。</string>
 	<key>The saved policy sets no limits for this context.</key>

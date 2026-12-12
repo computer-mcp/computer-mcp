@@ -296,20 +296,9 @@ extension SkillsToolProvider {
     let formats = try structured.markdownFrontmatterFormats(requestedFormat)
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
-
-    let content = try readSkillContent(file, maxBytes: maxBytes)
-    guard content.validUTF8, let text = content.content else {
-      throw GatewayToolError.invalidArguments(
-        "Skill Markdown file is not valid UTF-8: \(relativePath)")
-    }
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
+    let (content, text) = try readSkillMarkdown(
+      file, relativePath: relativePath, maxBytes: maxBytes)
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     guard let firstLine = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines),
       let opening = structured.markdownFrontmatterOpening(firstLine, allowedFormats: formats)
@@ -527,14 +516,7 @@ extension SkillsToolProvider {
     }
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
 
     let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
     let content = try readSkillFileContent(file, maxBytes: maxBytes, encoding: encoding)
@@ -584,14 +566,7 @@ extension SkillsToolProvider {
     var totalBytesRead = 0
     var truncatedCount = 0
     for relativePath in paths {
-      let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-      var isDirectory = ObjCBool(false)
-      guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-        throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-      }
-      guard !isDirectory.boolValue else {
-        throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-      }
+      let file = try requireSkillFile(skill: skill, relativePath: relativePath)
 
       let attributes = try? FileManager.default.attributesOfItem(atPath: file.path)
       let content = try readSkillFileContent(file, maxBytes: maxBytes, encoding: encoding)
@@ -804,14 +779,7 @@ extension SkillsToolProvider {
     }
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
 
     let handle = try AuthorizedFileReader(url: file)
     defer {
@@ -894,111 +862,19 @@ extension SkillsToolProvider {
     }
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
-
-    let content = try readSkillContent(file, maxBytes: maxBytes)
-    guard content.validUTF8, let text = content.content else {
-      throw GatewayToolError.invalidArguments(
-        "Skill Markdown file is not valid UTF-8: \(relativePath)")
-    }
-
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    var insideFence = false
-    var matchCount = 0
-    var selectedHeading: FileOutlineItem?
-    var selectedStartIndex: Int?
-    var selectedEndIndex: Int?
-    var followingHeading: FileOutlineItem?
-
-    for (index, line) in lines.enumerated() {
-      let trimmed = line.trimmingCharacters(in: .whitespaces)
-      if structured.markdownFenceToggleLine(trimmed) {
-        insideFence.toggle()
-        continue
-      }
-      guard !insideFence, let item = markdownHeading(trimmed, lineNumber: index + 1),
-        item.kind == "heading", let itemLevel = item.level
-      else {
-        continue
-      }
-
-      if let selectedStartIndex, selectedEndIndex == nil,
-        let selectedLevel = selectedHeading?.level,
-        index > selectedStartIndex,
-        itemLevel <= selectedLevel
-      {
-        selectedEndIndex = index
-        followingHeading = item
-      }
-
-      if item.name == heading && (level == nil || itemLevel == level) {
-        matchCount += 1
-        if matchCount == occurrence {
-          selectedHeading = item
-          selectedStartIndex = index
-        }
-      }
-    }
-
-    guard let selectedHeading, let selectedStartIndex else {
-      return .object([
-        "operation": .string("skills.section"),
-        "root_id": .string(skill.root.id),
-        "name": .string(skill.name),
-        "directory_name": .string(skill.directoryName),
-        "path": .string(relativePath),
-        "absolute_path": .string(file.path),
-        "skill_directory_path": .string(skill.directoryURL.path),
-        "encoding": .string("utf-8"),
-        "heading": .string(heading),
-        "level": level.map { .integer(Int64($0)) } ?? .null,
-        "occurrence": .integer(Int64(occurrence)),
-        "include_heading": .bool(includeHeading),
-        "max_bytes": .integer(Int64(maxBytes)),
-        "max_section_bytes": .integer(Int64(maxSectionBytes)),
-        "bytes_scanned": .integer(Int64(content.bytesRead)),
-        "file_truncated": .bool(content.truncated),
-        "match_count": .integer(Int64(matchCount)),
-        "matched": .bool(false),
-        "failure": .object([
-          "reason": .string("missing_heading")
-        ]),
-        "section": .null,
-        "describe_context": skillDescribeContext(skill),
-        "validate_context": skillValidateContext(skill),
-        "files_context": skillFilesContext(skill),
-        "frontmatter_context": skillFrontmatterContext(skill, path: relativePath),
-        "outline_context": skillOutlineContext(skill, path: relativePath),
-        "read_file_context": skillReadFileContext(skill, path: relativePath),
-        "tables_context": skillTablesContext(skill, path: relativePath),
-        "links_context": skillLinksContext(skill, path: relativePath),
-        "link_check_context": skillLinkCheckContext(skill, path: relativePath),
-      ])
-    }
-
-    let endIndex = selectedEndIndex ?? lines.count
-    let contentStartIndex = includeHeading ? selectedStartIndex : selectedStartIndex + 1
-    let selectedLines =
-      contentStartIndex < endIndex ? Array(lines[contentStartIndex..<endIndex]) : []
-    let rawSection = selectedLines.joined(separator: "\n")
-    let rawSectionData = Data(rawSection.utf8)
-    let sectionData =
-      rawSectionData.count > maxSectionBytes
-      ? Data(rawSectionData.prefix(maxSectionBytes)) : rawSectionData
-    let sectionContentTruncated = rawSectionData.count > sectionData.count
-    let sectionMayBeTruncated = content.truncated && selectedEndIndex == nil
-    let startLine = selectedLines.isEmpty ? selectedHeading.line : contentStartIndex + 1
-    let endLine =
-      selectedLines.isEmpty ? selectedHeading.line : contentStartIndex + selectedLines.count
-
-    return .object([
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
+    let (content, text) = try readSkillMarkdown(
+      file, relativePath: relativePath, maxBytes: maxBytes)
+    let section = structured.markdownSectionInContent(
+      text,
+      heading: heading,
+      level: level,
+      occurrence: occurrence,
+      includeHeading: includeHeading,
+      maxSectionBytes: maxSectionBytes,
+      fileTruncated: content.truncated
+    )
+    var result: [String: JSONValue] = [
       "operation": .string("skills.section"),
       "root_id": .string(skill.root.id),
       "name": .string(skill.name),
@@ -1015,22 +891,6 @@ extension SkillsToolProvider {
       "max_section_bytes": .integer(Int64(maxSectionBytes)),
       "bytes_scanned": .integer(Int64(content.bytesRead)),
       "file_truncated": .bool(content.truncated),
-      "match_count": .integer(Int64(matchCount)),
-      "matched": .bool(true),
-      "failure": .null,
-      "matched_heading": selectedHeading.json,
-      "following_heading": followingHeading?.json ?? .null,
-      "section": .object([
-        "start_line": .integer(Int64(startLine)),
-        "end_line": .integer(Int64(endLine)),
-        "heading_line": .integer(Int64(selectedHeading.line)),
-        "line_count": .integer(Int64(selectedLines.count)),
-        "content_bytes": .integer(Int64(rawSectionData.count)),
-        "returned_content_bytes": .integer(Int64(sectionData.count)),
-        "content_truncated": .bool(sectionContentTruncated),
-        "section_may_be_truncated": .bool(sectionMayBeTruncated),
-        "content": .string(String(decoding: sectionData, as: UTF8.self)),
-      ]),
       "describe_context": skillDescribeContext(skill),
       "validate_context": skillValidateContext(skill),
       "files_context": skillFilesContext(skill),
@@ -1040,7 +900,9 @@ extension SkillsToolProvider {
       "tables_context": skillTablesContext(skill, path: relativePath),
       "links_context": skillLinksContext(skill, path: relativePath),
       "link_check_context": skillLinkCheckContext(skill, path: relativePath),
-    ])
+    ]
+    result.merge(section.fields) { current, _ in current }
+    return .object(result)
   }
 
   internal func skillsTables(arguments object: [String: JSONValue]) throws -> JSONValue {
@@ -1061,20 +923,9 @@ extension SkillsToolProvider {
     }
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
-
-    let content = try readSkillContent(file, maxBytes: maxBytes)
-    guard content.validUTF8, let text = content.content else {
-      throw GatewayToolError.invalidArguments(
-        "Skill Markdown file is not valid UTF-8: \(relativePath)")
-    }
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
+    let (content, text) = try readSkillMarkdown(
+      file, relativePath: relativePath, maxBytes: maxBytes)
 
     let tables = structured.markdownTablesInContent(text, includeCodeBlocks: includeCodeBlocks)
     let returnedTables = Array(tables.prefix(maxTables))
@@ -1134,20 +985,9 @@ extension SkillsToolProvider {
     }
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
-
-    let content = try readSkillContent(file, maxBytes: maxBytes)
-    guard content.validUTF8, let text = content.content else {
-      throw GatewayToolError.invalidArguments(
-        "Skill Markdown file is not valid UTF-8: \(relativePath)")
-    }
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
+    let (content, text) = try readSkillMarkdown(
+      file, relativePath: relativePath, maxBytes: maxBytes)
 
     let links = structured.markdownLinksInContent(
       text,
@@ -1334,14 +1174,7 @@ extension SkillsToolProvider {
     }
 
     let skill = try resolveSkill(name: name, rootID: rootID)
-    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
-    var isDirectory = ObjCBool(false)
-    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
-      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
-    }
-    guard !isDirectory.boolValue else {
-      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
-    }
+    let file = try requireSkillFile(skill: skill, relativePath: relativePath)
 
     let handle = try AuthorizedFileReader(url: file)
     defer {
@@ -1363,56 +1196,19 @@ extension SkillsToolProvider {
       includeAutolinks: includeAutolinks,
       includeCodeBlocks: includeCodeBlocks
     )
-    let definitions = structured.markdownReferenceDefinitions(links)
-    let linksToCheck = links.filter {
-      includeReferenceDefinitions || $0.kind != "reference_definition"
+    let checks = structured.markdownLinkCheckFields(
+      links,
+      sourceURL: file,
+      includeReferenceDefinitions: includeReferenceDefinitions,
+      checkFragments: checkFragments,
+      maxLinks: maxLinks,
+      maxTargetBytes: maxTargetBytes,
+      fileTruncated: fileTruncated
+    ) { link -> SkillMarkdownLinkTargetInfo? in
+      guard let destination = link.destination, !destination.isEmpty else { return nil }
+      return skillMarkdownLinkTarget(destination: destination, sourceURL: file, skill: skill)
     }
-
-    var checks: [SkillMarkdownLinkCheckResult] = []
-    var okCount = 0
-    var brokenCount = 0
-    var uncheckedCount = 0
-    var localCount = 0
-    var externalCount = 0
-    var fragmentCount = 0
-    var targetTruncatedCount = 0
-
-    for link in linksToCheck {
-      let result = skillMarkdownLinkCheckResult(
-        link: link,
-        sourceURL: file,
-        skill: skill,
-        definitions: definitions,
-        checkFragments: checkFragments,
-        maxTargetBytes: maxTargetBytes
-      )
-      checks.append(result)
-      switch result.category {
-      case "ok":
-        okCount += 1
-      case "broken":
-        brokenCount += 1
-      default:
-        uncheckedCount += 1
-      }
-      if result.isLocal {
-        localCount += 1
-      }
-      if result.isExternal {
-        externalCount += 1
-      }
-      if result.hasFragment {
-        fragmentCount += 1
-      }
-      if result.targetTruncated {
-        targetTruncatedCount += 1
-      }
-    }
-
-    let returnedChecks = Array(checks.prefix(maxLinks))
-    let resultTruncated = checks.count > returnedChecks.count
-
-    return .object([
+    var result: [String: JSONValue] = [
       "operation": .string("skills.link_check"),
       "root_id": .string(skill.root.id),
       "name": .string(skill.name),
@@ -1431,19 +1227,6 @@ extension SkillsToolProvider {
       "max_target_bytes": .integer(Int64(maxTargetBytes)),
       "bytes_scanned": .integer(Int64(contentData.count)),
       "file_truncated": .bool(fileTruncated),
-      "check_count": .integer(Int64(checks.count)),
-      "returned_count": .integer(Int64(returnedChecks.count)),
-      "ok_count": .integer(Int64(okCount)),
-      "broken_count": .integer(Int64(brokenCount)),
-      "unchecked_count": .integer(Int64(uncheckedCount)),
-      "local_count": .integer(Int64(localCount)),
-      "external_count": .integer(Int64(externalCount)),
-      "fragment_count": .integer(Int64(fragmentCount)),
-      "target_truncated_count": .integer(Int64(targetTruncatedCount)),
-      "reference_definition_count": .integer(Int64(definitions.count)),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(fileTruncated || resultTruncated || targetTruncatedCount > 0),
-      "checks": .array(returnedChecks.map(\.json)),
       "describe_context": skillDescribeContext(skill),
       "validate_context": skillValidateContext(skill),
       "files_context": skillFilesContext(skill),
@@ -1453,304 +1236,9 @@ extension SkillsToolProvider {
       "section_context": skillSectionContext(skill, path: relativePath),
       "tables_context": skillTablesContext(skill, path: relativePath),
       "links_context": skillLinksContext(skill, path: relativePath),
-    ])
-  }
-
-  private func skillMarkdownLinkCheckResult(
-    link: MarkdownLinkInfo,
-    sourceURL: URL,
-    skill: SkillInfo,
-    definitions: [String: MarkdownLinkInfo],
-    checkFragments: Bool,
-    maxTargetBytes: Int
-  ) -> SkillMarkdownLinkCheckResult {
-    var resolvedDestination = link.destination
-    var resolvedViaReferenceDefinition = false
-    var referenceDefinitionLine: Int?
-
-    if resolvedDestination == nil, link.kind == "reference_link" || link.kind == "reference_image" {
-      let key = structured.markdownReferenceKey(link.referenceLabel ?? link.label ?? "")
-      if let definition = definitions[key] {
-        resolvedDestination = definition.destination
-        resolvedViaReferenceDefinition = true
-        referenceDefinitionLine = definition.line
-      } else {
-        return SkillMarkdownLinkCheckResult(
-          link: link,
-          resolvedDestination: nil,
-          resolvedViaReferenceDefinition: false,
-          referenceDefinitionLine: nil,
-          status: "missing_reference_definition",
-          category: "broken",
-          issue: "Reference link has no matching reference definition.",
-          target: nil
-        )
-      }
-    }
-
-    guard let destination = resolvedDestination, !destination.isEmpty else {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "empty_destination",
-        category: "broken",
-        issue: "Link destination is empty.",
-        target: nil
-      )
-    }
-
-    let target = skillMarkdownLinkTarget(
-      destination: destination, sourceURL: sourceURL, skill: skill)
-    switch target.kind {
-    case "url", "email":
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: destination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "external_unchecked",
-        category: "unchecked",
-        issue: "External destinations are not fetched by the gateway.",
-        target: target,
-        isExternal: true
-      )
-
-    case "empty":
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: destination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "empty_destination",
-        category: "broken",
-        issue: "Link destination is empty.",
-        target: target
-      )
-
-    case "fragment", "relative_path", "absolute_path":
-      guard target.targetInsideSkill == true, let targetPath = target.targetPath else {
-        return SkillMarkdownLinkCheckResult(
-          link: link,
-          resolvedDestination: destination,
-          resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-          referenceDefinitionLine: referenceDefinitionLine,
-          status: "outside_skill",
-          category: "broken",
-          issue: "Local link target is outside the selected skill directory.",
-          target: target,
-          isLocal: true
-        )
-      }
-      return skillMarkdownLocalLinkCheckResult(
-        link: link,
-        resolvedDestination: destination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        target: target,
-        targetURL: URL(fileURLWithPath: targetPath),
-        fragment: target.fragment,
-        checkFragments: checkFragments,
-        maxTargetBytes: maxTargetBytes
-      )
-
-    default:
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: destination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "external_unchecked",
-        category: "unchecked",
-        issue: "Unsupported Markdown target kind: \(target.kind)",
-        target: target
-      )
-    }
-  }
-
-  private func skillMarkdownLocalLinkCheckResult(
-    link: MarkdownLinkInfo,
-    resolvedDestination: String,
-    resolvedViaReferenceDefinition: Bool,
-    referenceDefinitionLine: Int?,
-    target: SkillMarkdownLinkTargetInfo,
-    targetURL: URL,
-    fragment: String?,
-    checkFragments: Bool,
-    maxTargetBytes: Int
-  ) -> SkillMarkdownLinkCheckResult {
-    var isDirectory = ObjCBool(false)
-    let exists = FileManager.default.fileExists(atPath: targetURL.path, isDirectory: &isDirectory)
-    guard exists else {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "missing_target",
-        category: "broken",
-        issue: "Local link target does not exist.",
-        target: target,
-        targetExists: false,
-        isLocal: true,
-        hasFragment: fragment != nil
-      )
-    }
-
-    guard let fragment else {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "ok",
-        category: "ok",
-        issue: nil,
-        target: target,
-        targetExists: true,
-        targetIsDirectory: isDirectory.boolValue,
-        isLocal: true
-      )
-    }
-
-    if fragment.isEmpty {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "ok",
-        category: "ok",
-        issue: nil,
-        target: target,
-        targetExists: true,
-        targetIsDirectory: isDirectory.boolValue,
-        isLocal: true,
-        hasFragment: true,
-        fragmentChecked: false
-      )
-    }
-
-    guard checkFragments else {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "fragment_unchecked",
-        category: "unchecked",
-        issue: "Fragment checking is disabled.",
-        target: target,
-        targetExists: true,
-        targetIsDirectory: isDirectory.boolValue,
-        isLocal: true,
-        hasFragment: true,
-        fragmentChecked: false
-      )
-    }
-
-    guard !isDirectory.boolValue, outlineLanguage(for: targetURL) == "markdown" else {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "fragment_unchecked",
-        category: "unchecked",
-        issue: "Fragments are checked only for Markdown file targets.",
-        target: target,
-        targetExists: true,
-        targetIsDirectory: isDirectory.boolValue,
-        isLocal: true,
-        hasFragment: true,
-        fragmentChecked: false
-      )
-    }
-
-    let scan: MarkdownAnchorScanResult
-    do {
-      scan = try structured.markdownAnchorScan(url: targetURL, maxBytes: maxTargetBytes)
-    } catch {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "fragment_unchecked",
-        category: "unchecked",
-        issue: "Unable to read Markdown target for fragment checking.",
-        target: target,
-        targetExists: true,
-        targetIsDirectory: false,
-        isLocal: true,
-        hasFragment: true,
-        fragmentChecked: false
-      )
-    }
-
-    let normalizedFragment = structured.markdownAnchorKey(fragment)
-    let fragmentFound = scan.anchors.contains(normalizedFragment)
-    if fragmentFound {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "ok",
-        category: "ok",
-        issue: nil,
-        target: target,
-        targetExists: true,
-        targetIsDirectory: false,
-        isLocal: true,
-        hasFragment: true,
-        fragmentChecked: true,
-        fragmentFound: true,
-        targetBytesScanned: scan.bytesScanned,
-        targetTruncated: scan.truncated
-      )
-    }
-
-    if scan.truncated {
-      return SkillMarkdownLinkCheckResult(
-        link: link,
-        resolvedDestination: resolvedDestination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        status: "fragment_unchecked",
-        category: "unchecked",
-        issue: "Markdown target was truncated before the fragment was found.",
-        target: target,
-        targetExists: true,
-        targetIsDirectory: false,
-        isLocal: true,
-        hasFragment: true,
-        fragmentChecked: true,
-        fragmentFound: false,
-        targetBytesScanned: scan.bytesScanned,
-        targetTruncated: true
-      )
-    }
-
-    return SkillMarkdownLinkCheckResult(
-      link: link,
-      resolvedDestination: resolvedDestination,
-      resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-      referenceDefinitionLine: referenceDefinitionLine,
-      status: "missing_fragment",
-      category: "broken",
-      issue: "Markdown fragment was not found in the target file.",
-      target: target,
-      targetExists: true,
-      targetIsDirectory: false,
-      isLocal: true,
-      hasFragment: true,
-      fragmentChecked: true,
-      fragmentFound: false,
-      targetBytesScanned: scan.bytesScanned,
-      targetTruncated: false
-    )
+    ]
+    result.merge(checks) { current, _ in current }
+    return .object(result)
   }
 
   private func skillMarkdownLinkTarget(
@@ -2139,6 +1627,17 @@ extension SkillsToolProvider {
     child == parent || child.hasPrefix(parent.hasSuffix("/") ? parent : "\(parent)/")
   }
 
+  private func readSkillMarkdown(_ file: URL, relativePath: String, maxBytes: Int) throws
+    -> (content: SkillContent, text: String)
+  {
+    let content = try readSkillContent(file, maxBytes: maxBytes)
+    guard content.validUTF8, let text = content.content else {
+      throw GatewayToolError.invalidArguments(
+        "Skill Markdown file is not valid UTF-8: \(relativePath)")
+    }
+    return (content, text)
+  }
+
   private func readSkillContent(_ url: URL, maxBytes: Int) throws -> SkillContent {
     let handle = try AuthorizedFileReader(url: url)
     defer {
@@ -2229,6 +1728,18 @@ extension SkillsToolProvider {
       validUTF8: utf8Content != nil,
       encoding: outputEncoding
     )
+  }
+
+  private func requireSkillFile(skill: SkillInfo, relativePath: String) throws -> URL {
+    let file = try resolveSkillFilePath(skill: skill, relativePath: relativePath)
+    var isDirectory = ObjCBool(false)
+    guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory) else {
+      throw GatewayToolError.invalidArguments("Unknown skill file: \(relativePath)")
+    }
+    guard !isDirectory.boolValue else {
+      throw GatewayToolError.invalidArguments("Skill path is a directory: \(relativePath)")
+    }
+    return file
   }
 
   private func resolveSkillFilePath(skill: SkillInfo, relativePath: String) throws -> URL {
@@ -2826,65 +2337,22 @@ extension SkillsToolProvider {
   }
 }
 
-private struct SkillMarkdownLinkCheckResult {
-  var link: MarkdownLinkInfo
-  var resolvedDestination: String?
-  var resolvedViaReferenceDefinition: Bool
-  var referenceDefinitionLine: Int?
-  var status: String
-  var category: String
-  var issue: String?
-  var target: SkillMarkdownLinkTargetInfo?
-  var targetExists: Bool?
-  var targetIsDirectory: Bool?
-  var isLocal = false
-  var isExternal = false
-  var hasFragment = false
-  var fragmentChecked: Bool?
-  var fragmentFound: Bool?
-  var targetBytesScanned: Int?
-  var targetTruncated = false
-
-  var json: JSONValue {
-    var targetObject = target?.json.objectValue ?? [:]
-    targetObject["exists"] = targetExists.map(JSONValue.bool) ?? .null
-    targetObject["is_directory"] = targetIsDirectory.map(JSONValue.bool) ?? .null
-    targetObject["fragment_checked"] = fragmentChecked.map(JSONValue.bool) ?? .null
-    targetObject["fragment_found"] = fragmentFound.map(JSONValue.bool) ?? .null
-    targetObject["target_bytes_scanned"] =
-      targetBytesScanned.map { .integer(Int64($0)) } ?? .null
-    targetObject["target_truncated"] = .bool(targetTruncated)
-
-    return .object([
-      "line": .integer(Int64(link.line)),
-      "kind": .string(link.kind),
-      "label": link.label.map(JSONValue.string) ?? .null,
-      "reference_label": link.referenceLabel.map(JSONValue.string) ?? .null,
-      "destination": link.destination.map(JSONValue.string) ?? .null,
-      "resolved_destination": resolvedDestination.map(JSONValue.string) ?? .null,
-      "resolved_via_reference_definition": .bool(resolvedViaReferenceDefinition),
-      "reference_definition_line": referenceDefinitionLine.map { .integer(Int64($0)) } ?? .null,
-      "title": link.title.map(JSONValue.string) ?? .null,
-      "raw": .string(link.raw),
-      "is_image": .bool(link.isImage),
-      "status": .string(status),
-      "category": .string(category),
-      "issue": issue.map(JSONValue.string) ?? .null,
-      "is_local": .bool(isLocal),
-      "is_external": .bool(isExternal),
-      "has_fragment": .bool(hasFragment),
-      "target": target == nil ? .null : .object(targetObject),
-    ])
-  }
-}
-
-private struct SkillMarkdownLinkTargetInfo {
+private struct SkillMarkdownLinkTargetInfo: MarkdownLinkCheckTarget {
   var kind: String
   var scheme: String? = nil
   var fragment: String? = nil
   var targetPath: String? = nil
   var targetSkillRelativePath: String? = nil
   var targetInsideSkill: Bool? = nil
+
+  func localDestination(sourceURL: URL) -> MarkdownLocalDestination {
+    guard targetInsideSkill == true, let targetPath else {
+      return .outside(
+        status: "outside_skill", issue: "Local link target is outside the selected skill directory."
+      )
+    }
+    return .contained(URL(fileURLWithPath: targetPath))
+  }
 
   var json: JSONValue {
     .object([

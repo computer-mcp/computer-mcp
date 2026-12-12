@@ -1788,144 +1788,99 @@ extension ProjectToolProvider {
     isEnvKeyFirstScalar(scalar) || (scalar.value >= 48 && scalar.value <= 57)
   }
 
-  internal func collectProjectDependencyFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
+  // Resolve and count every child before filtering. The first entry or match over its
+  // respective limit determines which truncation flag is set.
+  private func collectProjectEntries<Entry>(
+    _ scan: ProjectFileScan,
     maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    dependencyFiles: inout [ProjectDependencyFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
+    skipDirectory: (String) -> Bool,
+    includeHiddenEntry: (String, FileInfo) -> Bool,
+    match: (String, FileInfo, _ isRoot: Bool) -> Entry?
+  ) throws -> ProjectFileInventory<Entry> {
+    var inventory = ProjectFileInventory<Entry>(scan: scan)
 
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let info = try projectScope.fileInfo(url: child)
-
-      if name.hasPrefix("."), !includeHidden {
-        if info.type == "directory" {
-          continue
-        }
-        if dependencyFileDescriptor(for: name) == nil {
-          continue
-        }
-      }
-
-      if let descriptor = dependencyFileDescriptor(for: name) {
-        guard dependencyFiles.count < maxResults else {
-          resultTruncated = true
+    func walk(_ directory: URL, depth: Int) throws {
+      for child in try sortedDirectoryChildren(directory, includeHidden: true) {
+        guard inventory.scannedEntries < scan.maxScanEntries else {
+          inventory.scanTruncated = true
           return
         }
-        dependencyFiles.append(
-          ProjectDependencyFileInfo(
-            info: info,
-            ecosystem: descriptor.ecosystem,
-            role: descriptor.role
-          ))
-      }
 
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectDependencyFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          dependencyFiles: &dependencyFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
-        )
+        inventory.scannedEntries += 1
+        let name = child.lastPathComponent
+        let info = try projectScope.fileInfo(url: child)
+        if info.type == "directory", skipDirectory(name) {
+          continue
+        }
+        if name.hasPrefix("."), !scan.includeHidden, !includeHiddenEntry(name, info) {
+          continue
+        }
+
+        if let entry = match(name, info, false) {
+          guard inventory.files.count < maxResults else {
+            inventory.resultTruncated = true
+            return
+          }
+          inventory.files.append(entry)
+        }
+
+        if info.type == "directory", depth < scan.maxDepth {
+          try walk(child, depth: depth + 1)
+          if inventory.scanTruncated || inventory.resultTruncated {
+            return
+          }
+        }
       }
     }
+
+    let rootInfo = try projectScope.fileInfo(url: scan.root)
+    if rootInfo.type == "directory" {
+      try walk(scan.root, depth: 0)
+    } else if let entry = match(scan.root.lastPathComponent, rootInfo, true) {
+      inventory.files.append(entry)
+    }
+    return inventory
   }
 
-  internal func collectProjectRootDependencyFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    dependencyFiles: inout [ProjectDependencyFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
+  private func collectProjectFiles<File>(
+    _ scan: ProjectFileScan,
+    skipDirectory: (String) -> Bool = { _ in false },
+    alwaysIncludedNames: Set<String> = [],
+    allowNonFileRoot: Bool = false,
+    match: (FileInfo) -> File?
+  ) throws -> ProjectFileInventory<File> {
+    try collectProjectEntries(
+      scan,
+      maxResults: scan.maxResults,
+      skipDirectory: skipDirectory,
+      includeHiddenEntry: { name, _ in alwaysIncludedNames.contains(name.lowercased()) },
+      match: { _, info, isRoot in
+        guard info.type == "file" || (isRoot && allowNonFileRoot) else { return nil }
+        return match(info)
       }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
+    )
+  }
 
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.projectRootSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        if info.type == "directory" {
-          continue
-        }
-        if dependencyFileDescriptor(for: name) == nil {
-          continue
-        }
-      }
-
-      if let descriptor = dependencyFileDescriptor(for: name) {
-        guard dependencyFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        dependencyFiles.append(
-          ProjectDependencyFileInfo(
-            info: info,
-            ecosystem: descriptor.ecosystem,
-            role: descriptor.role
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectRootDependencyFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          dependencyFiles: &dependencyFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+  internal func collectProjectDependencyFiles(
+    _ scan: ProjectFileScan, forProjectRoots: Bool
+  ) throws -> ProjectFileInventory<ProjectDependencyFileInfo> {
+    // Dependency markers match by name, including directories and hidden non-directory entries.
+    try collectProjectEntries(
+      scan,
+      maxResults: forProjectRoots ? scan.maxResults * 10 : scan.maxResults,
+      skipDirectory: {
+        forProjectRoots && Self.projectRootSkippedDirectoryNames.contains($0.lowercased())
+      },
+      includeHiddenEntry: { _, info in info.type != "directory" },
+      match: { name, info, _ in
+        guard let descriptor = dependencyFileDescriptor(for: name) else { return nil }
+        return ProjectDependencyFileInfo(
+          info: info,
+          ecosystem: descriptor.ecosystem,
+          role: descriptor.role
         )
       }
-    }
+    )
   }
 
   internal func dependencyFileDescriptor(for name: String) -> ProjectDependencyFileDescriptor? {
@@ -1998,68 +1953,18 @@ extension ProjectToolProvider {
       .path
   }
 
-  internal func collectProjectDocumentationFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    documentationFiles: inout [ProjectDocumentationFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
+  internal func collectProjectDocumentationFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectDocumentationFileInfo>
+  {
+    try collectProjectFiles(scan, allowNonFileRoot: true) { info in
+      guard let descriptor = documentationDescriptor(for: info.projectRelativePath) else {
+        return nil
       }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let info = try projectScope.fileInfo(url: child)
-
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = documentationDescriptor(for: info.projectRelativePath)
-      {
-        guard documentationFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        documentationFiles.append(
-          ProjectDocumentationFileInfo(
-            info: info,
-            category: descriptor.category,
-            source: descriptor.source
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectDocumentationFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          documentationFiles: &documentationFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
-        )
-      }
+      return ProjectDocumentationFileInfo(
+        info: info,
+        category: descriptor.category,
+        source: descriptor.source
+      )
     }
   }
 
@@ -2096,72 +2001,20 @@ extension ProjectToolProvider {
     return nil
   }
 
-  internal func collectProjectAgentFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    agentFiles: inout [ProjectAgentFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let info = try projectScope.fileInfo(url: child)
-
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = agentFileDescriptor(for: info.projectRelativePath)
-      {
-        guard agentFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectAgentFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectAgentFileInfo>
+  {
+    try collectProjectFiles(
+      scan,
+      skipDirectory: { Self.agentFileScanSkippedDirectoryNames.contains($0) },
+      allowNonFileRoot: true,
+      match: { info in
+        guard let descriptor = agentFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        agentFiles.append(
-          ProjectAgentFileInfo(
-            info: info,
-            kind: descriptor.kind,
-            source: descriptor.source
-          ))
+        return ProjectAgentFileInfo(info: info, kind: descriptor.kind, source: descriptor.source)
       }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        guard !Self.agentFileScanSkippedDirectoryNames.contains(name) else {
-          continue
-        }
-        try collectProjectAgentFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          agentFiles: &agentFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
-        )
-      }
-    }
+    )
   }
 
   internal func agentFileDescriptor(for projectRelativePath: String)
@@ -2424,67 +2277,17 @@ extension ProjectToolProvider {
     ["md", "mdx", "txt", "rst", "adoc"].contains(ext)
   }
 
-  internal func collectProjectTestFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    testFiles: inout [ProjectTestFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let info = try projectScope.fileInfo(url: child)
-
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file", let descriptor = testFileDescriptor(for: info.projectRelativePath) {
-        guard testFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        testFiles.append(
-          ProjectTestFileInfo(
-            info: info,
-            language: descriptor.language,
-            matchSource: descriptor.matchSource,
-            style: descriptor.style
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectTestFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          testFiles: &testFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
-        )
-      }
+  internal func collectProjectTestFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectTestFileInfo>
+  {
+    try collectProjectFiles(scan) { info in
+      guard let descriptor = testFileDescriptor(for: info.projectRelativePath) else { return nil }
+      return ProjectTestFileInfo(
+        info: info,
+        language: descriptor.language,
+        matchSource: descriptor.matchSource,
+        style: descriptor.style
+      )
     }
   }
 
@@ -2565,72 +2368,21 @@ extension ProjectToolProvider {
     return nil
   }
 
-  internal func collectProjectCIFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    ciFiles: inout [ProjectCIFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.ciSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file", let descriptor = ciFileDescriptor(for: info.projectRelativePath) {
-        guard ciFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        ciFiles.append(
-          ProjectCIFileInfo(
-            info: info,
-            provider: descriptor.provider,
-            category: descriptor.category,
-            matchSource: descriptor.matchSource
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectCIFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          ciFiles: &ciFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+  internal func collectProjectCIFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectCIFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.ciSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = ciFileDescriptor(for: info.projectRelativePath) else { return nil }
+        return ProjectCIFileInfo(
+          info: info,
+          provider: descriptor.provider,
+          category: descriptor.category,
+          matchSource: descriptor.matchSource
         )
       }
-    }
+    )
   }
 
   internal func ciFileDescriptor(for projectRelativePath: String) -> ProjectCIFileDescriptor? {
@@ -2758,81 +2510,30 @@ extension ProjectToolProvider {
     return extensions.contains(((name as NSString).pathExtension).lowercased())
   }
 
-  internal func collectProjectInfraFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    infraFiles: inout [ProjectInfraFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.infraSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden,
-        !Self.infraAlwaysIncludedDirectoryNames.contains(lowercasedName)
-      {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = infraFileDescriptor(for: info.projectRelativePath)
-      {
-        guard infraFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectInfraFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectInfraFileInfo>
+  {
+    try collectProjectFiles(
+      scan,
+      skipDirectory: { Self.infraSkippedDirectoryNames.contains($0.lowercased()) },
+      alwaysIncludedNames: Self.infraAlwaysIncludedDirectoryNames,
+      match: { info in
+        guard let descriptor = infraFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        infraFiles.append(
-          ProjectInfraFileInfo(
-            info: info,
-            category: descriptor.category,
-            provider: descriptor.provider,
-            kind: descriptor.kind,
-            format: descriptor.format,
-            matchSource: descriptor.matchSource,
-            jsonReadable: descriptor.jsonReadable,
-            tomlReadable: descriptor.tomlReadable,
-            fileExtension: descriptor.fileExtension
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectInfraFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          infraFiles: &infraFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+        return ProjectInfraFileInfo(
+          info: info,
+          category: descriptor.category,
+          provider: descriptor.provider,
+          kind: descriptor.kind,
+          format: descriptor.format,
+          matchSource: descriptor.matchSource,
+          jsonReadable: descriptor.jsonReadable,
+          tomlReadable: descriptor.tomlReadable,
+          fileExtension: descriptor.fileExtension
         )
       }
-    }
+    )
   }
 
   internal func infraFileDescriptor(for projectRelativePath: String)
@@ -3023,72 +2724,23 @@ extension ProjectToolProvider {
     }
   }
 
-  internal func collectProjectConfigFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    configFiles: inout [ProjectConfigFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.configSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file", let descriptor = configFileDescriptor(for: info.projectRelativePath) {
-        guard configFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectConfigFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectConfigFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.configSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = configFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        configFiles.append(
-          ProjectConfigFileInfo(
-            info: info,
-            tool: descriptor.tool,
-            category: descriptor.category,
-            matchSource: descriptor.matchSource
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectConfigFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          configFiles: &configFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+        return ProjectConfigFileInfo(
+          info: info,
+          tool: descriptor.tool,
+          category: descriptor.category,
+          matchSource: descriptor.matchSource
         )
       }
-    }
+    )
   }
 
   internal func configFileDescriptor(for projectRelativePath: String)
@@ -3197,72 +2849,23 @@ extension ProjectToolProvider {
     return configScriptExtension(name) || ext == "json" || ext == "jsonc"
   }
 
-  internal func collectProjectIgnoreFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    ignoreFiles: inout [ProjectIgnoreFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.configSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file", let descriptor = ignoreFileDescriptor(for: info.projectRelativePath) {
-        guard ignoreFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectIgnoreFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectIgnoreFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.configSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = ignoreFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        ignoreFiles.append(
-          ProjectIgnoreFileInfo(
-            info: info,
-            provider: descriptor.provider,
-            category: descriptor.category,
-            matchSource: descriptor.matchSource
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectIgnoreFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          ignoreFiles: &ignoreFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+        return ProjectIgnoreFileInfo(
+          info: info,
+          provider: descriptor.provider,
+          category: descriptor.category,
+          matchSource: descriptor.matchSource
         )
       }
-    }
+    )
   }
 
   internal func ignoreFileDescriptor(for projectRelativePath: String)
@@ -3285,72 +2888,23 @@ extension ProjectToolProvider {
     return Self.ignoreFileDescriptors[name]
   }
 
-  internal func collectProjectAssetFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    assetFiles: inout [ProjectAssetFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.sourceSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file", let descriptor = assetFileDescriptor(for: info.projectRelativePath) {
-        guard assetFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectAssetFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectAssetFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.sourceSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = assetFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        assetFiles.append(
-          ProjectAssetFileInfo(
-            info: info,
-            category: descriptor.category,
-            subtype: descriptor.subtype,
-            fileExtension: descriptor.fileExtension
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectAssetFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          assetFiles: &assetFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+        return ProjectAssetFileInfo(
+          info: info,
+          category: descriptor.category,
+          subtype: descriptor.subtype,
+          fileExtension: descriptor.fileExtension
         )
       }
-    }
+    )
   }
 
   internal func assetFileDescriptor(for projectRelativePath: String)
@@ -3364,75 +2918,24 @@ extension ProjectToolProvider {
     return descriptor
   }
 
-  internal func collectProjectArchiveFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    archiveFiles: inout [ProjectArchiveFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.archiveSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = archiveFileDescriptor(for: info.projectRelativePath)
-      {
-        guard archiveFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectArchiveFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectArchiveFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.archiveSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = archiveFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        archiveFiles.append(
-          ProjectArchiveFileInfo(
-            info: info,
-            category: descriptor.category,
-            format: descriptor.format,
-            fileExtension: descriptor.fileExtension,
-            listSupported: descriptor.listSupported
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectArchiveFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          archiveFiles: &archiveFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+        return ProjectArchiveFileInfo(
+          info: info,
+          category: descriptor.category,
+          format: descriptor.format,
+          fileExtension: descriptor.fileExtension,
+          listSupported: descriptor.listSupported
         )
       }
-    }
+    )
   }
 
   internal func archiveFileDescriptor(for projectRelativePath: String)
@@ -3442,75 +2945,22 @@ extension ProjectToolProvider {
     return Self.archiveFileDescriptors.first { name.hasSuffix($0.suffix) }
   }
 
-  internal func collectProjectLogFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    logFiles: inout [ProjectLogFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.logSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = logFileDescriptor(for: info.projectRelativePath)
-      {
-        guard logFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        logFiles.append(
-          ProjectLogFileInfo(
-            info: info,
-            category: descriptor.category,
-            kind: descriptor.kind,
-            matchSource: descriptor.matchSource,
-            fileExtension: descriptor.fileExtension
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectLogFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          logFiles: &logFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+  internal func collectProjectLogFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectLogFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.logSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = logFileDescriptor(for: info.projectRelativePath) else { return nil }
+        return ProjectLogFileInfo(
+          info: info,
+          category: descriptor.category,
+          kind: descriptor.kind,
+          matchSource: descriptor.matchSource,
+          fileExtension: descriptor.fileExtension
         )
       }
-    }
+    )
   }
 
   internal func logFileDescriptor(for projectRelativePath: String) -> ProjectLogFileDescriptor? {
@@ -3559,78 +3009,25 @@ extension ProjectToolProvider {
     }
   }
 
-  internal func collectProjectDataFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    dataFiles: inout [ProjectDataFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.dataSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = dataFileDescriptor(for: info.projectRelativePath)
-      {
-        guard dataFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        dataFiles.append(
-          ProjectDataFileInfo(
-            info: info,
-            category: descriptor.category,
-            format: descriptor.format,
-            matchSource: descriptor.matchSource,
-            textReadable: descriptor.textReadable,
-            jsonReadable: descriptor.jsonReadable,
-            jsonLinesReadable: descriptor.jsonLinesReadable,
-            fileExtension: descriptor.fileExtension
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectDataFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          dataFiles: &dataFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+  internal func collectProjectDataFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectDataFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.dataSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = dataFileDescriptor(for: info.projectRelativePath) else { return nil }
+        return ProjectDataFileInfo(
+          info: info,
+          category: descriptor.category,
+          format: descriptor.format,
+          matchSource: descriptor.matchSource,
+          textReadable: descriptor.textReadable,
+          jsonReadable: descriptor.jsonReadable,
+          jsonLinesReadable: descriptor.jsonLinesReadable,
+          fileExtension: descriptor.fileExtension
         )
       }
-    }
+    )
   }
 
   internal func dataFileDescriptor(for projectRelativePath: String)
@@ -3663,77 +3060,26 @@ extension ProjectToolProvider {
     }
   }
 
-  internal func collectProjectSchemaFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    schemaFiles: inout [ProjectSchemaFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.schemaSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = schemaFileDescriptor(for: info.projectRelativePath)
-      {
-        guard schemaFiles.count < maxResults else {
-          resultTruncated = true
-          return
+  internal func collectProjectSchemaFiles(_ scan: ProjectFileScan) throws
+    -> ProjectFileInventory<ProjectSchemaFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.schemaSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = schemaFileDescriptor(for: info.projectRelativePath) else {
+          return nil
         }
-        schemaFiles.append(
-          ProjectSchemaFileInfo(
-            info: info,
-            category: descriptor.category,
-            schemaKind: descriptor.schemaKind,
-            format: descriptor.format,
-            matchSource: descriptor.matchSource,
-            jsonReadable: descriptor.jsonReadable,
-            fileExtension: descriptor.fileExtension
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectSchemaFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          schemaFiles: &schemaFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+        return ProjectSchemaFileInfo(
+          info: info,
+          category: descriptor.category,
+          schemaKind: descriptor.schemaKind,
+          format: descriptor.format,
+          matchSource: descriptor.matchSource,
+          jsonReadable: descriptor.jsonReadable,
+          fileExtension: descriptor.fileExtension
         )
       }
-    }
+    )
   }
 
   internal func schemaFileDescriptor(for projectRelativePath: String)
@@ -3878,77 +3224,23 @@ extension ProjectToolProvider {
     }
   }
 
-  internal func collectProjectSourceFiles(
-    directory: URL,
-    currentDepth: Int,
-    maxDepth: Int,
-    includeHidden: Bool,
-    includeTests: Bool,
-    maxResults: Int,
-    maxScanEntries: Int,
-    scannedEntries: inout Int,
-    sourceFiles: inout [ProjectSourceFileInfo],
-    scanTruncated: inout Bool,
-    resultTruncated: inout Bool
-  ) throws {
-    guard !scanTruncated, !resultTruncated else {
-      return
-    }
-
-    for child in try sortedDirectoryChildren(directory, includeHidden: true) {
-      guard !scanTruncated, !resultTruncated else {
-        return
-      }
-      guard scannedEntries < maxScanEntries else {
-        scanTruncated = true
-        return
-      }
-
-      scannedEntries += 1
-      let name = child.lastPathComponent
-      let lowercasedName = name.lowercased()
-      let info = try projectScope.fileInfo(url: child)
-
-      if Self.sourceSkippedDirectoryNames.contains(lowercasedName), info.type == "directory" {
-        continue
-      }
-      if name.hasPrefix("."), !includeHidden {
-        continue
-      }
-
-      if info.type == "file",
-        let descriptor = sourceFileDescriptor(for: info.projectRelativePath),
-        includeTests || testFileDescriptor(for: info.projectRelativePath) == nil
-      {
-        guard sourceFiles.count < maxResults else {
-          resultTruncated = true
-          return
-        }
-        sourceFiles.append(
-          ProjectSourceFileInfo(
-            info: info,
-            language: descriptor.language,
-            kind: descriptor.kind,
-            matchSource: descriptor.matchSource
-          ))
-      }
-
-      if info.type == "directory", currentDepth < maxDepth {
-        try collectProjectSourceFiles(
-          directory: child,
-          currentDepth: currentDepth + 1,
-          maxDepth: maxDepth,
-          includeHidden: includeHidden,
-          includeTests: includeTests,
-          maxResults: maxResults,
-          maxScanEntries: maxScanEntries,
-          scannedEntries: &scannedEntries,
-          sourceFiles: &sourceFiles,
-          scanTruncated: &scanTruncated,
-          resultTruncated: &resultTruncated
+  internal func collectProjectSourceFiles(_ scan: ProjectFileScan, includeTests: Bool) throws
+    -> ProjectFileInventory<ProjectSourceFileInfo>
+  {
+    try collectProjectFiles(
+      scan, skipDirectory: { Self.sourceSkippedDirectoryNames.contains($0.lowercased()) },
+      match: { info in
+        guard let descriptor = sourceFileDescriptor(for: info.projectRelativePath),
+          includeTests || testFileDescriptor(for: info.projectRelativePath) == nil
+        else { return nil }
+        return ProjectSourceFileInfo(
+          info: info,
+          language: descriptor.language,
+          kind: descriptor.kind,
+          matchSource: descriptor.matchSource
         )
       }
-    }
+    )
   }
 
   internal func collectProjectOutlineItems(
@@ -4989,13 +4281,55 @@ private enum ParsedEnvLine {
   case key(ProjectEnvKeyInfo)
 }
 
+internal struct ProjectFileScan {
+  let root: URL
+  let includeHidden: Bool
+  let maxDepth: Int
+  let maxResults: Int
+  let maxScanEntries: Int
+}
+
+internal struct ProjectFileInventory<File> {
+  let scan: ProjectFileScan
+  var files: [File] = []
+  var scannedEntries = 0
+  var scanTruncated = false
+  var resultTruncated = false
+}
+
+internal protocol ProjectInventoryFile {
+  var info: FileInfo { get }
+  var json: JSONValue { get }
+}
+
+extension ProjectInventoryFile {
+  fileprivate func inventoryJSON(_ fields: [String: JSONValue]) -> JSONValue {
+    var object = fields
+    object["path"] = .string(info.path)
+    object["project_relative_path"] = .string(info.projectRelativePath)
+    object["name"] = .string((info.projectRelativePath as NSString).lastPathComponent)
+    object["type"] = .string(info.type)
+    object["size_bytes"] = info.size.map { .integer(Int64($0)) } ?? .null
+    object["modified_at"] = info.modifiedAt.map { .string(iso8601String($0)) } ?? .null
+    object["is_symlink"] = .bool(info.isSymlink)
+    return .object(object)
+  }
+
+  fileprivate func fileContext(_ tool: String) -> JSONValue {
+    .object([
+      "tool": .string(tool),
+      "path": .string(info.projectRelativePath),
+    ])
+  }
+}
+
 internal struct ProjectDependencyFileDescriptor {
   var name: String
   var ecosystem: String
   var role: String
 }
 
-internal struct ProjectDependencyFileInfo {
+internal struct ProjectDependencyFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var ecosystem: String
   var role: String
@@ -5005,23 +4339,11 @@ internal struct ProjectDependencyFileInfo {
   }
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "ecosystem": .string(ecosystem),
       "role": .string(role),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
       "xml_readable": .bool(xmlReadable),
-      "xml_context": xmlReadable
-        ? .object([
-          "tool": .string("xml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
+      "xml_context": xmlReadable ? fileContext("xml.read") : .null,
     ])
   }
 }
@@ -5072,7 +4394,7 @@ internal struct ProjectDocumentationDescriptor {
   var source: String
 }
 
-internal struct ProjectDocumentationFileInfo {
+internal struct ProjectDocumentationFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var source: String
@@ -5084,28 +4406,11 @@ internal struct ProjectDocumentationFileInfo {
   }
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "category": .string(category),
       "source": .string(source),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "markdown_links_context": isMarkdown
-        ? .object([
-          "tool": .string("markdown.links"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "markdown_link_check_context": isMarkdown
-        ? .object([
-          "tool": .string("markdown.link_check"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
+      "markdown_links_context": isMarkdown ? fileContext("markdown.links") : .null,
+      "markdown_link_check_context": isMarkdown ? fileContext("markdown.link_check") : .null,
     ])
   }
 }
@@ -5115,7 +4420,7 @@ internal struct ProjectAgentFileDescriptor {
   var source: String
 }
 
-internal struct ProjectAgentFileInfo {
+internal struct ProjectAgentFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var kind: String
   var source: String
@@ -5126,21 +4431,11 @@ internal struct ProjectAgentFileInfo {
   }
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "kind": .string(kind),
       "source": .string(source),
       "scope_project_relative_path": .string(scopeProjectRelativePath),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "read_context": .object([
-        "tool": .string("file.read"),
-        "path": .string(info.projectRelativePath),
-      ]),
+      "read_context": fileContext("file.read"),
     ])
   }
 }
@@ -5192,24 +4487,17 @@ internal struct ProjectTestFileDescriptor {
   var style: String
 }
 
-internal struct ProjectTestFileInfo {
+internal struct ProjectTestFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var language: String
   var matchSource: String
   var style: String
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "language": .string(language),
       "match_source": .string(matchSource),
       "style": .string(style),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
     ])
   }
 }
@@ -5220,24 +4508,17 @@ internal struct ProjectCIFileDescriptor {
   var matchSource: String
 }
 
-internal struct ProjectCIFileInfo {
+internal struct ProjectCIFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var provider: String
   var category: String
   var matchSource: String
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "provider": .string(provider),
       "category": .string(category),
       "match_source": .string(matchSource),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
     ])
   }
 }
@@ -5253,7 +4534,7 @@ internal struct ProjectInfraFileDescriptor {
   var fileExtension: String = ""
 }
 
-internal struct ProjectInfraFileInfo {
+internal struct ProjectInfraFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var provider: String
@@ -5273,10 +4554,7 @@ internal struct ProjectInfraFileInfo {
   }
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "extension": .string(fileExtension),
       "category": .string(category),
       "provider": .string(provider),
@@ -5287,46 +4565,13 @@ internal struct ProjectInfraFileInfo {
       "toml_readable": .bool(tomlReadable),
       "yaml_readable": .bool(yamlReadable),
       "xml_readable": .bool(xmlReadable),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "read_lines_context": .object([
-        "tool": .string("file.read_lines"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "stat_context": .object([
-        "tool": .string("file.stat"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "metadata_context": .object([
-        "tool": .string("file.metadata"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "json_context": jsonReadable
-        ? .object([
-          "tool": .string("json.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "toml_context": tomlReadable
-        ? .object([
-          "tool": .string("toml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "yaml_context": yamlReadable
-        ? .object([
-          "tool": .string("yaml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "xml_context": xmlReadable
-        ? .object([
-          "tool": .string("xml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
+      "read_lines_context": fileContext("file.read_lines"),
+      "stat_context": fileContext("file.stat"),
+      "metadata_context": fileContext("file.metadata"),
+      "json_context": jsonReadable ? fileContext("json.read") : .null,
+      "toml_context": tomlReadable ? fileContext("toml.read") : .null,
+      "yaml_context": yamlReadable ? fileContext("yaml.read") : .null,
+      "xml_context": xmlReadable ? fileContext("xml.read") : .null,
     ])
   }
 }
@@ -5337,24 +4582,17 @@ internal struct ProjectConfigFileDescriptor {
   var matchSource: String
 }
 
-internal struct ProjectConfigFileInfo {
+internal struct ProjectConfigFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var tool: String
   var category: String
   var matchSource: String
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "tool": .string(tool),
       "category": .string(category),
       "match_source": .string(matchSource),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
     ])
   }
 }
@@ -5365,28 +4603,18 @@ internal struct ProjectIgnoreFileDescriptor {
   var matchSource: String
 }
 
-internal struct ProjectIgnoreFileInfo {
+internal struct ProjectIgnoreFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var provider: String
   var category: String
   var matchSource: String
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "provider": .string(provider),
       "category": .string(category),
       "match_source": .string(matchSource),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "read_context": .object([
-        "tool": .string("file.read"),
-        "path": .string(info.projectRelativePath),
-      ]),
+      "read_context": fileContext("file.read"),
     ])
   }
 }
@@ -5397,7 +4625,7 @@ internal struct ProjectAssetFileDescriptor {
   var fileExtension: String = ""
 }
 
-internal struct ProjectAssetFileInfo {
+internal struct ProjectAssetFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var subtype: String
@@ -5405,48 +4633,23 @@ internal struct ProjectAssetFileInfo {
 
   var json: JSONValue {
     var object: [String: JSONValue] = [
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
       "extension": .string(fileExtension),
       "category": .string(category),
       "subtype": .string(subtype),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "stat_context": .object([
-        "tool": .string("file.stat"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "metadata_context": .object([
-        "tool": .string("file.metadata"),
-        "path": .string(info.projectRelativePath),
-      ]),
+      "stat_context": fileContext("file.stat"),
+      "metadata_context": fileContext("file.metadata"),
     ]
     if category == "image" {
-      object["image_info_context"] = .object([
-        "tool": .string("image.info"),
-        "path": .string(info.projectRelativePath),
-      ])
+      object["image_info_context"] = fileContext("image.info")
     }
     if category == "document", subtype == "pdf" {
-      object["pdf_info_context"] = .object([
-        "tool": .string("pdf.info"),
-        "path": .string(info.projectRelativePath),
-      ])
-      object["pdf_text_context"] = .object([
-        "tool": .string("pdf.text"),
-        "path": .string(info.projectRelativePath),
-      ])
+      object["pdf_info_context"] = fileContext("pdf.info")
+      object["pdf_text_context"] = fileContext("pdf.text")
     }
     if category == "audio" || category == "video" {
-      object["media_info_context"] = .object([
-        "tool": .string("media.info"),
-        "path": .string(info.projectRelativePath),
-      ])
+      object["media_info_context"] = fileContext("media.info")
     }
-    return .object(object)
+    return inventoryJSON(object)
   }
 }
 
@@ -5458,7 +4661,7 @@ internal struct ProjectArchiveFileDescriptor {
   var listSupported: Bool
 }
 
-internal struct ProjectArchiveFileInfo {
+internal struct ProjectArchiveFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var format: String
@@ -5466,32 +4669,14 @@ internal struct ProjectArchiveFileInfo {
   var listSupported: Bool
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "extension": .string(fileExtension),
       "category": .string(category),
       "format": .string(format),
       "list_supported": .bool(listSupported),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "stat_context": .object([
-        "tool": .string("file.stat"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "metadata_context": .object([
-        "tool": .string("file.metadata"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "list_context": listSupported
-        ? .object([
-          "tool": .string("archive.list"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
+      "stat_context": fileContext("file.stat"),
+      "metadata_context": fileContext("file.metadata"),
+      "list_context": listSupported ? fileContext("archive.list") : .null,
       "read_file_context": listSupported
         ? .object([
           "tool": .string("archive.read_file"),
@@ -5510,7 +4695,7 @@ internal struct ProjectLogFileDescriptor {
   var fileExtension: String = ""
 }
 
-internal struct ProjectLogFileInfo {
+internal struct ProjectLogFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var kind: String
@@ -5518,30 +4703,14 @@ internal struct ProjectLogFileInfo {
   var fileExtension: String
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "extension": .string(fileExtension),
       "category": .string(category),
       "kind": .string(kind),
       "match_source": .string(matchSource),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "tail_context": .object([
-        "tool": .string("file.tail"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "search_context": .object([
-        "tool": .string("file.search"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "stat_context": .object([
-        "tool": .string("file.stat"),
-        "path": .string(info.projectRelativePath),
-      ]),
+      "tail_context": fileContext("file.tail"),
+      "search_context": fileContext("file.search"),
+      "stat_context": fileContext("file.stat"),
     ])
   }
 }
@@ -5556,7 +4725,7 @@ internal struct ProjectDataFileDescriptor {
   var fileExtension: String = ""
 }
 
-internal struct ProjectDataFileInfo {
+internal struct ProjectDataFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var format: String
@@ -5575,10 +4744,7 @@ internal struct ProjectDataFileInfo {
   }
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "extension": .string(fileExtension),
       "category": .string(category),
       "format": .string(format),
@@ -5588,60 +4754,15 @@ internal struct ProjectDataFileInfo {
       "jsonl_readable": .bool(jsonLinesReadable),
       "yaml_readable": .bool(yamlReadable),
       "xml_readable": .bool(xmlReadable),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "stat_context": .object([
-        "tool": .string("file.stat"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "metadata_context": .object([
-        "tool": .string("file.metadata"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "read_lines_context": textReadable
-        ? .object([
-          "tool": .string("file.read_lines"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "tail_context": textReadable
-        ? .object([
-          "tool": .string("file.tail"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "count_context": textReadable
-        ? .object([
-          "tool": .string("file.count"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "json_context": jsonReadable
-        ? .object([
-          "tool": .string("json.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "jsonl_context": jsonLinesReadable
-        ? .object([
-          "tool": .string("jsonl.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "yaml_context": yamlReadable
-        ? .object([
-          "tool": .string("yaml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "xml_context": xmlReadable
-        ? .object([
-          "tool": .string("xml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
+      "stat_context": fileContext("file.stat"),
+      "metadata_context": fileContext("file.metadata"),
+      "read_lines_context": textReadable ? fileContext("file.read_lines") : .null,
+      "tail_context": textReadable ? fileContext("file.tail") : .null,
+      "count_context": textReadable ? fileContext("file.count") : .null,
+      "json_context": jsonReadable ? fileContext("json.read") : .null,
+      "jsonl_context": jsonLinesReadable ? fileContext("jsonl.read") : .null,
+      "yaml_context": yamlReadable ? fileContext("yaml.read") : .null,
+      "xml_context": xmlReadable ? fileContext("xml.read") : .null,
     ])
   }
 }
@@ -5655,7 +4776,7 @@ internal struct ProjectSchemaFileDescriptor {
   var fileExtension: String = ""
 }
 
-internal struct ProjectSchemaFileInfo {
+internal struct ProjectSchemaFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var category: String
   var schemaKind: String
@@ -5673,10 +4794,7 @@ internal struct ProjectSchemaFileInfo {
   }
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "extension": .string(fileExtension),
       "category": .string(category),
       "schema_kind": .string(schemaKind),
@@ -5685,40 +4803,12 @@ internal struct ProjectSchemaFileInfo {
       "json_readable": .bool(jsonReadable),
       "yaml_readable": .bool(yamlReadable),
       "xml_readable": .bool(xmlReadable),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
-      "read_lines_context": .object([
-        "tool": .string("file.read_lines"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "stat_context": .object([
-        "tool": .string("file.stat"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "metadata_context": .object([
-        "tool": .string("file.metadata"),
-        "path": .string(info.projectRelativePath),
-      ]),
-      "json_context": jsonReadable
-        ? .object([
-          "tool": .string("json.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "yaml_context": yamlReadable
-        ? .object([
-          "tool": .string("yaml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
-      "xml_context": xmlReadable
-        ? .object([
-          "tool": .string("xml.read"),
-          "path": .string(info.projectRelativePath),
-        ])
-        : .null,
+      "read_lines_context": fileContext("file.read_lines"),
+      "stat_context": fileContext("file.stat"),
+      "metadata_context": fileContext("file.metadata"),
+      "json_context": jsonReadable ? fileContext("json.read") : .null,
+      "yaml_context": yamlReadable ? fileContext("yaml.read") : .null,
+      "xml_context": xmlReadable ? fileContext("xml.read") : .null,
     ])
   }
 }
@@ -5729,24 +4819,17 @@ internal struct ProjectSourceFileDescriptor {
   var matchSource: String = "extension"
 }
 
-internal struct ProjectSourceFileInfo {
+internal struct ProjectSourceFileInfo: ProjectInventoryFile {
   var info: FileInfo
   var language: String
   var kind: String
   var matchSource: String
 
   var json: JSONValue {
-    .object([
-      "path": .string(info.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "name": .string((info.projectRelativePath as NSString).lastPathComponent),
+    inventoryJSON([
       "language": .string(language),
       "kind": .string(kind),
       "match_source": .string(matchSource),
-      "type": .string(info.type),
-      "size_bytes": info.size.map { .integer(Int64($0)) } ?? .null,
-      "modified_at": info.modifiedAt.map { .string(iso8601String($0)) } ?? .null,
-      "is_symlink": .bool(info.isSymlink),
     ])
   }
 }

@@ -88,37 +88,72 @@ struct EphemeralOAuthStoreTests {
   @Test func closeWaitsForTransactionAndRejectsFutureWrites() async throws {
     let database = try GatewayDatabase(inMemory: ())
     let store = EphemeralOAuthStore(tunnelID: "quick", backing: database)
-    let entered = DispatchSemaphore(value: 0)
+    let state = CloseTestState()
     let release = DispatchSemaphore(value: 0)
-    let closing = DispatchSemaphore(value: 0)
-    let closed = DispatchSemaphore(value: 0)
-    let writer = Task.detached {
-      try store.oauthTransaction { tx in
-        try tx.save(grant())
-        entered.signal()
-        guard release.wait(timeout: .now() + 5) == .success else { throw CommitFailure.timeout }
-        try tx.audit(event())
+    let writer = Task {
+      try await offExecutor {
+        try store.oauthTransaction { tx in
+          try tx.save(grant())
+          state.markEntered()
+          guard release.wait(timeout: .now() + 10) == .success else { throw CommitFailure.timeout }
+          try tx.audit(event())
+        }
       }
     }
-    guard entered.wait(timeout: .now() + 5) == .success else {
+    guard await waitUntil({ state.entered }) else {
       release.signal()
       _ = await writer.result
       throw CommitFailure.timeout
     }
-    let closer = Task.detached {
-      closing.signal()
-      store.close()
-      closed.signal()
+    let closer = Task {
+      try await offExecutor {
+        state.markClosing()
+        store.close()
+        state.markClosed()
+      }
     }
-    #expect(closing.wait(timeout: .now() + 5) == .success)
-    #expect(closed.wait(timeout: .now() + 0.1) == .timedOut)
+    let closing = await waitUntil({ state.closing })
+    #expect(closing)
+    if closing { try? await Task.sleep(for: .milliseconds(100)) }
+    #expect(!state.closed)
     release.signal()
-    try await writer.value
-    await closer.value
-    #expect(closed.wait(timeout: .now() + 1) == .success)
+    let writerResult = await writer.result
+    let closerResult = await closer.result
+    try writerResult.get()
+    try closerResult.get()
+    #expect(state.closed)
     #expect(try database.auditEvents(limit: 10).contains { $0.capabilityID == "oauth.test" })
     #expect(throws: OAuthError.accessDenied) { try store.oauthTransaction { _ in } }
   }
+}
+
+private final class CloseTestState: @unchecked Sendable {
+  private let lock = NSLock()
+  private var values = (entered: false, closing: false, closed: false)
+  var entered: Bool { lock.withLock { values.entered } }
+  var closing: Bool { lock.withLock { values.closing } }
+  var closed: Bool { lock.withLock { values.closed } }
+  func markEntered() { lock.withLock { values.entered = true } }
+  func markClosing() { lock.withLock { values.closing = true } }
+  func markClosed() { lock.withLock { values.closed = true } }
+}
+
+private func offExecutor<Value: Sendable>(
+  _ operation: @escaping @Sendable () throws -> Value
+) async throws -> Value {
+  try await withCheckedThrowingContinuation { continuation in
+    DispatchQueue.global().async {
+      continuation.resume(with: Result { try operation() })
+    }
+  }
+}
+
+private func waitUntil(_ condition: () -> Bool) async -> Bool {
+  for _ in 0..<500 {
+    if condition() { return true }
+    try? await Task.sleep(for: .milliseconds(10))
+  }
+  return condition()
 }
 
 private enum CommitFailure: Error, Equatable { case injected, timeout }

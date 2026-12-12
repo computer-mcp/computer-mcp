@@ -7,25 +7,16 @@ struct ProfilesView: View {
   @EnvironmentObject private var model: ComputerMCPAppModel
 
   var body: some View {
-    VStack(spacing: 0) {
-      ProjectHeader(
-        "Client access",
-        subtitle: "Choose what connected clients can do"
-      ) {
-        RefreshButton {
-          model.refresh(.profiles)
-        }
+    SettingsPage(refresh: { model.refresh(.profiles) }) {
+      SettingsGroup {
+        SettingsRow(
+          "Client access", detail: "Choose what connected clients can do",
+          icon: SettingsIcon(.profiles, size: 38)
+        ) {}
       }
 
-      Divider()
-
-      ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          ClientAccessView(model: model.clientAccess) { model.showPrivacySecurity(for: $0) }
-          Divider()
-          profileDefaults
-        }.padding(16)
-      }
+      ClientAccessView(model: model.clientAccess) { model.showPrivacySecurity(for: $0) }
+      SettingsGroup { profileDefaults }
     }
     .alert(item: $model.pendingProfileConfirmation) { confirmation in
       Alert(
@@ -52,7 +43,6 @@ struct ProfilesView: View {
       case .loaded(let profiles):
         ForEach(profiles.filter(\.isEnabled)) { profile in
           profileRow(profile)
-          Divider()
         }
       }
     } label: {
@@ -61,24 +51,20 @@ struct ProfilesView: View {
   }
 
   private func profileRow(_ profile: ProfileSummary) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline, spacing: 10) {
+    VStack(alignment: .leading, spacing: 5) {
+      HStack(spacing: 8) {
         Text(verbatim: AppLocalization.string(profile.displayName))
-          .font(.headline)
-
+          .fontWeight(.medium)
         if profile.isActive {
           StateBadge(text: "Active", color: .green, systemImage: "checkmark.circle.fill")
         }
-
-        Spacer()
-
+        Spacer(minLength: 0)
         Button {
           model.showPrivacySecurity(for: profile.permissions.id)
         } label: {
           Text("Permissions…", bundle: AppLocalization.resourceBundle)
         }
         .accessibilityIdentifier("profile.\(profile.id).permissions")
-
         if !profile.isActive {
           Button {
             model.requestProfileActivation(profile)
@@ -91,28 +77,19 @@ struct ProfilesView: View {
           )
         }
       }
-
       Text(verbatim: AppLocalization.string(profile.summary))
+        .font(.callout)
         .foregroundStyle(.secondary)
-
-      HStack(spacing: 18) {
-        Label {
-          Text(
-            verbatim: AppLocalization.string(
-              profile.permitsRemoteAccess ? "Tunnel eligible" : "Local only"
-            )
-          )
-        } icon: {
-          Image(systemName: profile.permitsRemoteAccess ? "network" : "lock.fill")
-        }
-        .foregroundStyle(.secondary)
-
-      }
+        .fixedSize(horizontal: false, vertical: true)
+      Label(
+        AppLocalization.string(profile.permitsRemoteAccess ? "Tunnel eligible" : "Local only"),
+        systemImage: profile.permitsRemoteAccess ? "network" : "lock.fill"
+      )
       .font(.caption)
+      .foregroundStyle(.secondary)
     }
-    .padding(.vertical, 8)
+    .padding(.vertical, 3)
   }
-
 }
 
 struct ProvidersView: View {
@@ -120,18 +97,17 @@ struct ProvidersView: View {
   @State private var showingMCPRegistrations = false
 
   var body: some View {
-    VStack(spacing: 0) {
-      ProjectHeader(
-        "Providers",
-        subtitle: "CLI, MCP, Computer Use, and external runtimes"
-      ) {
-        Button(AppLocalization.string("Manage MCP")) { showingMCPRegistrations = true }
-        RefreshButton {
-          model.refresh(.providers)
+    SettingsPage(refresh: { model.refresh(.providers) }) {
+      SettingsGroup {
+        SettingsRow(
+          "Providers", detail: "CLI, MCP, Computer Use, and external runtimes",
+          icon: SettingsIcon(.providers, size: 38)
+        ) {
+          Button(AppLocalization.string("Manage MCP")) { showingMCPRegistrations = true }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
         }
       }
-
-      Divider()
 
       switch model.providers {
       case .idle, .loading:
@@ -147,14 +123,10 @@ struct ProvidersView: View {
           systemImage: "shippingbox"
         )
       case .loaded(let providers):
-        ScrollView {
-          LazyVStack(spacing: 0) {
-            ForEach(providers) { provider in
-              ProviderRow(provider: provider)
-              Divider()
-            }
+        SettingsGroup {
+          ForEach(providers) { provider in
+            ProviderRow(provider: provider)
           }
-          .padding(.horizontal, 16)
         }
       }
     }
@@ -176,69 +148,45 @@ private struct ProviderRow: View {
   let provider: ProviderSummary
 
   var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: providerIcon)
-        .font(.title3)
-        .foregroundStyle(.secondary)
-        .frame(width: 26)
-
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 8) {
-          Text(verbatim: AppLocalization.string(provider.displayName))
-            .fontWeight(.medium)
-          StateBadge(
-            text: provider.state.label,
-            color: provider.state.color,
-            systemImage: provider.state.systemImage
-          )
-          Text(verbatim: AppLocalization.string(provider.kind.label))
-            .font(.caption)
+    HStack(spacing: 11) {
+      SettingsIcon(systemImage: providerIcon, color: .brown, size: 28)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: AppLocalization.string(provider.displayName))
+          .fontWeight(.medium)
+        Text(verbatim: providerDetail)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        if let path = provider.executablePath {
+          Text(verbatim: path)
+            .font(.caption.monospaced())
             .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(path)
         }
-
-        providerDetail
-
         if let doctor = provider.lastDoctorMessage {
           Text(verbatim: AppLocalization.string(doctor))
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(2)
+            .help(AppLocalization.string(doctor))
         }
-
-        if let lastError = provider.lastError {
-          Label {
-            Text(verbatim: AppLocalization.errorDescription(lastError))
-          } icon: {
-            Image(systemName: "exclamationmark.triangle")
-          }
-          .font(.caption)
-          .foregroundStyle(.red)
-          .lineLimit(2)
+        if let error = provider.lastError {
+          ServiceErrorLabel(message: error)
         }
       }
-
-      Spacer(minLength: 16)
-
+      Spacer(minLength: 0)
       if provider.lifecycleManaged {
-        if provider.state == .running || provider.state == .degraded {
-          Button {
-            model.stopProvider(id: provider.id)
-          } label: {
-            Label("Stop", systemImage: "stop.fill")
-          }
-          .disabled(model.isActionRunning("provider.stop.\(provider.id)"))
-        } else {
-          Button {
-            model.startProvider(id: provider.id)
-          } label: {
-            Label("Start", systemImage: "play.fill")
-          }
-          .disabled(
-            provider.state == .starting
-              || provider.state == .stopping
-              || model.isActionRunning("provider.start.\(provider.id)")
-          )
-        }
+        ServiceControls(
+          state: provider.state,
+          startDisabled: provider.state == .starting || provider.state == .stopping
+            || model.isActionRunning("provider.start.\(provider.id)"),
+          stopDisabled: model.isActionRunning("provider.stop.\(provider.id)"),
+          start: { model.startProvider(id: provider.id) },
+          stop: { model.stopProvider(id: provider.id) }
+        )
+      } else {
+        ServiceStateBadge(state: provider.state)
       }
 
       Button {
@@ -246,30 +194,22 @@ private struct ProviderRow: View {
       } label: {
         Label("Run Diagnostics", systemImage: "stethoscope")
       }
+      .labelStyle(.iconOnly)
+      .help("Run Diagnostics")
       .disabled(model.isActionRunning("provider.doctor.\(provider.id)"))
     }
-    .padding(.vertical, 7)
+    .padding(.vertical, 3)
   }
 
-  @ViewBuilder
-  private var providerDetail: some View {
-    HStack(spacing: 12) {
-      if let version = provider.version {
-        AppLocalization.verbatimText(AppLocalization.formatted("Version %@", version))
-      }
-      if let toolCount = provider.toolCount {
-        AppLocalization.verbatimText(AppLocalization.formatted("%@ tools", String(toolCount)))
-      }
-      if let executablePath = provider.executablePath {
-        Text(executablePath)
-          .font(.system(.caption, design: .monospaced))
-          .lineLimit(1)
-          .truncationMode(.middle)
-          .help(executablePath)
-      }
+  private var providerDetail: String {
+    var parts = [AppLocalization.string(provider.kind.label)]
+    if let version = provider.version {
+      parts.append(AppLocalization.formatted("Version %@", version))
     }
-    .font(.caption)
-    .foregroundStyle(.secondary)
+    if let toolCount = provider.toolCount {
+      parts.append(AppLocalization.formatted("%@ tools", String(toolCount)))
+    }
+    return parts.joined(separator: " · ")
   }
 
   private var providerIcon: String {
@@ -279,6 +219,49 @@ private struct ProviderRow: View {
     case .mcp: "point.3.connected.trianglepath.dotted"
     case .computerUse: "display"
     case .external: "shippingbox"
+    }
+  }
+}
+
+private struct ServiceStateBadge: View {
+  let state: ServiceState
+
+  var body: some View {
+    StateBadge(text: state.label, color: state.color, systemImage: state.systemImage)
+  }
+}
+
+private struct ServiceErrorLabel: View {
+  let message: String
+
+  var body: some View {
+    Label(AppLocalization.errorDescription(message), systemImage: "exclamationmark.triangle")
+      .font(.callout)
+      .foregroundStyle(.red)
+      .fixedSize(horizontal: false, vertical: true)
+      .textSelection(.enabled)
+  }
+}
+
+private struct ServiceControls: View {
+  let state: ServiceState
+  var startDisabled = false
+  var stopDisabled = false
+  let start: () -> Void
+  let stop: () -> Void
+
+  var body: some View {
+    ServiceStateBadge(state: state)
+    if state == .running || state == .degraded {
+      Button(action: stop) {
+        Label("Stop", systemImage: "stop.fill")
+      }
+      .disabled(stopDisabled)
+    } else {
+      Button(action: start) {
+        Label("Start", systemImage: "play.fill")
+      }
+      .disabled(startDisabled)
     }
   }
 }
@@ -294,30 +277,27 @@ struct TunnelsView: View {
   @State private var cloudflareLogTunnel: CloudflareTunnelSummary?
 
   var body: some View {
-    VStack(spacing: 0) {
-      ProjectHeader(
-        "Tunnels",
-        subtitle: "Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles"
-      ) {
-        HStack {
-          Picker("Transport", selection: $transport) {
-            Text("OpenAI").tag(RemoteTunnelTransportSelection.openAI)
-            Text("Cloudflare").tag(RemoteTunnelTransportSelection.cloudflare)
-          }
-          .pickerStyle(.segmented)
-          .frame(width: 210)
-
+    SettingsPage(refresh: { model.refresh(.tunnels) }) {
+      SettingsGroup {
+        SettingsRow(
+          "Tunnels", detail: "Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles",
+          icon: SettingsIcon(.tunnels, size: 38)
+        ) {
           Button {
             if transport == .openAI { editor = .new } else { cloudflareEditor = .new }
           } label: {
             Label("Add", systemImage: "plus")
           }
-
-          RefreshButton { model.refresh(.tunnels) }
+          .buttonStyle(.borderedProminent)
+          .buttonBorderShape(.capsule)
         }
-      }
 
-      Divider()
+        Picker("Transport", selection: $transport) {
+          Text("OpenAI").tag(RemoteTunnelTransportSelection.openAI)
+          Text("Cloudflare").tag(RemoteTunnelTransportSelection.cloudflare)
+        }
+        .pickerStyle(.segmented)
+      }
 
       if transport == .openAI {
         openAIContent
@@ -395,25 +375,13 @@ struct TunnelsView: View {
         systemImage: "point.3.connected.trianglepath.dotted"
       )
     case .loaded(let tunnels):
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(tunnels) { tunnel in
-            OpenAITunnelRow(
-              tunnel: tunnel,
-              onEdit: {
-                editor = .edit(tunnel)
-              },
-              onDelete: {
-                pendingDeletion = tunnel
-              },
-              onLogs: {
-                logTunnel = tunnel
-              }
-            )
-            Divider()
-          }
-        }
-        .padding(.horizontal, 16)
+      ForEach(tunnels) { tunnel in
+        OpenAITunnelRow(
+          tunnel: tunnel,
+          onEdit: { editor = .edit(tunnel) },
+          onDelete: { pendingDeletion = tunnel },
+          onLogs: { logTunnel = tunnel }
+        )
       }
     }
   }
@@ -429,23 +397,17 @@ struct TunnelsView: View {
       EmptyProjectView(
         title: "No named tunnels configured",
         detail:
-          "Add a remotely managed named tunnel. Quick Tunnel and noauth are Validation development-only.",
+          "Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.",
         systemImage: "cloud"
       )
     case .loaded(let tunnels):
-      ScrollView {
-        LazyVStack(spacing: 0) {
-          ForEach(tunnels) { tunnel in
-            CloudflareTunnelRow(
-              tunnel: tunnel,
-              onEdit: { cloudflareEditor = .edit(tunnel) },
-              onDelete: { pendingCloudflareDeletion = tunnel },
-              onLogs: { cloudflareLogTunnel = tunnel }
-            )
-            Divider()
-          }
-        }
-        .padding(.horizontal, 16)
+      ForEach(tunnels) { tunnel in
+        CloudflareTunnelRow(
+          tunnel: tunnel,
+          onEdit: { cloudflareEditor = .edit(tunnel) },
+          onDelete: { pendingCloudflareDeletion = tunnel },
+          onLogs: { cloudflareLogTunnel = tunnel }
+        )
       }
     }
   }
@@ -456,6 +418,71 @@ private enum RemoteTunnelTransportSelection: Hashable {
   case cloudflare
 }
 
+private struct TunnelHeading: View {
+  let icon: SettingsIcon
+  let name: String
+  let profileID: String
+  let controls: ServiceControls
+
+  var body: some View {
+    HStack(spacing: 11) {
+      icon
+      VStack(alignment: .leading, spacing: 2) {
+        Text(verbatim: name).fontWeight(.medium)
+        Text(verbatim: profileID).font(.callout).foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 0)
+      controls
+    }
+  }
+}
+
+private struct TunnelActions<Extra: View>: View {
+  let state: ServiceState
+  let logsTitle: String
+  var diagnosticsDisabled = false
+  var logsDisabled = false
+  var deletionPending = false
+  let onDiagnose: () -> Void
+  let onLogs: () -> Void
+  let onEdit: () -> Void
+  let onDelete: () -> Void
+  @ViewBuilder let extra: Extra
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button(action: onDiagnose) {
+        Label("Run Diagnostics", systemImage: "stethoscope")
+      }
+      .disabled(diagnosticsDisabled)
+
+      Spacer(minLength: 0)
+
+      Group {
+        extra
+        Button(action: onLogs) {
+          Label(AppLocalization.string(logsTitle), systemImage: "doc.text.magnifyingglass")
+        }
+        .help(AppLocalization.string(logsTitle))
+        .disabled(logsDisabled)
+
+        Button(action: onEdit) {
+          Label("Edit Tunnel", systemImage: "pencil")
+        }
+        .help("Edit Tunnel")
+        .disabled(state == .running || state == .starting)
+
+        Button(role: .destructive, action: onDelete) {
+          Label("Delete Tunnel", systemImage: "trash")
+        }
+        .help("Delete Tunnel")
+        .disabled(state == .running || state == .starting || deletionPending)
+      }
+      .labelStyle(.iconOnly)
+    }
+  }
+}
+
 private struct CloudflareTunnelRow: View {
   @EnvironmentObject private var model: ComputerMCPAppModel
   let tunnel: CloudflareTunnelSummary
@@ -464,74 +491,119 @@ private struct CloudflareTunnelRow: View {
   let onLogs: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 9) {
-        Text(tunnel.tunnelName).font(.headline)
-        StateBadge(
-          text: tunnel.state.label,
-          color: tunnel.state.color,
-          systemImage: tunnel.state.systemImage
-        )
-        Text(tunnel.profileID).font(.caption).foregroundStyle(.secondary)
-        Spacer()
-        if tunnel.state == .running || tunnel.state == .degraded {
-          Button {
-            model.stopCloudflareTunnel(id: tunnel.id)
-          } label: {
-            Label("Stop", systemImage: "stop.fill")
-          }
-        } else {
-          Button {
-            model.startCloudflareTunnel(id: tunnel.id)
-          } label: {
-            Label("Start", systemImage: "play.fill")
-          }
-        }
-        Button {
-          model.doctorCloudflareTunnel(id: tunnel.id)
-        } label: {
-          Label("Run Diagnostics", systemImage: "stethoscope")
-        }
-        Button(action: onLogs) { Image(systemName: "doc.text.magnifyingglass") }
-          .help("Show Cloudflare logs")
-        Button(action: onEdit) { Image(systemName: "pencil") }
-          .disabled(tunnel.state == .running || tunnel.state == .starting)
-        Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
-          .disabled(tunnel.state == .running || tunnel.state == .starting)
-      }
-      Text(verbatim: "https://" + tunnel.publicHostname + "/mcp")
-        .font(.system(.caption, design: .monospaced))
-        .textSelection(.enabled)
-      AppLocalization.verbatimText(
-        AppLocalization.formatted(
-          "Loopback origin 127.0.0.1:%@ · metrics 127.0.0.1:%@",
-          String(tunnel.localPort),
-          String(tunnel.metricsPort)
+    SettingsGroup {
+      TunnelHeading(
+        icon: SettingsIcon(.cloudflare, size: 30),
+        name: tunnel.tunnelName, profileID: tunnel.profileID,
+        controls: ServiceControls(
+          state: tunnel.state,
+          start: { model.startCloudflareTunnel(id: tunnel.id) },
+          stop: { model.stopCloudflareTunnel(id: tunnel.id) }
         )
       )
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      if let processIdentifier = tunnel.processIdentifier {
+
+      VStack(alignment: .leading, spacing: 4) {
+        Text(verbatim: "https://" + tunnel.publicHostname + "/mcp")
+          .font(.callout.monospaced())
+          .textSelection(.enabled)
         AppLocalization.verbatimText(
           AppLocalization.formatted(
-            "cloudflared PID %@",
-            String(processIdentifier)
+            "Loopback origin 127.0.0.1:%@ · metrics 127.0.0.1:%@",
+            String(tunnel.localPort),
+            String(tunnel.metricsPort)
           )
         )
         .font(.caption)
         .foregroundStyle(.secondary)
-      }
-      if let lastError = tunnel.lastError {
-        Label {
-          Text(verbatim: AppLocalization.errorDescription(lastError))
-        } icon: {
-          Image(systemName: "exclamationmark.triangle")
+        if let processIdentifier = tunnel.processIdentifier {
+          AppLocalization.verbatimText(
+            AppLocalization.formatted("cloudflared PID %@", String(processIdentifier))
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .foregroundStyle(.red)
+      }
+      if let error = tunnel.lastError {
+        ServiceErrorLabel(message: error)
+      }
+
+      TunnelActions(
+        state: tunnel.state, logsTitle: "Show Cloudflare logs",
+        onDiagnose: { model.doctorCloudflareTunnel(id: tunnel.id) },
+        onLogs: onLogs, onEdit: onEdit, onDelete: onDelete
+      ) {}
+    }
+  }
+}
+
+struct ManagementSheetHeader: View {
+  let title: String
+  var subtitle: String?
+  let icon: SettingsIcon
+
+  var body: some View {
+    HStack(spacing: 11) {
+      icon
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: title)
+          .font(.title3.weight(.semibold))
+          .accessibilityAddTraits(.isHeader)
+        if let subtitle {
+          Text(verbatim: subtitle)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
     }
-    .padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+struct ManagementSheetActions<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    Divider()
+    HStack(spacing: 10) { content }
+      .padding(16)
+  }
+}
+
+private struct TunnelEditor<Fields: View>: View {
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
+  let section: AppSection
+  let title: String
+  let subtitle: String
+  let isEditing: Bool
+  let saveDisabled: Bool
+  let save: () -> Void
+  @ViewBuilder let fields: Fields
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ManagementSheetHeader(
+        title: AppLocalization.string(title, locale: locale),
+        subtitle: AppLocalization.string(subtitle, locale: locale),
+        icon: SettingsIcon(section, size: 36)
+      )
+      .padding(16)
+      Divider()
+      SettingsPage { fields }
+      ManagementSheetActions {
+        Spacer()
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button {
+          save()
+          dismiss()
+        } label: {
+          Text(verbatim: AppLocalization.string(isEditing ? "Save" : "Add", locale: locale))
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(saveDisabled)
+      }
+    }
   }
 }
 
@@ -579,7 +651,6 @@ struct CloudflareEditorPresentation: Identifiable {
 }
 
 struct CloudflareTunnelEditorView: View {
-  @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var model: ComputerMCPAppModel
   @State private var draft: CloudflareTunnelConfigurationDraft
   @State private var oauthClientHosts: String
@@ -593,24 +664,19 @@ struct CloudflareTunnelEditorView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        VStack(alignment: .leading, spacing: 3) {
-          Text(
-            AppLocalization.string(isEditing ? "Edit Cloudflare Tunnel" : "Add Cloudflare Tunnel")
-          )
-          .font(.title2.weight(.semibold))
-          Text(
-            "Remotely managed named tunnels only. The App owns the access-token-protected loopback origin."
-          )
-          .font(.callout)
-          .foregroundStyle(.secondary)
-        }
-        Spacer()
+    TunnelEditor(
+      section: .cloudflare,
+      title: isEditing ? "Edit Cloudflare Tunnel" : "Add Cloudflare Tunnel",
+      subtitle:
+        "Remotely managed named tunnels only. The App owns the access-token-protected loopback origin.",
+      isEditing: isEditing, saveDisabled: saveDisabled,
+      save: {
+        var saved = draft
+        saved.oauthClientAllowlist = Self.clientHosts(oauthClientHosts)
+        model.saveCloudflareTunnelConfiguration(saved)
       }
-      .padding(20)
-      Divider()
-      Form {
+    ) {
+      SettingsGroup {
         TextField("Profile ID", text: $draft.id).disabled(isEditing)
         TextField("Named tunnel", text: $draft.tunnelName)
         TextField("Public hostname", text: $draft.publicHostname)
@@ -619,6 +685,10 @@ struct CloudflareTunnelEditorView: View {
           Text("Cloudflare Observe").tag(GatewayProfileID.cloudflareObserve.rawValue)
           Text("Cloudflare Control").tag(GatewayProfileID.cloudflareOperate.rawValue)
         }
+      }
+      SettingsGroup(
+        footer: "Cloudflare Access service tokens belong to consumers and are never stored here."
+      ) {
         SecureField(
           AppLocalization.string(
             isEditing ? "Replace named-tunnel token" : "Named-tunnel token"
@@ -629,24 +699,19 @@ struct CloudflareTunnelEditorView: View {
           )
         )
         Toggle("Generate a new Computer MCP Access Token", isOn: $draft.regenerateAccessToken)
-        Text("Cloudflare Access service tokens belong to consumers and are never stored here.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        Section {
-          Toggle("Allow sign-in with OAuth", isOn: $draft.oauthEnabled)
-            .accessibilityIdentifier("cloudflare.editor.oauth")
-          TextField("Allowed client hosts", text: $oauthClientHosts)
-            .disabled(!draft.oauthEnabled)
-            .accessibilityIdentifier("cloudflare.editor.oauth-clients")
-        } header: {
-          Text("Sign-in for clients such as claude.ai")
-        } footer: {
-          Text(
-            "Clients that cannot send a custom header, such as claude.ai, sign in with OAuth. You approve each new client in Client access by matching the code shown on its browser page. Separate client hosts with commas."
-          )
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        }
+      }
+      SettingsGroup(
+        "Sign-in for clients such as claude.ai",
+        footer:
+          "Clients that cannot send a custom header, such as claude.ai, sign in with OAuth. You approve each new client in Client access by matching the code shown on its browser page. Separate client hosts with commas."
+      ) {
+        Toggle("Allow sign-in with OAuth", isOn: $draft.oauthEnabled)
+          .accessibilityIdentifier("cloudflare.editor.oauth")
+        TextField("Allowed client hosts", text: $oauthClientHosts)
+          .disabled(!draft.oauthEnabled)
+          .accessibilityIdentifier("cloudflare.editor.oauth-clients")
+      }
+      SettingsGroup {
         DisclosureGroup("Advanced") {
           LabeledContent("Origin port") {
             TextField("8765", value: $draft.localPort, format: .number).frame(width: 100)
@@ -663,32 +728,17 @@ struct CloudflareTunnelEditorView: View {
           )
         }
       }
-      .formStyle(.grouped)
-      Divider()
-      HStack {
-        Spacer()
-        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-        Button {
-          var saved = draft
-          saved.oauthClientAllowlist = Self.clientHosts(oauthClientHosts)
-          model.saveCloudflareTunnelConfiguration(saved)
-          dismiss()
-        } label: {
-          Text(verbatim: AppLocalization.string(isEditing ? "Save" : "Add"))
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(
-          draft.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || draft.tunnelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || draft.publicHostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || (!isEditing
-              && (draft.tunnelToken ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            || (draft.oauthEnabled && Self.clientHosts(oauthClientHosts).isEmpty)
-        )
-      }
-      .padding(16)
     }
-    .frame(width: 600, height: 700)
+    .frame(minWidth: 480, idealWidth: 600, minHeight: 460, idealHeight: 700)
+  }
+
+  private var saveDisabled: Bool {
+    draft.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || draft.tunnelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || draft.publicHostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || (!isEditing
+        && (draft.tunnelToken ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      || (draft.oauthEnabled && Self.clientHosts(oauthClientHosts).isEmpty)
   }
 
   private static func clientHosts(_ text: String) -> [String] {
@@ -701,50 +751,89 @@ struct CloudflareTunnelEditorView: View {
   }
 }
 
-private struct CloudflareTunnelLogsView: View {
+private struct TunnelLogSheet<Snapshot, Content: View>: View {
   @Environment(\.dismiss) private var dismiss
-  @EnvironmentObject private var model: ComputerMCPAppModel
-  let tunnel: CloudflareTunnelSummary
+  @Environment(\.locale) private var locale
+  let title: String
+  let name: String
+  let loadingTitle: String
+  let logs: LoadState<Snapshot>
+  let refresh: () -> Void
+  @ViewBuilder let content: (Snapshot) -> Content
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text("Cloudflare Tunnel Logs").font(.title2.weight(.semibold))
-        Spacer()
-        Button("Refresh") { model.loadCloudflareTunnelLogs(id: tunnel.id) }
+        ManagementSheetHeader(
+          title: AppLocalization.string(title, locale: locale), subtitle: name,
+          icon: SettingsIcon(systemImage: "doc.text.magnifyingglass", color: .gray, size: 34)
+        )
+        Button(action: refresh) {
+          Label("Refresh", systemImage: "arrow.clockwise")
+        }
         Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
       }
       .padding(16)
       Divider()
-      switch model.cloudflareTunnelLogs[tunnel.id] ?? .idle {
+      switch logs {
       case .idle, .loading:
-        LoadingProjectView(title: "Loading redacted Cloudflare logs")
+        LoadingProjectView(title: loadingTitle)
       case .failed(let message):
-        FailedProjectView(message: message) { model.loadCloudflareTunnelLogs(id: tunnel.id) }
-      case .loaded(let logs):
+        FailedProjectView(message: message, retry: refresh)
+      case .loaded(let snapshot):
         VStack(alignment: .leading, spacing: 12) {
-          if logs.truncated { Label("Showing bounded log tails", systemImage: "scissors") }
-          cloudflareLogSection("Standard output", logs.stdout)
-          cloudflareLogSection("Standard error", logs.stderr)
+          content(snapshot)
         }
         .padding(16)
       }
     }
-    .frame(width: 760, height: 560)
-    .task { model.loadCloudflareTunnelLogs(id: tunnel.id) }
+    .frame(minWidth: 480, idealWidth: 720, minHeight: 360, idealHeight: 560)
+    .task { refresh() }
+  }
+}
+
+private struct TunnelLogOutput: View {
+  let stdout: String
+  let stderr: String
+
+  var body: some View {
+    logSection("Standard output", stdout)
+    logSection("Standard error", stderr)
   }
 
-  private func cloudflareLogSection(_ title: String, _ text: String) -> some View {
-    VStack(alignment: .leading) {
-      Text(verbatim: AppLocalization.string(title)).font(.headline)
+  private func logSection(_ title: String, _ text: String) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle)
+        .font(.headline)
       ScrollView {
-        Text(text.isEmpty ? AppLocalization.string("No output.") : text)
-          .font(.system(.caption, design: .monospaced))
+        Text(verbatim: text.isEmpty ? AppLocalization.string("No output.") : text)
+          .font(.caption.monospaced())
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .topLeading)
+          .padding(10)
       }
+      .background(.background, in: RoundedRectangle(cornerRadius: 8))
+      .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
     }
     .frame(maxHeight: .infinity)
+  }
+}
+
+private struct CloudflareTunnelLogsView: View {
+  @EnvironmentObject private var model: ComputerMCPAppModel
+  let tunnel: CloudflareTunnelSummary
+
+  var body: some View {
+    TunnelLogSheet(
+      title: "Cloudflare Tunnel Logs", name: tunnel.tunnelName,
+      loadingTitle: "Loading redacted Cloudflare logs",
+      logs: model.cloudflareTunnelLogs[tunnel.id] ?? .idle,
+      refresh: { model.loadCloudflareTunnelLogs(id: tunnel.id) },
+      content: { logs in
+        if logs.truncated { Label("Showing bounded log tails", systemImage: "scissors") }
+        TunnelLogOutput(stdout: logs.stdout, stderr: logs.stderr)
+      }
+    )
   }
 }
 
@@ -754,13 +843,19 @@ struct GeneratedAccessTokenView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("Computer MCP Access Token created").font(.title2.weight(.semibold))
-      Text("Copy this once into the external consumer. Computer MCP stores it only in Keychain.")
-      Text(token)
+      ManagementSheetHeader(
+        title: AppLocalization.string("Computer MCP Access Token created"),
+        subtitle: AppLocalization.string(
+          "Copy this once into the external consumer. Computer MCP stores it only in Keychain."),
+        icon: SettingsIcon(systemImage: "key.fill", color: .orange, size: 36)
+      )
+      Text(verbatim: token)
         .font(.system(.body, design: .monospaced))
         .textSelection(.enabled)
         .padding(10)
-        .background(.quaternary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
       HStack {
         Spacer()
         Button("Copy") {
@@ -783,52 +878,67 @@ private struct OpenAITunnelRow: View {
   let onLogs: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 9) {
-        Text(tunnel.displayName)
-          .font(.headline)
-        StateBadge(
-          text: tunnel.state.label,
-          color: tunnel.state.color,
-          systemImage: tunnel.state.systemImage
+    SettingsGroup {
+      TunnelHeading(
+        icon: SettingsIcon(.chatgpt, size: 30),
+        name: tunnel.displayName, profileID: tunnel.profileID,
+        controls: ServiceControls(
+          state: tunnel.state,
+          startDisabled: tunnel.state == .starting || tunnel.state == .stopping
+            || model.isActionRunning("tunnel.start.\(tunnel.id)"),
+          stopDisabled: model.isActionRunning("tunnel.stop.\(tunnel.id)"),
+          start: { model.startOpenAITunnel(id: tunnel.id) },
+          stop: { model.stopOpenAITunnel(id: tunnel.id) }
         )
-        Text(tunnel.profileID)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+      )
 
-        Spacer()
-
-        if tunnel.state == .running || tunnel.state == .degraded {
-          Button {
-            model.stopOpenAITunnel(id: tunnel.id)
-          } label: {
-            Label("Stop", systemImage: "stop.fill")
+      if tunnel.tunnelIdentifier != nil || tunnel.endpoint != nil
+        || tunnel.connectedAt != nil || tunnel.reconnectAttempt > 0
+      {
+        VStack(alignment: .leading, spacing: 4) {
+          if let tunnelIdentifier = tunnel.tunnelIdentifier {
+            Text(verbatim: tunnelIdentifier)
+              .font(.callout.monospaced())
+              .textSelection(.enabled)
           }
-          .disabled(model.isActionRunning("tunnel.stop.\(tunnel.id)"))
-        } else {
-          Button {
-            model.startOpenAITunnel(id: tunnel.id)
-          } label: {
-            Label("Start", systemImage: "play.fill")
+          if let endpoint = tunnel.endpoint {
+            Text(verbatim: endpoint)
+              .lineLimit(1)
+              .truncationMode(.middle)
+              .help(endpoint)
           }
-          .disabled(
-            tunnel.state == .starting
-              || tunnel.state == .stopping
-              || model.isActionRunning("tunnel.start.\(tunnel.id)")
-          )
+          if let connectedAt = tunnel.connectedAt {
+            AppLocalization.verbatimText(
+              AppLocalization.formatted(
+                "Connected %@", connectedAt.formatted(.relative(presentation: .named))
+              )
+            )
+          }
+          if tunnel.reconnectAttempt > 0 {
+            AppLocalization.verbatimText(
+              AppLocalization.formatted("Reconnect attempt %@", String(tunnel.reconnectAttempt))
+            )
+          }
         }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      }
+      if let error = tunnel.lastError {
+        ServiceErrorLabel(message: error)
+      }
 
-        Button {
-          model.doctorOpenAITunnel(id: tunnel.id)
-        } label: {
-          Label("Run Diagnostics", systemImage: "stethoscope")
-        }
-        .disabled(model.isActionRunning("tunnel.doctor.\(tunnel.id)"))
-
+      TunnelActions(
+        state: tunnel.state, logsTitle: "Show Tunnel logs",
+        diagnosticsDisabled: model.isActionRunning("tunnel.doctor.\(tunnel.id)"),
+        logsDisabled: tunnel.state == .stopped && tunnel.connectedAt == nil,
+        deletionPending: model.isActionRunning("tunnel.delete.\(tunnel.id)"),
+        onDiagnose: { model.doctorOpenAITunnel(id: tunnel.id) },
+        onLogs: onLogs, onEdit: onEdit, onDelete: onDelete
+      ) {
         Button {
           model.reconnectOpenAITunnel(id: tunnel.id)
         } label: {
-          Image(systemName: "arrow.triangle.2.circlepath")
+          Label("Reconnect Tunnel", systemImage: "arrow.triangle.2.circlepath")
         }
         .help("Reconnect Tunnel")
         .disabled(
@@ -837,161 +947,35 @@ private struct OpenAITunnelRow: View {
             || model.isActionRunning("tunnel.reconnect.\(tunnel.id)")
         )
 
-        Button(action: onLogs) {
-          Image(systemName: "doc.text.magnifyingglass")
-        }
-        .help("Show Tunnel logs")
-        .disabled(tunnel.state == .stopped && tunnel.connectedAt == nil)
-
         Button {
           model.provisionOpenAITunnel(id: tunnel.id)
         } label: {
-          Image(systemName: "arrow.down.to.line.compact")
+          Label(
+            "Provision or update the tunnel-client profile",
+            systemImage: "arrow.down.to.line.compact")
         }
         .help("Provision or update the tunnel-client profile")
         .disabled(model.isActionRunning("tunnel.provision.\(tunnel.id)"))
-
-        Button(action: onEdit) {
-          Image(systemName: "pencil")
-        }
-        .help("Edit Tunnel")
-        .disabled(tunnel.state == .running || tunnel.state == .starting)
-
-        Button(role: .destructive, action: onDelete) {
-          Image(systemName: "trash")
-        }
-        .help("Delete Tunnel")
-        .disabled(
-          tunnel.state == .running
-            || tunnel.state == .starting
-            || model.isActionRunning("tunnel.delete.\(tunnel.id)")
-        )
-      }
-
-      if let tunnelIdentifier = tunnel.tunnelIdentifier {
-        Text(tunnelIdentifier)
-          .font(.system(.caption, design: .monospaced))
-          .foregroundStyle(.secondary)
-          .textSelection(.enabled)
-      }
-
-      HStack(spacing: 14) {
-        if let endpoint = tunnel.endpoint {
-          Text(endpoint)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .help(endpoint)
-        }
-        if let connectedAt = tunnel.connectedAt {
-          AppLocalization.verbatimText(
-            AppLocalization.formatted(
-              "Connected %@",
-              connectedAt.formatted(.relative(presentation: .named))
-            )
-          )
-        }
-        if tunnel.reconnectAttempt > 0 {
-          AppLocalization.verbatimText(
-            AppLocalization.formatted(
-              "Reconnect attempt %@",
-              String(tunnel.reconnectAttempt)
-            )
-          )
-        }
-      }
-      .font(.caption)
-      .foregroundStyle(.secondary)
-
-      if let lastError = tunnel.lastError {
-        Label {
-          Text(verbatim: AppLocalization.errorDescription(lastError))
-        } icon: {
-          Image(systemName: "exclamationmark.triangle")
-        }
-        .font(.caption)
-        .foregroundStyle(.red)
-        .textSelection(.enabled)
       }
     }
-    .padding(.vertical, 8)
   }
 }
 
 private struct OpenAITunnelLogsView: View {
-  @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var model: ComputerMCPAppModel
   let tunnel: OpenAITunnelSummary
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        VStack(alignment: .leading, spacing: 3) {
-          Text("Tunnel Logs")
-            .font(.title2.weight(.semibold))
-          Text(tunnel.displayName)
-            .foregroundStyle(.secondary)
-        }
-        Spacer()
-        Button {
-          model.loadOpenAITunnelLogs(id: tunnel.id)
-        } label: {
-          Label("Refresh", systemImage: "arrow.clockwise")
-        }
-        Button("Done") {
-          dismiss()
-        }
-        .keyboardShortcut(.cancelAction)
+    TunnelLogSheet(
+      title: "Tunnel Logs", name: tunnel.displayName,
+      loadingTitle: "Loading redacted Tunnel logs",
+      logs: model.openAITunnelLogs[tunnel.id] ?? .idle,
+      refresh: { model.loadOpenAITunnelLogs(id: tunnel.id) },
+      content: { snapshot in
+        ServiceStateBadge(state: snapshot.state)
+        TunnelLogOutput(stdout: snapshot.stdout, stderr: snapshot.stderr)
       }
-      .padding(16)
-
-      Divider()
-
-      Group {
-        switch model.openAITunnelLogs[tunnel.id] ?? .idle {
-        case .idle, .loading:
-          LoadingProjectView(title: "Loading redacted Tunnel logs")
-        case .failed(let message):
-          FailedProjectView(message: message) {
-            model.loadOpenAITunnelLogs(id: tunnel.id)
-          }
-        case .loaded(let snapshot):
-          VStack(alignment: .leading, spacing: 12) {
-            StateBadge(
-              text: snapshot.state.label,
-              color: snapshot.state.color,
-              systemImage: snapshot.state.systemImage
-            )
-            logSection(title: "Standard output", text: snapshot.stdout)
-            logSection(title: "Standard error", text: snapshot.stderr)
-          }
-          .padding(16)
-        }
-      }
-    }
-    .frame(width: 760, height: 560)
-    .task {
-      model.loadOpenAITunnelLogs(id: tunnel.id)
-    }
-  }
-
-  private func logSection(title: String, text: String) -> some View {
-    VStack(alignment: .leading, spacing: 5) {
-      Text(verbatim: AppLocalization.string(title))
-        .font(.headline)
-      ScrollView {
-        Text(text.isEmpty ? AppLocalization.string("No output.") : text)
-          .font(.system(.caption, design: .monospaced))
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .topLeading)
-          .padding(8)
-      }
-      .background(.background)
-      .overlay {
-        RoundedRectangle(cornerRadius: 6)
-          .stroke(.separator)
-      }
-    }
-    .frame(maxHeight: .infinity)
+    )
   }
 }
 
@@ -1032,7 +1016,6 @@ struct OpenAITunnelEditorPresentation: Identifiable {
 }
 
 struct OpenAITunnelEditorView: View {
-  @Environment(\.dismiss) private var dismiss
   @EnvironmentObject private var model: ComputerMCPAppModel
   @State private var draft: OpenAITunnelConfigurationDraft
   private let isEditing: Bool
@@ -1043,22 +1026,15 @@ struct OpenAITunnelEditorView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        VStack(alignment: .leading, spacing: 3) {
-          Text(verbatim: AppLocalization.string(isEditing ? "Edit Tunnel" : "Add Tunnel"))
-            .font(.title2.weight(.semibold))
-          Text("The App owns the gateway process; tunnel-client connects through its local bridge.")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        }
-        Spacer()
-      }
-      .padding(20)
-
-      Divider()
-
-      Form {
+    TunnelEditor(
+      section: .chatgpt,
+      title: isEditing ? "Edit Tunnel" : "Add Tunnel",
+      subtitle:
+        "The App owns the gateway process; tunnel-client connects through its local bridge.",
+      isEditing: isEditing, saveDisabled: saveDisabled,
+      save: { model.saveOpenAITunnelConfiguration(draft) }
+    ) {
+      SettingsGroup {
         TextField("Profile ID", text: $draft.id)
           .disabled(isEditing)
         TextField("Tunnel client profile", text: $draft.tunnelClientProfile)
@@ -1071,7 +1047,10 @@ struct OpenAITunnelEditorView: View {
           Text("ChatGPT Control")
             .tag(GatewayProfileID.chatGPTOperate.rawValue)
         }
-
+      }
+      SettingsGroup(
+        footer: isEditing ? "Leave the API key blank to keep the existing Keychain value." : nil
+      ) {
         SecureField(
           AppLocalization.string(isEditing ? "Replace OpenAI API key" : "OpenAI API key"),
           text: Binding(
@@ -1079,13 +1058,8 @@ struct OpenAITunnelEditorView: View {
             set: { draft.apiKey = $0 }
           )
         )
-
-        if isEditing {
-          Text("Leave the API key blank to keep the existing Keychain value.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-
+      }
+      SettingsGroup {
         DisclosureGroup("Advanced") {
           TextField(
             "tunnel-client executable",
@@ -1111,34 +1085,15 @@ struct OpenAITunnelEditorView: View {
           .foregroundStyle(.secondary)
         }
       }
-      .formStyle(.grouped)
-
-      Divider()
-
-      HStack {
-        Spacer()
-        Button("Cancel") {
-          dismiss()
-        }
-        .keyboardShortcut(.cancelAction)
-
-        Button {
-          model.saveOpenAITunnelConfiguration(draft)
-          dismiss()
-        } label: {
-          Text(verbatim: AppLocalization.string(isEditing ? "Save" : "Add"))
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(
-          draft.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || draft.tunnelClientProfile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || draft.tunnelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || (!isEditing
-              && (draft.apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        )
-      }
-      .padding(16)
     }
-    .frame(width: 560, height: 570)
+    .frame(minWidth: 480, idealWidth: 560, minHeight: 420, idealHeight: 570)
+  }
+
+  private var saveDisabled: Bool {
+    draft.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || draft.tunnelClientProfile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || draft.tunnelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || (!isEditing
+        && (draft.apiKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 }

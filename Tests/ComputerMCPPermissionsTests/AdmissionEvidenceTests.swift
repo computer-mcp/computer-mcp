@@ -32,37 +32,19 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     }
     let local = try #require(pending.first { $0.requirementPermission == .localNetwork })
     try ledger.answer(local.id, with: .onlyThisTime, now: instant)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["local"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["local"])
     _ = try ledger.setSandboxSettings(
       SandboxSettings(network: .trusted),
       for: key, expectedRevision: ledger.revision)
     if restored { ledger = try roundTrip(ledger) }
     if awaitingAnotherAnswer {
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.trustedHosts = hostRules(
-          ["local"], preserving: ledger.environment.trustedHosts)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcileTrustedHosts(&ledger, names: ["local"])
       _ = try ledger.authorize(
         invocation: invocation(),
         requirements: requirements,
         retryIDs: [local.id],
         now: instant)
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.trustedHosts = hostRules(
-          ["local"], preserving: ledger.environment.trustedHosts)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcileTrustedHosts(&ledger, names: ["local"])
       _ = try ledger.setSandboxSettings(
         SandboxSettings(network: ledger.sandboxSettings.entries[key]!.network.adding("local")),
         for: key, expectedRevision: ledger.revision)
@@ -75,13 +57,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
       for request in pending { #expect(ledger.requests[request.id]?.status == .revoked) }
       return
     }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["local"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["local"])
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
@@ -94,13 +70,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     }
     let terminations: Set<UUID> = completed ? [] : [execution.id]
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["local"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["local"])
     _ = try ledger.setSandboxSettings(
       SandboxSettings(network: ledger.sandboxSettings.entries[key]!.network.adding("local")),
       for: key, expectedRevision: ledger.revision)
@@ -115,13 +85,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     #expect(ledger.requests[local.id]?.status == .revoked)
     if restored { ledger = try roundTrip(ledger) }
     for execution in [execution] {
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.trustedHosts = hostRules(
-          ["local"], preserving: ledger.environment.trustedHosts)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcileTrustedHosts(&ledger, names: ["local"])
       #expect(
         ledger.executionAccess(
           execution.id,
@@ -138,23 +102,11 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
   func networkSourceCannotBeReplaced(restored: Bool, source: NetworkAccess) throws {
     var ledger = PermissionLedger()
     let key = SandboxSettingsKey(principal: client, projectID: "project")
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     _ = try ledger.setSandboxSettings(
       SandboxSettings(network: source),
       for: key, expectedRevision: ledger.revision)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     let allowed = try authorization(
       from: ledger.authorizeNetwork(
         invocation: invocation(),
@@ -166,25 +118,13 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     if restored { ledger = try roundTrip(ledger) }
     let replacement: NetworkAccess =
       source.configuration == .full ? .custom(hosts: ["host"], includesTrusted: false) : .full
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     #expect(
       try ledger.setSandboxSettings(
         SandboxSettings(network: replacement),
         for: key, expectedRevision: ledger.revision
       ).executionsToTerminate == [running.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     _ = try authorization(
       from: ledger.authorizeNetwork(
         invocation: invocation(digest: "fresh"),
@@ -263,25 +203,13 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     let requirements = InvocationRequirements(paths: [
       PathRequirement(path: target, operation: .read)
     ])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (original).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: original)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         requirements: requirements,
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (original).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: original)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -306,26 +234,14 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
         return try ledger.reconcile(
           environment: updatedEnvironment, expectedRevision: ledger.revision)
       }().executionsToTerminate == [running.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (replacement).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: replacement)
     _ = try authorization(
       from: ledger.authorize(
         invocation: invocation(digest: "fresh"),
         requirements: requirements,
         now: instant))
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (original).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: original)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -342,13 +258,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     var policy = ManagedPolicy(network: .trusted)
     try policy.permissionCeilings.set(.granted(.access), for: .skills)
     let key = SandboxSettingsKey(principal: client, projectID: "project")
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     _ = try ledger.setSandboxSettings(
       SandboxSettings(network: .full),
       for: key, expectedRevision: ledger.revision)
@@ -450,13 +360,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     #expect(decoded == first)
     var ledger = PermissionLedger()
     let resolver = PathPermissions(environment: TestPathEnvironment())
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     guard
       case .requests(let pending) = try ledger.authorize(
         invocation: invocation(),
@@ -467,13 +371,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
       return
     }
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     guard
       case .requests(let reused) = try ledger.authorize(
         invocation: invocation(),
@@ -486,26 +384,14 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     #expect(Set(pending.map(\.id)) == Set(reused.map(\.id)))
     for request in pending { try ledger.answer(request.id, with: .onlyThisTime, now: instant) }
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         requirements: second,
         retryIDs: Set(pending.map(\.id)),
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     _ = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -518,25 +404,13 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
       from: ledger.authorize(
         invocation: invocation(), actions: [action(.skills)], now: instant))
     let key = SandboxSettingsKey(principal: client, projectID: "project")
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     _ = try ledger.setSandboxSettings(
       SandboxSettings(network: .trusted),
       for: key, expectedRevision: ledger.revision)
     if restored { ledger = try roundTrip(ledger) }
     let running = try ledger.startExecution(owner: client, authorizationIDs: [allowed.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     _ = try ledger.setSandboxSettings(
       SandboxSettings(network: ledger.sandboxSettings.entries[key]!.network.adding("host")),
       for: key, expectedRevision: ledger.revision)
@@ -549,13 +423,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
         return try ledger.reconcile(
           environment: updatedEnvironment, expectedRevision: ledger.revision)
       }().executionsToTerminate == [running.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.trustedHosts = hostRules(
-        ["host"], preserving: ledger.environment.trustedHosts)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcileTrustedHosts(&ledger, names: ["host"])
     #expect(
       ledger.executionAccess(
         running.id,
@@ -620,13 +488,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     let requirements = InvocationRequirements(
       paths: [PathRequirement(path: path("/people/me/tasks/job"), operation: .read)],
       networks: [NetworkRequirement(host: "local", projectID: "project", isLocalNetwork: true)])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     guard
       case .requests(let initial) = try ledger.authorize(
         invocation: invocation(),
@@ -639,13 +501,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     #expect(initial.count == 2)
     for request in initial { try ledger.answer(request.id, with: .onlyThisTime, now: instant) }
     let initialIDs = Set(initial.map(\.id))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let host = try request(
       from: ledger.authorize(
         invocation: invocation(),
@@ -663,26 +519,14 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
       return
     }
     try ledger.answer(host.id, with: .onlyThisTime, now: instant.addingTimeInterval(1))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         requirements: requirements,
         retryIDs: initialIDs.union([host.id]),
         now: instant.addingTimeInterval(1)))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -693,13 +537,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
       try ledger.setPermission(
         .granted(.access), for: .localNetwork, principal: client, expectedRevision: ledger.revision)
       #expect(throws: PermissionModelError.requestConsumed) {
-        do {
-          var updatedEnvironment = ledger.environment
-          updatedEnvironment.paths = (resolver).environment.snapshot(
-            preserving: updatedEnvironment.paths)
-          try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-        }
+        try reconcilePaths(&ledger, using: resolver)
         _ = try ledger.authorize(
           invocation: invocation(),
           requirements: requirements,
@@ -733,13 +571,7 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
       requirement: requirement(.filesAndFolders(.downloads), .read),
       scope: .path(path("/people/me/Downloads")), pathOperation: .listDirectory)
     let expanded = actions + [traversal]
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     guard
       case .requests(let pending) = try ledger.authorize(
         invocation: invocation(),
@@ -753,26 +585,14 @@ struct ComputerMCPPermissionsAdmissionEvidenceTests {
     #expect(Set(initial.map(\.id)).isDisjoint(with: pending.map(\.id)))
     for request in pending { try ledger.answer(request.id, with: .onlyThisTime, now: instant) }
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: expanded.reversed(),
         retryIDs: Set(pending.map(\.id)),
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])

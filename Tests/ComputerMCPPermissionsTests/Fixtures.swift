@@ -141,3 +141,17 @@ extension TestPathEnvironment {
     return snapshot
   }
 }
+
+func reconcilePaths(
+  _ ledger: inout PermissionLedger, using resolver: PathPermissions<TestPathEnvironment>
+) throws {
+  var environment = ledger.environment
+  environment.paths = resolver.environment.snapshot(preserving: environment.paths)
+  try ledger.reconcile(environment: environment, expectedRevision: ledger.revision)
+}
+
+func reconcileTrustedHosts(_ ledger: inout PermissionLedger, names: Set<String>) throws {
+  var environment = ledger.environment
+  environment.trustedHosts = hostRules(names, preserving: ledger.environment.trustedHosts)
+  try ledger.reconcile(environment: environment, expectedRevision: ledger.revision)
+}

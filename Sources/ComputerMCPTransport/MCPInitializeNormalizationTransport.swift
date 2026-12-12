@@ -3,9 +3,10 @@ import Foundation
 import Logging
 import MCP
 
-/// Adapts open-ended MCP initialize capabilities to the narrower Swift SDK 0.12 model.
-package actor MCPInitializeNormalizationTransport: Transport {
-  private let underlying: any Transport
+/// Keeps string-valued experimental capabilities and shares one handshake per connection.
+package actor MCPInitializeNormalizationTransport: TransportWrapper {
+  package nonisolated let wrapped: any Transport
+  private var incoming: AsyncThrowingStream<Data, any Error>?
   private var initialInitializeID: JSONValue?
   private var initializeResponse: JSONValue?
   private var pendingInitializeIDs: [JSONValue] = []
@@ -16,22 +17,18 @@ package actor MCPInitializeNormalizationTransport: Transport {
     wrapping underlying: any Transport,
     logger: Logger = Logger(label: "computer-mcp.mcp-initialize-normalization")
   ) {
-    self.underlying = underlying
+    self.wrapped = underlying
     self.logger = logger
-  }
-
-  package func connect() async throws {
-    try await underlying.connect()
   }
 
   package func disconnect() async {
     initialInitializeID = nil
     initializeResponse = nil
     pendingInitializeIDs.removeAll()
-    await underlying.disconnect()
+    await wrapped.disconnect()
   }
 
-  package func send(_ data: Data) async throws {
+  package func send(_ data: Data, options: TransportSendOptions) async throws {
     guard
       let initialInitializeID,
       let response = MCPInitializeNormalization.initializationResponse(
@@ -39,7 +36,7 @@ package actor MCPInitializeNormalizationTransport: Transport {
         matching: initialInitializeID
       )
     else {
-      try await underlying.send(data)
+      try await wrapped.send(data, options: options)
       return
     }
 
@@ -50,9 +47,9 @@ package actor MCPInitializeNormalizationTransport: Transport {
     let pendingIDs = pendingInitializeIDs
     pendingInitializeIDs.removeAll()
     do {
-      try await underlying.send(data)
+      try await wrapped.send(data, options: options)
       for id in pendingIDs {
-        try await underlying.send(
+        try await wrapped.send(
           MCPInitializeNormalization.replay(response: response, with: id)
         )
       }
@@ -62,26 +59,23 @@ package actor MCPInitializeNormalizationTransport: Transport {
     }
   }
 
-  package func receive() -> AsyncThrowingStream<Data, Swift.Error> {
-    return AsyncThrowingStream { continuation in
-      Task {
-        await self.forwardMessages(to: continuation)
+  package func receive() async -> AsyncThrowingStream<Data, any Error> {
+    if let incoming { return incoming }
+    let (stream, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+    incoming = stream
+    let forwarding = Task { [weak self, wrapped] in
+      do {
+        for try await data in await wrapped.receive() {
+          guard let self, !Task.isCancelled else { break }
+          try await self.forwardMessage(data, to: continuation)
+        }
+        continuation.finish()
+      } catch {
+        continuation.finish(throwing: error)
       }
     }
-  }
-
-  private func forwardMessages(
-    to continuation: AsyncThrowingStream<Data, Swift.Error>.Continuation
-  ) async {
-    let stream = await underlying.receive()
-    do {
-      for try await data in stream {
-        try await forwardMessage(data, to: continuation)
-      }
-      continuation.finish()
-    } catch {
-      continuation.finish(throwing: error)
-    }
+    continuation.onTermination = { _ in forwarding.cancel() }
+    return stream
   }
 
   private func forwardMessage(
@@ -89,13 +83,15 @@ package actor MCPInitializeNormalizationTransport: Transport {
     to continuation: AsyncThrowingStream<Data, Swift.Error>.Continuation
   ) async throws {
     let normalized = MCPInitializeNormalization.normalize(data)
-    guard let requestID = MCPInitializeNormalization.initializeRequestID(in: normalized) else {
+    guard !isSessionless,
+      let requestID = MCPInitializeNormalization.initializeRequestID(in: normalized)
+    else {
       continuation.yield(normalized)
       return
     }
 
     if let initializeResponse {
-      try await underlying.send(
+      try await wrapped.send(
         MCPInitializeNormalization.replay(response: initializeResponse, with: requestID)
       )
     } else if initialInitializeID != nil {

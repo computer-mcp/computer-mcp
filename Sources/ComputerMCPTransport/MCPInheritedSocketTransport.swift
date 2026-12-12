@@ -98,7 +98,7 @@ package actor MCPInheritedSocketTransport: Transport {
 
   package func connect() async throws {
     guard !closed else { throw MCPError.connectionClosed }
-    guard !connected else { return }
+    guard !connected else { throw MCPError.alreadyConnected }
     connected = true
     reader = Task { [weak self] in
       while !Task.isCancelled {
@@ -110,9 +110,10 @@ package actor MCPInheritedSocketTransport: Transport {
 
   package func receive() -> AsyncThrowingStream<Data, Error> { stream }
 
-  package func send(_ message: Data) async throws {
+  package func send(_ message: Data, options: TransportSendOptions) async throws {
     try Task.checkCancellation()
-    guard connected, !closed else { throw MCPError.connectionClosed }
+    guard !closed else { throw MCPError.connectionClosed }
+    guard connected else { throw MCPError.notConnected }
     guard !message.isEmpty, message.count <= maximumMessageBytes,
       !message.contains(0x0A), String(data: message, encoding: .utf8) != nil
     else { throw MCPError.invalidRequest("Invalid inherited MCP frame.") }

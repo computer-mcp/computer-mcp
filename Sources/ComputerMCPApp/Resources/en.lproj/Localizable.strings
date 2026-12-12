@@ -14,6 +14,8 @@
 	<string>%@ bytes</string>
 	<key>%@ can't be read. Until it can, nothing it limits is allowed; the settings below apply again once it can be read.</key>
 	<string>%@ can't be read. Until it can, nothing it limits is allowed; the settings below apply again once it can be read.</string>
+	<key>%@ configured</key>
+	<string>%@ configured</string>
 	<key>%@ isn't available: it isn't installed, or its command didn't respond.</key>
 	<string>%@ isn't available: it isn't installed, or its command didn't respond.</string>
 	<key>%@ ms</key>
@@ -68,6 +70,10 @@
 	<string>Access unavailable</string>
 	<key>Accessibility</key>
 	<string>Accessibility</string>
+	<key>Account</key>
+	<string>Account</string>
+	<key>Account ID</key>
+	<string>Account ID</string>
 	<key>Account availability and organization policy are managed in ChatGPT.</key>
 	<string>Account availability and organization policy are managed in ChatGPT.</string>
 	<key>Activate</key>
@@ -120,12 +126,20 @@
 	<string>Add one Cloudflare connection in Computer MCP to continue.</string>
 	<key>Add owner policy for %@</key>
 	<string>Add owner policy for %@</string>
+	<key>Add the MCP address as an HTTP server. Paste the secret value into the Authorization header. Anyone with this value can access the connection until it stops.</key>
+	<string>Add the MCP address as an HTTP server. Paste the secret value into the Authorization header. Anyone with this value can access the connection until it stops.</string>
+	<key>Add the MCP address as an HTTP server. Set the Authorization header to Bearer followed by a space and your Computer MCP access token. To generate a replacement, edit the named tunnel below.</key>
+	<string>Add the MCP address as an HTTP server. Set the Authorization header to Bearer followed by a space and your Computer MCP access token. To generate a replacement, edit the named tunnel below.</string>
 	<key>Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.</key>
 	<string>Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.</string>
 	<key>Add the tunnel ID, tunnel-client profile, gateway profile, and OpenAI API key. The API key is stored in Keychain.</key>
 	<string>Add the tunnel ID, tunnel-client profile, gateway profile, and OpenAI API key. The API key is stored in Keychain.</string>
+	<key>Add to Claude</key>
+	<string>Add to Claude</string>
 	<key>Add ~/.local/bin to PATH to invoke computer-mcp by name.</key>
 	<string>Add ~/.local/bin to PATH to invoke computer-mcp by name.</string>
+	<key>Address ready. Waiting for a successful tool call.</key>
+	<string>Address ready. Waiting for a successful tool call.</string>
 	<key>Add…</key>
 	<string>Add…</string>
 	<key>Advanced</key>
@@ -208,6 +222,10 @@
 	<string>An empty selection exposes no tools.</string>
 	<key>An empty whitelist permits no tools.</key>
 	<string>An empty whitelist permits no tools.</string>
+	<key>Another Cloudflare setup operation is in progress.</key>
+	<string>Another Cloudflare setup operation is in progress.</string>
+	<key>Another Cloudflare tool operation is in progress. Try again.</key>
+	<string>Another Cloudflare tool operation is in progress. Try again.</string>
 	<key>Another client change is in progress. Try again shortly.</key>
 	<string>Another client change is in progress. Try again shortly.</string>
 	<key>Another gateway configuration change is in progress. Retry after it finishes.</key>
@@ -218,6 +236,8 @@
 	<string>App</string>
 	<key>App Server, Exec, and MCP paths are independently isolated.</key>
 	<string>App Server, Exec, and MCP paths are independently isolated.</string>
+	<key>App-managed version %@</key>
+	<string>App-managed version %@</string>
 	<key>Apple silicon</key>
 	<string>Apple silicon</string>
 	<key>Application support</key>
@@ -252,14 +272,22 @@
 	<string>Ask</string>
 	<key>Ask uses the profile's default project rule. A wildcard rule still applies.</key>
 	<string>Ask uses the profile's default project rule. A wildcard rule still applies.</string>
+	<key>Ask your client to run a tool on this Mac. A successful call confirms the connection.</key>
+	<string>Ask your client to run a tool on this Mac. A successful call confirms the connection.</string>
 	<key>Asset ID</key>
 	<string>Asset ID</string>
 	<key>Asset page %@</key>
 	<string>Asset page %@</string>
 	<key>Audit</key>
 	<string>Audit</string>
+	<key>Audit Log</key>
+	<string>Audit Log</string>
+	<key>Authorization header copied. Keep it private.</key>
+	<string>Authorization header copied. Keep it private.</string>
 	<key>Available</key>
 	<string>Available</string>
+	<key>Back</key>
+	<string>Back</string>
 	<key>Background</key>
 	<string>Background</string>
 	<key>Bearer token</key>
@@ -278,6 +306,8 @@
 	<string>Blocked Read Locations</string>
 	<key>Bookmark stale</key>
 	<string>Bookmark stale</string>
+	<key>Both options use the same tools and permissions. Temporary connections don’t support live notifications.</key>
+	<string>Both options use the same tools and permissions. Temporary connections don’t support live notifications.</string>
 	<key>Broken link</key>
 	<string>Broken link</string>
 	<key>Built-in Tools</key>
@@ -306,6 +336,8 @@
 	<string>Cancel search</string>
 	<key>Cancelling and checking the result…</key>
 	<string>Cancelling and checking the result…</string>
+	<key>Cancelling…</key>
+	<string>Cancelling…</string>
 	<key>Capability</key>
 	<string>Capability</string>
 	<key>Capability decision recorded</key>
@@ -346,14 +378,24 @@
 	<string>Check connection health</string>
 	<key>Check for Request</key>
 	<string>Check for Request</string>
+	<key>Check ownership and permissions of the private Cloudflare tools directory.</key>
+	<string>Check ownership and permissions of the private Cloudflare tools directory.</string>
 	<key>Check package</key>
 	<string>Check package</string>
+	<key>Check the connector name and URL in Claude, then authorize access.</key>
+	<string>Check the connector name and URL in Claude, then authorize access.</string>
+	<key>Check these resources in Cloudflare. To resume, review the same account, hostname, and port. Canceling won’t delete any remote resources.</key>
+	<string>Check these resources in Cloudflare. To resume, review the same account, hostname, and port. Canceling won’t delete any remote resources.</string>
 	<key>Checked at</key>
 	<string>Checked at</string>
 	<key>Checking client access…</key>
 	<string>Checking client access…</string>
+	<key>Checking cloudflared…</key>
+	<string>Checking cloudflared…</string>
 	<key>Checking connection readiness</key>
 	<string>Checking connection readiness</string>
+	<key>Checking the domain and tunnel…</key>
+	<string>Checking the domain and tunnel…</string>
 	<key>Checking this connection</key>
 	<string>Checking this connection</string>
 	<key>Checking…</key>
@@ -366,16 +408,28 @@
 	<string>Checks this MCP’s configuration, credentials and process records. Connection and catalog checks are unavailable in this build.</string>
 	<key>Choose a ZIP, TAR or gzip package and enter its expected identity and SHA-256 from a trusted source.</key>
 	<string>Choose a ZIP, TAR or gzip package and enter its expected identity and SHA-256 from a trusted source.</string>
+	<key>Choose a client</key>
+	<string>Choose a client</string>
+	<key>Choose a connection</key>
+	<string>Choose a connection</string>
+	<key>Choose a domain</key>
+	<string>Choose a domain</string>
 	<key>Choose a profile</key>
 	<string>Choose a profile</string>
 	<key>Choose a project</key>
 	<string>Choose a project</string>
 	<key>Choose a remote connection when you need one</key>
 	<string>Choose a remote connection when you need one</string>
+	<key>Choose an absolute path to an executable cloudflared file or clear the path.</key>
+	<string>Choose an absolute path to an executable cloudflared file or clear the path.</string>
+	<key>Choose an account</key>
+	<string>Choose an account</string>
 	<key>Choose an archive for your Mac. The App checks compatibility and source again before installation. Publisher provenance is not a signature.</key>
 	<string>Choose an archive for your Mac. The App checks compatibility and source again before installation. Publisher provenance is not a signature.</string>
 	<key>Choose archive</key>
 	<string>Choose archive</string>
+	<key>Choose cloudflared</key>
+	<string>Choose cloudflared</string>
 	<key>Choose path…</key>
 	<string>Choose path…</string>
 	<key>Choose release archive</key>
@@ -386,12 +440,18 @@
 	<string>Choose the folder for %@. Existing project permissions will apply to this folder.</string>
 	<key>Choose what connected clients can do</key>
 	<string>Choose what connected clients can do</string>
+	<key>Claude</key>
+	<string>Claude</string>
 	<key>Claude Code</key>
 	<string>Claude Code</string>
 	<key>Claude Desktop</key>
 	<string>Claude Desktop</string>
 	<key>Claude Desktop must be closed before applying this plan.</key>
 	<string>Claude Desktop must be closed before applying this plan.</string>
+	<key>Claude successfully used a tool on this Mac.</key>
+	<string>Claude successfully used a tool on this Mac.</string>
+	<key>Claude, Gemini, and other remote clients</key>
+	<string>Claude, Gemini, and other remote clients</string>
 	<key>Clear Policy</key>
 	<string>Clear Policy</string>
 	<key>Clear Policy…</key>
@@ -414,6 +474,8 @@
 	<string>Client access status unavailable</string>
 	<key>Client profile unavailable</key>
 	<string>Client profile unavailable</string>
+	<key>Clients</key>
+	<string>Clients</string>
 	<key>Clients and Plugins</key>
 	<string>Clients and Plugins</string>
 	<key>Clients and plugins with access to a project can read it. With Read &amp; Write they can change it in worktrees and merge their work back.</key>
@@ -448,10 +510,24 @@
 	<string>Cloudflare Tunnel diagnostics failed</string>
 	<key>Cloudflare connection is not configured</key>
 	<string>Cloudflare connection is not configured</string>
+	<key>Cloudflare device authorization failed or expired.</key>
+	<string>Cloudflare device authorization failed or expired.</string>
 	<key>Cloudflare named tunnel</key>
 	<string>Cloudflare named tunnel</string>
 	<key>Cloudflare named tunnel setup, protected origin, and real-request verification</key>
 	<string>Cloudflare named tunnel setup, protected origin, and real-request verification</string>
+	<key>Cloudflare returned an unexpected response.</key>
+	<string>Cloudflare returned an unexpected response.</string>
+	<key>Cloudflare setup could not use its private local storage.</key>
+	<string>Cloudflare setup could not use its private local storage.</string>
+	<key>Cloudflare sign-out needs attention. Check the device authorization in your account.</key>
+	<string>Cloudflare sign-out needs attention. Check the device authorization in your account.</string>
+	<key>Cloudflare tool installation requires an Apple silicon or Intel Mac.</key>
+	<string>Cloudflare tool installation requires an Apple silicon or Intel Mac.</string>
+	<key>Cloudflare tool version verification failed.</key>
+	<string>Cloudflare tool version verification failed.</string>
+	<key>Cloudflare tunnel 'Quick Tunnel' is already running.</key>
+	<string>Cloudflare tunnel 'Quick Tunnel' is already running.</string>
 	<key>Codex</key>
 	<string>Codex</string>
 	<key>Command</key>
@@ -516,6 +592,8 @@
 	<string>Configuration Profile</string>
 	<key>Configure</key>
 	<string>Configure</string>
+	<key>Configure Antigravity or another HTTP client.</key>
+	<string>Configure Antigravity or another HTTP client.</string>
 	<key>Configure ChatGPT</key>
 	<string>Configure ChatGPT</string>
 	<key>Configure Cloudflare</key>
@@ -534,6 +612,8 @@
 	<string>Connect %@ to Computer MCP?</string>
 	<key>Connect ChatGPT</key>
 	<string>Connect ChatGPT</string>
+	<key>Connect Claude, Gemini, and other remote clients to this Mac.</key>
+	<string>Connect Claude, Gemini, and other remote clients to this Mac.</string>
 	<key>Connect Codex, Claude Code or Claude Desktop, or copy the stdio command for another client.</key>
 	<string>Connect Codex, Claude Code or Claude Desktop, or copy the stdio command for another client.</string>
 	<key>Connect a local MCP client</key>
@@ -584,16 +664,34 @@
 	<string>Contribution Requirements</string>
 	<key>Control plane unavailable</key>
 	<string>Control plane unavailable</string>
+	<key>Copied</key>
+	<string>Copied</string>
 	<key>Copy</key>
 	<string>Copy</string>
+	<key>Copy Secret Header Value</key>
+	<string>Copy Secret Header Value</string>
+	<key>Copy URL</key>
+	<string>Copy URL</string>
+	<key>Copy and Open</key>
+	<string>Copy and Open</string>
+	<key>Copy failed</key>
+	<string>Copy failed</string>
 	<key>Copy stdio Command</key>
 	<string>Copy stdio Command</string>
 	<key>Copy this once into the external consumer. Computer MCP stores it only in Keychain.</key>
 	<string>Copy this once into the external consumer. Computer MCP stores it only in Keychain.</string>
+	<key>Copying the authorization header…</key>
+	<string>Copying the authorization header…</string>
+	<key>Could not copy the authorization header.</key>
+	<string>Could not copy the authorization header.</string>
 	<key>Could not create diagnostics archive.</key>
 	<string>Could not create diagnostics archive.</string>
+	<key>Could not download the official Cloudflare tool release.</key>
+	<string>Could not download the official Cloudflare tool release.</string>
 	<key>Couldn't change %@</key>
 	<string>Couldn't change %@</string>
+	<key>Create Tunnel and DNS Record</key>
+	<string>Create Tunnel and DNS Record</string>
 	<key>Create a remotely managed named tunnel</key>
 	<string>Create a remotely managed named tunnel</string>
 	<key>Credential endpoint</key>
@@ -618,8 +716,12 @@
 	<string>Custom Network Access</string>
 	<key>Custom manifest-defined profile.</key>
 	<string>Custom manifest-defined profile.</string>
+	<key>Custom path</key>
+	<string>Custom path</string>
 	<key>Custom…</key>
 	<string>Custom…</string>
+	<key>DNS record ID</key>
+	<string>DNS record ID</string>
 	<key>Database</key>
 	<string>Database</string>
 	<key>Declaration digest</key>
@@ -682,6 +784,8 @@
 	<string>Discovery does not install packages or grant access.</string>
 	<key>Documents</key>
 	<string>Documents</string>
+	<key>Domain</key>
+	<string>Domain</string>
 	<key>Don't Allow</key>
 	<string>Don't Allow</string>
 	<key>Done</key>
@@ -746,6 +850,8 @@
 	<string>End access</string>
 	<key>Enter a TOML policy to set limits for this owner.</key>
 	<string>Enter a TOML policy to set limits for this owner.</string>
+	<key>Enter a valid subdomain and a local port between 1 and 65535.</key>
+	<string>Enter a valid subdomain and a local port between 1 and 65535.</string>
 	<key>Enter one host per line or separate hosts with commas. Use *. to include subdomains.</key>
 	<string>Enter one host per line or separate hosts with commas. Use *. to include subdomains.</string>
 	<key>Enter valid host names or IP addresses for custom network access.</key>
@@ -826,6 +932,8 @@
 	<string>For trusted stdio adapters only. Calls retain this connection's project and grants; local approval authority is not delegated.</string>
 	<key>Foreground</key>
 	<string>Foreground</string>
+	<key>Forward</key>
+	<string>Forward</string>
 	<key>Found in host PATH</key>
 	<string>Found in host PATH</string>
 	<key>Found in installed application</key>
@@ -834,6 +942,8 @@
 	<string>Full Access</string>
 	<key>Full Access Allowed</key>
 	<string>Full Access Allowed</string>
+	<key>Full Access ends when this temporary session closes.</key>
+	<string>Full Access ends when this temporary session closes.</string>
 	<key>Full Access for This Connection</key>
 	<string>Full Access for This Connection</string>
 	<key>Full Access for This Session</key>
@@ -848,10 +958,16 @@
 	<string>Full access</string>
 	<key>Gateway</key>
 	<string>Gateway</string>
+	<key>Gateway %@</key>
+	<string>Gateway %@</string>
+	<key>Gateway Details</key>
+	<string>Gateway Details</string>
 	<key>Gateway Manifest</key>
 	<string>Gateway Manifest</string>
 	<key>Gateway calls</key>
 	<string>Gateway calls</string>
+	<key>Gateway configuration, projects, profiles, or plugins changed during discovery. Refresh before trying again.</key>
+	<string>Gateway configuration, projects, profiles, or plugins changed during discovery. Refresh before trying again.</string>
 	<key>Gateway failed to start</key>
 	<string>Gateway failed to start</string>
 	<key>Gateway is running</key>
@@ -860,12 +976,20 @@
 	<string>Gateway is stopped</string>
 	<key>Gateway profile</key>
 	<string>Gateway profile</string>
+	<key>Gateway profile 'cloudflare-observe' does not allow the cloudflare-tunnel caller.</key>
+	<string>Gateway profile 'cloudflare-observe' does not allow the cloudflare-tunnel caller.</string>
+	<key>Gateway profile 'cloudflare-operate' does not allow the cloudflare-tunnel caller.</key>
+	<string>Gateway profile 'cloudflare-operate' does not allow the cloudflare-tunnel caller.</string>
 	<key>Gateway runtime and local data plane</key>
 	<string>Gateway runtime and local data plane</string>
+	<key>Gateway service</key>
+	<string>Gateway service</string>
 	<key>Gateway state changing</key>
 	<string>Gateway state changing</string>
 	<key>Gateway state is changing</key>
 	<string>Gateway state is changing</string>
+	<key>Gemini</key>
+	<string>Gemini</string>
 	<key>Generate a new Computer MCP Access Token</key>
 	<string>Generate a new Computer MCP Access Token</string>
 	<key>Generated</key>
@@ -910,6 +1034,8 @@
 	<string>Hosts</string>
 	<key>I understand and consent on this Mac to run this provider with Full Access.</key>
 	<string>I understand and consent on this Mac to run this provider with Full Access.</string>
+	<key>If available, add a custom app on the web and paste the URL. Requires a personal account in the US, age 18+, English, and activity history turned on.</key>
+	<string>If available, add a custom app on the web and paste the URL. Requires a personal account in the US, age 18+, English, and activity history turned on.</string>
 	<key>Include trusted hosts</key>
 	<string>Include trusted hosts</string>
 	<key>Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles</key>
@@ -944,10 +1070,24 @@
 	<string>Installed</string>
 	<key>Installed archive</key>
 	<string>Installed archive</string>
+	<key>Installed on first use if needed. You can also choose a local executable.</key>
+	<string>Installed on first use if needed. You can also choose a local executable.</string>
+	<key>Installing cloudflared…</key>
+	<string>Installing cloudflared…</string>
 	<key>Intel</key>
 	<string>Intel</string>
+	<key>Invalid Cloudflare profile: cloudflared path must be absolute.</key>
+	<string>Invalid Cloudflare profile: cloudflared path must be absolute.</string>
+	<key>Invalid Cloudflare profile: origin and metrics ports are invalid.</key>
+	<string>Invalid Cloudflare profile: origin and metrics ports are invalid.</string>
+	<key>Invalid Cloudflare profile: public hostname is invalid.</key>
+	<string>Invalid Cloudflare profile: public hostname is invalid.</string>
+	<key>Invalid Cloudflare profile: tunnel name is invalid.</key>
+	<string>Invalid Cloudflare profile: tunnel name is invalid.</string>
 	<key>Invalid TOML</key>
 	<string>Invalid TOML</string>
+	<key>Invalid local gateway socket configuration: The gateway has reached its HTTP listener capacity.</key>
+	<string>Invalid local gateway socket configuration: The gateway has reached its HTTP listener capacity.</string>
 	<key>Invalid plugin request. Check repository identity, tag, query length and page bounds.</key>
 	<string>Invalid plugin request. Check repository identity, tag, query length and page bounds.</string>
 	<key>It now shows: %@.</key>
@@ -972,6 +1112,8 @@
 	<string>Leave blank to use the configured provider or PATH.</string>
 	<key>Leave the API key blank to keep the existing Keychain value.</key>
 	<string>Leave the API key blank to keep the existing Keychain value.</string>
+	<key>Let authorized clients use tools on this Mac.</key>
+	<string>Let authorized clients use tools on this Mac.</string>
 	<key>Load Built-in Defaults</key>
 	<string>Load Built-in Defaults</string>
 	<key>Load release</key>
@@ -990,6 +1132,8 @@
 	<string>Loading Owner Policy…</string>
 	<key>Loading audit log</key>
 	<string>Loading audit log</string>
+	<key>Loading domains…</key>
+	<string>Loading domains…</string>
 	<key>Loading gateway status</key>
 	<string>Loading gateway status</string>
 	<key>Loading plugins</key>
@@ -1012,6 +1156,8 @@
 	<string>Local App and CLI administration. Never exposed through a Tunnel.</string>
 	<key>Local CLI</key>
 	<string>Local CLI</string>
+	<key>Local Clients</key>
+	<string>Local Clients</string>
 	<key>Local MCP</key>
 	<string>Local MCP</string>
 	<key>Local MCP Server</key>
@@ -1030,6 +1176,8 @@
 	<string>Local development</string>
 	<key>Local only</key>
 	<string>Local only</string>
+	<key>Local origin</key>
+	<string>Local origin</string>
 	<key>Local process</key>
 	<string>Local process</string>
 	<key>Local socket</key>
@@ -1046,6 +1194,8 @@
 	<string>MCP Registrations</string>
 	<key>MCP Servers</key>
 	<string>MCP Servers</string>
+	<key>MCP address</key>
+	<string>MCP address</string>
 	<key>MCP credentials require an exact endpoint binding using HTTPS or loopback HTTP, and a valid Keychain account.</key>
 	<string>MCP credentials require an exact endpoint binding using HTTPS or loopback HTTP, and a valid Keychain account.</string>
 	<key>MCP enabled</key>
@@ -1060,36 +1210,52 @@
 	<string>Make a test MCP request</string>
 	<key>Manage MCP</key>
 	<string>Manage MCP</string>
+	<key>Manage Tunnels</key>
+	<string>Manage Tunnels</string>
 	<key>Manage credential</key>
 	<string>Manage credential</string>
 	<key>Managed Limits</key>
 	<string>Managed Limits</string>
+	<key>Managed by Computer MCP</key>
+	<string>Managed by Computer MCP</string>
 	<key>Managed limits cap what can be granted here. A source that can't be read limits everything it could limit until it can be read.</key>
 	<string>Managed limits cap what can be granted here. A source that can't be read limits everything it could limit until it can be read.</string>
 	<key>Managed limits prevent Full Access.</key>
 	<string>Managed limits prevent Full Access.</string>
 	<key>Managed limits restrict these choices.</key>
 	<string>Managed limits restrict these choices.</string>
+	<key>Management</key>
+	<string>Management</string>
 	<key>Manifest</key>
 	<string>Manifest</string>
 	<key>Manifest SHA-256</key>
 	<string>Manifest SHA-256</string>
 	<key>Manual registration</key>
 	<string>Manual registration</string>
+	<key>Manual setup</key>
+	<string>Manual setup</string>
 	<key>Memory</key>
 	<string>Memory</string>
 	<key>Metrics port</key>
 	<string>Metrics port</string>
 	<key>Missing</key>
 	<string>Missing</string>
+	<key>More options</key>
+	<string>More options</string>
 	<key>Named tunnel</key>
 	<string>Named tunnel</string>
 	<key>Named tunnel credentials are incomplete</key>
 	<string>Named tunnel credentials are incomplete</string>
 	<key>Named tunnel credentials are ready</key>
 	<string>Named tunnel credentials are ready</string>
+	<key>Named tunnel diagnostics</key>
+	<string>Named tunnel diagnostics</string>
+	<key>Named tunnel must not be empty.</key>
+	<string>Named tunnel must not be empty.</string>
 	<key>Named-tunnel token</key>
 	<string>Named-tunnel token</string>
+	<key>Named-tunnel token is required when creating the Tunnel configuration.</key>
+	<string>Named-tunnel token is required when creating the Tunnel configuration.</string>
 	<key>Need help?</key>
 	<string>Need help?</string>
 	<key>Needs a Computer MCP update</key>
@@ -1120,10 +1286,20 @@
 	<string>New connections use this profile. Existing connections keep their current profile; active work is not stopped.</string>
 	<key>New plugins start disabled. Updates keep host settings and earlier versions. External dependencies are not installed.</key>
 	<string>New plugins start disabled. Updates keep host settings and earlier versions. External dependencies are not installed.</string>
+	<key>New tunnel</key>
+	<string>New tunnel</string>
 	<key>Next page</key>
 	<string>Next page</string>
 	<key>Next step</key>
 	<string>Next step</string>
+	<key>No Cloudflare account or domain needed. The address expires when you stop.</key>
+	<string>No Cloudflare account or domain needed. The address expires when you stop.</string>
+	<key>No Cloudflare accounts are available.</key>
+	<string>No Cloudflare accounts are available.</string>
+	<key>No Cloudflare accounts are available. Cancel and sign in with another account.</key>
+	<string>No Cloudflare accounts are available. Cancel and sign in with another account.</string>
+	<key>No MCP registrations</key>
+	<string>No MCP registrations</string>
 	<key>No Policy Ceiling</key>
 	<string>No Policy Ceiling</string>
 	<key>No approval</key>
@@ -1142,6 +1318,8 @@
 	<string>No current end-to-end request has been observed</string>
 	<key>No diagnostic checks were returned.</key>
 	<string>No diagnostic checks were returned.</string>
+	<key>No domains available for this account.</key>
+	<string>No domains available for this account.</string>
 	<key>No executable was resolved for this dependency. Follow its setup instructions or set a host binding.</key>
 	<string>No executable was resolved for this dependency. Follow its setup instructions or set a host binding.</string>
 	<key>No installable archives on this release page.</key>
@@ -1218,6 +1396,8 @@
 	<string>Not verified</string>
 	<key>Not verified: tool execution, remote profile permissions, system permissions and persistent host services.</key>
 	<string>Not verified: tool execution, remote profile permissions, system permissions and persistent host services.</string>
+	<key>OAuth client access requires the local owner and a remote profile.</key>
+	<string>OAuth client access requires the local owner and a remote profile.</string>
 	<key>OK</key>
 	<string>OK</string>
 	<key>Observe</key>
@@ -1244,10 +1424,14 @@
 	<string>Open Advanced Diagnostics</string>
 	<key>Open ChatGPT</key>
 	<string>Open ChatGPT</string>
+	<key>Open Cloudflare</key>
+	<string>Open Cloudflare</string>
 	<key>Open Cloudflare install documentation</key>
 	<string>Open Cloudflare install documentation</string>
 	<key>Open Cloudflare installation documentation</key>
 	<string>Open Cloudflare installation documentation</string>
+	<key>Open Cloudflare or scan the code with your phone. Confirm this code before approving access.</key>
+	<string>Open Cloudflare or scan the code with your phone. Confirm this code before approving access.</string>
 	<key>Open Computer MCP</key>
 	<string>Open Computer MCP</string>
 	<key>Open Computer MCP and inspect the command line tool installation.</key>
@@ -1260,6 +1444,8 @@
 	<string>Open OpenAI MCP documentation</string>
 	<key>Open OpenAI setup documentation</key>
 	<string>Open OpenAI setup documentation</string>
+	<key>Open Overview</key>
+	<string>Open Overview</string>
 	<key>Open System Settings</key>
 	<string>Open System Settings</string>
 	<key>Open pinned declaration</key>
@@ -1268,6 +1454,8 @@
 	<string>OpenAI</string>
 	<key>OpenAI API key</key>
 	<string>OpenAI API key</string>
+	<key>OpenAI Secure MCP Tunnel</key>
+	<string>OpenAI Secure MCP Tunnel</string>
 	<key>OpenAI Secure MCP connection</key>
 	<string>OpenAI Secure MCP connection</string>
 	<key>OpenAI Secure MCP setup, lifecycle, and real-request verification</key>
@@ -1300,6 +1488,8 @@
 	<string>Outstanding calls may have an unknown outcome. Reconnect and inspect before retrying.</string>
 	<key>Override process arguments</key>
 	<string>Override process arguments</string>
+	<key>Overview</key>
+	<string>Overview</string>
 	<key>Owner Policy</key>
 	<string>Owner Policy</string>
 	<key>Owner Policy for %@</key>
@@ -1382,6 +1572,8 @@
 	<string>Policy source snapshot is missing or ambiguous.</string>
 	<key>Prepare the App-owned CLI bridge for local MCP clients.</key>
 	<string>Prepare the App-owned CLI bridge for local MCP clients.</string>
+	<key>Prepared</key>
+	<string>Prepared</string>
 	<key>Preparing local MCP command</key>
 	<string>Preparing local MCP command</string>
 	<key>Prerelease</key>
@@ -1390,6 +1582,8 @@
 	<string>Prerequisites</string>
 	<key>Preserve downstream tool names</key>
 	<string>Preserve downstream tool names</string>
+	<key>Preview the current changes and confirm them again.</key>
+	<string>Preview the current changes and confirm them again.</string>
 	<key>Previous MCP cleanup is unconfirmed. Review the process records before starting another connection.</key>
 	<string>Previous MCP cleanup is unconfirmed. Review the process records before starting another connection.</string>
 	<key>Previous page</key>
@@ -1412,6 +1606,10 @@
 	<string>Profile</string>
 	<key>Profile ID</key>
 	<string>Profile ID</string>
+	<key>Profile ID must not be empty.</key>
+	<string>Profile ID must not be empty.</string>
+	<key>Profile authorization changed. Reload the profile and review it before approving.</key>
+	<string>Profile authorization changed. Reload the profile and review it before approving.</string>
 	<key>Profile grants are unchanged. A registration cannot grant itself permissions.</key>
 	<string>Profile grants are unchanged. A registration cannot grant itself permissions.</string>
 	<key>Profile revision: %@ · Permission revision: %@</key>
@@ -1452,18 +1650,26 @@
 	<string>Providers</string>
 	<key>Provision or update the tunnel-client profile</key>
 	<string>Provision or update the tunnel-client profile</string>
+	<key>Proxied CNAME</key>
+	<string>Proxied CNAME</string>
 	<key>Public hostname</key>
 	<string>Public hostname</string>
+	<key>Public hostname must not be empty.</key>
+	<string>Public hostname must not be empty.</string>
 	<key>Publish the access-token-protected gateway through your named tunnel.</key>
 	<string>Publish the access-token-protected gateway through your named tunnel.</string>
 	<key>Published %@</key>
 	<string>Published %@</string>
 	<key>Publisher ID</key>
 	<string>Publisher ID</string>
+	<key>QR code unavailable. Open the link on this Mac.</key>
+	<string>QR code unavailable. Open the link on this Mac.</string>
 	<key>Query the macOS unified log, which can reveal activity on this Mac.</key>
 	<string>Query the macOS unified log, which can reveal activity on this Mac.</string>
 	<key>Quick Tunnel and unauthenticated origins are not supported for this journey.</key>
 	<string>Quick Tunnel and unauthenticated origins are not supported for this journey.</string>
+	<key>Quick start</key>
+	<string>Quick start</string>
 	<key>Quit %@, then try again.</key>
 	<string>Quit %@, then try again.</string>
 	<key>Quit Computer MCP</key>
@@ -1612,12 +1818,16 @@
 	<string>Resolved folder: %@</string>
 	<key>Resolved registrations do not confirm a working connection. Caller permissions still apply.</key>
 	<string>Resolved registrations do not confirm a working connection. Caller permissions still apply.</string>
+	<key>Restoring cloudflared…</key>
+	<string>Restoring cloudflared…</string>
 	<key>Result unknown</key>
 	<string>Result unknown</string>
 	<key>Result unknown — refresh to check</key>
 	<string>Result unknown — refresh to check</string>
 	<key>Results for</key>
 	<string>Results for</string>
+	<key>Resume Setup</key>
+	<string>Resume Setup</string>
 	<key>Retained Output</key>
 	<string>Retained Output</string>
 	<key>Retention</key>
@@ -1634,6 +1844,8 @@
 	<string>Revert</string>
 	<key>Review</key>
 	<string>Review</string>
+	<key>Review Cloudflare changes</key>
+	<string>Review Cloudflare changes</string>
 	<key>Review Current Source</key>
 	<string>Review Current Source</string>
 	<key>Review MCP change</key>
@@ -1722,6 +1934,8 @@
 	<string>Saved client approvals</string>
 	<key>Saved permissions are revoked and running programs that depend on them end.</key>
 	<string>Saved permissions are revoked and running programs that depend on them end.</string>
+	<key>Scan with your phone to add the connector in Claude.</key>
+	<string>Scan with your phone to add the connector in Claude.</string>
 	<key>Scoped host services</key>
 	<string>Scoped host services</string>
 	<key>Screen</key>
@@ -1742,6 +1956,8 @@
 	<string>Searching official catalog</string>
 	<key>Secure Tunnel</key>
 	<string>Secure Tunnel</string>
+	<key>Select an account and a zone belonging to that account.</key>
+	<string>Select an account and a zone belonging to that account.</string>
 	<key>Selected</key>
 	<string>Selected</string>
 	<key>Selected by</key>
@@ -1756,6 +1972,8 @@
 	<string>Server version</string>
 	<key>Set by %@</key>
 	<string>Set by %@</string>
+	<key>Setting up your tunnel…</key>
+	<string>Setting up your tunnel…</string>
 	<key>Settings can't be read</key>
 	<string>Settings can't be read</string>
 	<key>Settings file</key>
@@ -1768,6 +1986,8 @@
 	<string>Show %@ in Finder</string>
 	<key>Show Cloudflare logs</key>
 	<string>Show Cloudflare logs</string>
+	<key>Show QR code for Claude</key>
+	<string>Show QR code for Claude</string>
 	<key>Show Tunnel logs</key>
 	<string>Show Tunnel logs</string>
 	<key>Show Welcome</key>
@@ -1776,6 +1996,12 @@
 	<string>Show in Finder</string>
 	<key>Showing bounded log tails</key>
 	<string>Showing bounded log tails</string>
+	<key>Sign in to Cloudflare first.</key>
+	<string>Sign in to Cloudflare first.</string>
+	<key>Sign in to Cloudflare…</key>
+	<string>Sign in to Cloudflare…</string>
+	<key>Sign in with a browser or scan a code to set up a fixed address.</key>
+	<string>Sign in with a browser or scan a code to set up a fixed address.</string>
 	<key>Sign-in for clients such as claude.ai</key>
 	<string>Sign-in for clients such as claude.ai</string>
 	<key>Sign-in requests</key>
@@ -1784,6 +2010,10 @@
 	<string>Sign-in requests waiting: %@</string>
 	<key>Signed-in remote clients</key>
 	<string>Signed-in remote clients</string>
+	<key>Signing in to Cloudflare…</key>
+	<string>Signing in to Cloudflare…</string>
+	<key>Signing out…</key>
+	<string>Signing out…</string>
 	<key>Skills</key>
 	<string>Skills</string>
 	<key>Skills enabled</key>
@@ -1822,6 +2052,8 @@
 	<string>Start Tunnel</string>
 	<key>Start a new Claude Code session.</key>
 	<string>Start a new Claude Code session.</string>
+	<key>Start a new Cloudflare sign-in session.</key>
+	<string>Start a new Cloudflare sign-in session.</string>
 	<key>Start a new Codex session.</key>
 	<string>Start a new Codex session.</string>
 	<key>Start the Gateway before connecting an MCP consumer.</key>
@@ -1832,6 +2064,10 @@
 	<string>Started</string>
 	<key>Starting</key>
 	<string>Starting</string>
+	<key>Starting a temporary connection…</key>
+	<string>Starting a temporary connection…</string>
+	<key>Starting the named tunnel…</key>
+	<string>Starting the named tunnel…</string>
 	<key>State</key>
 	<string>State</string>
 	<key>Static capability boundaries for local and remote callers</key>
@@ -1846,18 +2082,30 @@
 	<string>Stopped</string>
 	<key>Stopping</key>
 	<string>Stopping</string>
+	<key>Stopping invalidates this address and its credentials. Update your client each time you restart.</key>
+	<string>Stopping invalidates this address and its credentials. Update your client each time you restart.</string>
+	<key>Stopping the temporary connection…</key>
+	<string>Stopping the temporary connection…</string>
 	<key>Streamable HTTP</key>
 	<string>Streamable HTTP</string>
+	<key>Subdomain</key>
+	<string>Subdomain</string>
 	<key>Support</key>
 	<string>Support</string>
 	<key>Switching to Full Access clears this server’s saved sandbox settings.</key>
 	<string>Switching to Full Access clears this server’s saved sandbox settings.</string>
+	<key>System installation</key>
+	<string>System installation</string>
 	<key>System permissions</key>
 	<string>System permissions</string>
 	<key>TCC permissions are checked without prompting.</key>
 	<string>TCC permissions are checked without prompting.</string>
 	<key>Take screenshots and read windows, displays and accessibility information.</key>
 	<string>Take screenshots and read windows, displays and accessibility information.</string>
+	<key>Temporary HTTP endpoints require IPv4 loopback.</key>
+	<string>Temporary HTTP endpoints require IPv4 loopback.</string>
+	<key>Temporary connection</key>
+	<string>Temporary connection</string>
 	<key>The App owns the gateway process; tunnel-client connects through its local bridge.</key>
 	<string>The App owns the gateway process; tunnel-client connects through its local bridge.</string>
 	<key>The App's embedded plugin archive worker is unavailable. Check the App installation; no PATH executable was used.</key>
@@ -1866,10 +2114,20 @@
 	<string>The App-owned CLI link is installed and its directory is on PATH.</string>
 	<key>The App-owned CLI link is installed. Add ~/.local/bin to PATH to use it by name.</key>
 	<string>The App-owned CLI link is installed. Add ~/.local/bin to PATH to use it by name.</string>
+	<key>The Cloudflare command failed. Check your connection and account permissions.</key>
+	<string>The Cloudflare command failed. Check your connection and account permissions.</string>
+	<key>The Cloudflare operation timed out.</key>
+	<string>The Cloudflare operation timed out.</string>
+	<key>The Cloudflare tool archive could not be safely extracted.</key>
+	<string>The Cloudflare tool archive could not be safely extracted.</string>
+	<key>The Computer MCP Access Token is missing from Keychain.</key>
+	<string>The Computer MCP Access Token is missing from Keychain.</string>
 	<key>The MCP bearer token must be nonempty printable ASCII without whitespace, at most 16 KiB.</key>
 	<string>The MCP bearer token must be nonempty printable ASCII without whitespace, at most 16 KiB.</string>
 	<key>The MCP credential is missing. Save it through the host before connecting.</key>
 	<string>The MCP credential is missing. Save it through the host before connecting.</string>
+	<key>The OAuth request is invalid or no longer pending.</key>
+	<string>The OAuth request is invalid or no longer pending.</string>
 	<key>The catalog cache could not be read or saved. Current results remain available in this process.</key>
 	<string>The catalog cache could not be read or saved. Current results remain available in this process.</string>
 	<key>The change couldn't be made.</key>
@@ -1890,6 +2148,10 @@
 	<string>The declaration permits this host version and architecture.</string>
 	<key>The declared Skills directory passed package path validation. Skill contents and scripts were not executed.</key>
 	<string>The declared Skills directory passed package path validation. Skill contents and scripts were not executed.</string>
+	<key>The downloaded executable does not match this Mac's architecture.</key>
+	<string>The downloaded executable does not match this Mac's architecture.</string>
+	<key>The downloaded package failed SHA-256 verification.</key>
+	<string>The downloaded package failed SHA-256 verification.</string>
 	<key>The embedded computer-mcp bridge executable is missing. Reinstall Computer MCP.app.</key>
 	<string>The embedded computer-mcp bridge executable is missing. Reinstall Computer MCP.app.</string>
 	<key>The executable header could not be safely read; check access and retry.</key>
@@ -1904,6 +2166,8 @@
 	<string>The existing entry uses settings Computer MCP couldn't restore if replacing it failed. Remove it in %@ first.</string>
 	<key>The host cannot access the MCP credential. Check the App's Keychain identity and unlock state.</key>
 	<string>The host cannot access the MCP credential. Check the App's Keychain identity and unlock state.</string>
+	<key>The hostname, tunnel or recovery details conflict. Check the resources in Cloudflare before continuing.</key>
+	<string>The hostname, tunnel or recovery details conflict. Check the resources in Cloudflare before continuing.</string>
 	<key>The journey becomes Verified only when the audit event matches this tunnel, profile, caller identity, and current start time.</key>
 	<string>The journey becomes Verified only when the audit event matches this tunnel, profile, caller identity, and current start time.</string>
 	<key>The local Computer MCP control plane is not connected. Runtime integration must inject an AppControlPlane implementation.</key>
@@ -1916,6 +2180,8 @@
 	<string>The local named-tunnel profile and its Keychain secrets will be removed. The Cloudflare account tunnel remains user-owned.</string>
 	<key>The managed tunnel process is running.</key>
 	<string>The managed tunnel process is running.</string>
+	<key>The named tunnel token is missing from Keychain.</key>
+	<string>The named tunnel token is missing from Keychain.</string>
 	<key>The named-tunnel token and Computer MCP Access Token are stored in Keychain.</key>
 	<string>The named-tunnel token and Computer MCP Access Token are stored in Keychain.</string>
 	<key>The official catalog could not be refreshed. Previously verified discovery data is shown.</key>
@@ -1954,10 +2220,14 @@
 	<string>The previous entry couldn't be restored. Check %@'s settings.</string>
 	<key>The previous entry was restored.</key>
 	<string>The previous entry was restored.</string>
+	<key>The private Cloudflare tool installation failed integrity verification.</key>
+	<string>The private Cloudflare tool installation failed integrity verification.</string>
 	<key>The profile for this sign-in changed. Review it and approve again.</key>
 	<string>The profile for this sign-in changed. Review it and approve again.</string>
 	<key>The provider source changed since your previous approval. Review and confirm its permissions before enabling.</key>
 	<string>The provider source changed since your previous approval. Review and confirm its permissions before enabling.</string>
+	<key>The proxied CNAME routes this hostname to the tunnel. Existing records won’t be overwritten. Canceling leaves any resources already created in Cloudflare.</key>
+	<string>The proxied CNAME routes this hostname to the tunnel. Existing records won’t be overwritten. Canceling leaves any resources already created in Cloudflare.</string>
 	<key>The registration is disabled; no connection was started.</key>
 	<string>The registration is disabled; no connection was started.</string>
 	<key>The registration will be removed. External dependencies are retained.</key>
@@ -1978,10 +2248,14 @@
 	<string>The selected MCP did not complete connection and catalog discovery. Check the launch configuration, endpoint authentication and system permissions.</string>
 	<key>The selected MCP initialized and returned its tool catalog. Tool execution and production permissions were not checked.</key>
 	<string>The selected MCP initialized and returned its tool catalog. Tool execution and production permissions were not checked.</string>
+	<key>The temporary connection closed. Start a new one to reconnect.</key>
+	<string>The temporary connection closed. Start a new one to reconnect.</string>
 	<key>The token is stored only in the host Keychain. New requests read the current value; changing it does not cancel already issued requests.</key>
 	<string>The token is stored only in the host Keychain. New requests read the current value; changing it does not cancel already issued requests.</string>
 	<key>The transport is healthy. Send a real request to verify it.</key>
 	<string>The transport is healthy. Send a real request to verify it.</string>
+	<key>There is no previous private cloudflared installation to restore.</key>
+	<string>There is no previous private cloudflared installation to restore.</string>
 	<key>These ceilings combine the applicable policy sources. Grants and individual connections can restrict access further.</key>
 	<string>These ceilings combine the applicable policy sources. Grants and individual connections can restrict access further.</string>
 	<key>This Mac</key>
@@ -2024,6 +2298,8 @@
 	<string>This source limits everything it could limit until it can be read.</string>
 	<key>Through %@</key>
 	<string>Through %@</string>
+	<key>Tool Providers</key>
+	<string>Tool Providers</string>
 	<key>Tool exposure</key>
 	<string>Tool exposure</string>
 	<key>Tool names, one per line</key>
@@ -2138,6 +2414,8 @@
 	<string>Unavailable</string>
 	<key>Unbounded</key>
 	<string>Unbounded</string>
+	<key>Unfinished Cloudflare setup</key>
+	<string>Unfinished Cloudflare setup</string>
 	<key>Unified Logs</key>
 	<string>Unified Logs</string>
 	<key>Uninstall</key>
@@ -2156,6 +2434,8 @@
 	<string>Update Computer MCP in %@?</string>
 	<key>Update Computer MCP to use this plugin</key>
 	<string>Update Computer MCP to use this plugin</string>
+	<key>Update the selected executable yourself or clear the custom path.</key>
+	<string>Update the selected executable yourself or clear the custom path.</string>
 	<key>Updated Computer MCP in %@</key>
 	<string>Updated Computer MCP in %@</string>
 	<key>Update…</key>
@@ -2166,6 +2446,8 @@
 	<string>Use Folder</string>
 	<key>Use Sandbox</key>
 	<string>Use Sandbox</string>
+	<key>Use a temporary address or connect your own domain.</key>
+	<string>Use a temporary address or connect your own domain.</string>
 	<key>Use bundled fallback</key>
 	<string>Use bundled fallback</string>
 	<key>Use sandbox</key>
@@ -2174,12 +2456,16 @@
 	<string>Use the MCP servers you registered.</string>
 	<key>Use the keyboard and pointer, perform accessibility actions and open files in apps. This acts on your whole desktop, outside any sandbox.</key>
 	<string>Use the keyboard and pointer, perform accessibility actions and open files in apps. This acts on your whole desktop, outside any sandbox.</string>
+	<key>Use the token for an existing remotely managed Cloudflare tunnel.</key>
+	<string>Use the token for an existing remotely managed Cloudflare tunnel.</string>
 	<key>Use the tools and skills that plugins contribute.</key>
 	<string>Use the tools and skills that plugins contribute.</string>
 	<key>Use this source</key>
 	<string>Use this source</string>
 	<key>Use wildcard setting (%@)</key>
 	<string>Use wildcard setting (%@)</string>
+	<key>Use your own domain</key>
+	<string>Use your own domain</string>
 	<key>Uses the default project network setting</key>
 	<string>Uses the default project network setting</string>
 	<key>Uses the package's startup arguments.</key>
@@ -2200,16 +2486,22 @@
 	<string>Version</string>
 	<key>Version %@</key>
 	<string>Version %@</string>
+	<key>Version and runtime information</key>
+	<string>Version and runtime information</string>
 	<key>Wait for the Gateway to finish changing state, then run the check again.</key>
 	<string>Wait for the Gateway to finish changing state, then run the check again.</string>
 	<key>Wait for the tunnel to finish changing state, then run the check again.</key>
 	<string>Wait for the tunnel to finish changing state, then run the check again.</string>
+	<key>Waiting for a tool call</key>
+	<string>Waiting for a tool call</string>
 	<key>Waiting for process cleanup</key>
 	<string>Waiting for process cleanup</string>
 	<key>Warning</key>
 	<string>Warning</string>
 	<key>Welcome to Computer MCP</key>
 	<string>Welcome to Computer MCP</string>
+	<key>When signing in, match the pairing code on this Mac and choose permissions. Then ask your client to run a tool.</key>
+	<string>When signing in, match the pairing code on this Mac and choose permissions. Then ask your client to run a tool.</string>
 	<key>Without a matching bundled package, contributions remain unavailable.</key>
 	<string>Without a matching bundled package, contributions remain unavailable.</string>
 	<key>Working directory</key>
@@ -2224,16 +2516,38 @@
 	<string>You can retry any step without recreating the connection. Secrets remain in Keychain and are never included in diagnostics.</string>
 	<key>Your draft is preserved. Review the current source before saving or clearing.</key>
 	<string>Your draft is preserved. Review the current source before saving or clearing.</string>
+	<key>Zone ID</key>
+	<string>Zone ID</string>
+	<key>[policy.control_session_denied] A temporary connection can only be approved for this session.</key>
+	<string>[policy.control_session_denied] A temporary connection can only be approved for this session.</string>
 	<key>adding the new entry</key>
 	<string>adding the new entry</string>
 	<key>checking its command</key>
 	<string>checking its command</string>
+	<key>cloudflared</key>
+	<string>cloudflared</string>
+	<key>cloudflared 2025.4.0 or newer is required for token-file; the installed version could not be determined.</key>
+	<string>cloudflared 2025.4.0 or newer is required for token-file; the installed version could not be determined.</string>
 	<key>cloudflared PID %@</key>
 	<string>cloudflared PID %@</string>
 	<key>cloudflared executable</key>
 	<string>cloudflared executable</string>
+	<key>cloudflared failed to launch: Could not start Quick Tunnel.</key>
+	<string>cloudflared failed to launch: Could not start Quick Tunnel.</string>
+	<key>cloudflared failed to launch: Invalid Quick Tunnel launch context.</key>
+	<string>cloudflared failed to launch: Invalid Quick Tunnel launch context.</string>
+	<key>cloudflared failed to launch: Invalid Quick Tunnel output.</key>
+	<string>cloudflared failed to launch: Invalid Quick Tunnel output.</string>
+	<key>cloudflared failed to launch: No loopback listener.</key>
+	<string>cloudflared failed to launch: No loopback listener.</string>
+	<key>cloudflared failed to launch: Quick Tunnel exited during startup.</key>
+	<string>cloudflared failed to launch: Quick Tunnel exited during startup.</string>
+	<key>cloudflared failed to launch: Quick Tunnel startup timed out.</key>
+	<string>cloudflared failed to launch: Quick Tunnel startup timed out.</string>
 	<key>cloudflared is available</key>
 	<string>cloudflared is available</string>
+	<key>cloudflared is not installed or executable.</key>
+	<string>cloudflared is not installed or executable.</string>
 	<key>cloudflared is unavailable</key>
 	<string>cloudflared is unavailable</string>
 	<key>commits.action.review</key>
@@ -2370,6 +2684,8 @@
 	<string>Revoke “%1$@” for “%2$@”?</string>
 	<key>saving the entry</key>
 	<string>saving the entry</string>
+	<key>stdio</key>
+	<string>stdio</string>
 	<key>storage.action.reclaim</key>
 	<string>Reclaim Storage…</string>
 	<key>storage.allocation</key>
@@ -2396,6 +2712,12 @@
 	<string>Storage Reclamation</string>
 	<key>the change</key>
 	<string>the change</string>
+	<key>transports.cloudflare.id may only contain ASCII letters, digits, '_', '-'.</key>
+	<string>transports.cloudflare.id may only contain ASCII letters, digits, '_', '-'.</string>
+	<key>transports.cloudflare.id must contain between 1 and 128 UTF-8 bytes.</key>
+	<string>transports.cloudflare.id must contain between 1 and 128 UTF-8 bytes.</string>
+	<key>transports.cloudflare.oauth_client_allowlist must contain exact lowercase hostnames.</key>
+	<string>transports.cloudflare.oauth_client_allowlist must contain exact lowercase hostnames.</string>
 	<key>tunnel-client executable</key>
 	<string>tunnel-client executable</string>
 	<key>worktree.action.remove</key>

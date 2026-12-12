@@ -310,7 +310,16 @@ struct MCPBoundHostServicesTests {
       return try await .encoded(
         service.call(name: "host.diagnostics.snapshot", arguments: ["limit": .integer(1)]))
     }
-    #expect(result.objectValue?["isError"] == .bool(attack != "unchanged"))
+    if attack == "unchanged" {
+      let decoded = try JSONDecoder().decode(
+        MCP.CallTool.Result.self, from: JSONEncoder().encode(result))
+      let reply = try ProjectServiceCaller.reply(decoded)
+      #expect(!reply.isError)
+      #expect(reply.result?["owner"]?.objectValue?["project_id"] == .string("scope"))
+      #expect(reply.result?["recent_tool_audits"]?.arrayValue != nil)
+    } else {
+      #expect(result.objectValue?["isError"] == .bool(true))
+    }
     await fixture.close()
   }
 
@@ -480,7 +489,12 @@ struct MCPBoundHostServicesTests {
       return try await .encoded(
         service.call(name: "host.diagnostics.snapshot", arguments: arguments))
     }
-    #expect(result.objectValue?["isError"] == .bool(false))
+    let decoded = try JSONDecoder().decode(
+      MCP.CallTool.Result.self, from: JSONEncoder().encode(result))
+    let reply = try ProjectServiceCaller.reply(decoded)
+    #expect(!reply.isError)
+    #expect(reply.result?["owner"]?.objectValue?["project_id"] == .string("scope"))
+    #expect(reply.result?["recent_tool_audits"]?.arrayValue != nil)
     await fixture.close()
   }
 

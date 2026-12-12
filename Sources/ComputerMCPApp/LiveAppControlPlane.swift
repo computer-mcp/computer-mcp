@@ -922,7 +922,7 @@ final class LiveAppControlPlane: AppControlPlane {
         warning =
           warning
           ?? AppLocalization.string(
-            "The running tunnel still uses its previous address. Stop and start it in Manage Tunnels."
+            "The running tunnel still uses its previous settings. Stop and start it in Manage Tunnels."
           )
         continue
       }

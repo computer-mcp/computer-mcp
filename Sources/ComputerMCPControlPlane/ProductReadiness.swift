@@ -616,9 +616,9 @@ package enum ProductReadinessEvaluator {
     if status.requiresRestart(for: tunnel.configuration) {
       return ProductReadinessCheck(
         id: "cloudflare.tunnel_running", status: .fail, required: true,
-        summary: "Restart the tunnel to use its new address.",
+        summary: "Restart the tunnel to apply your changes.",
         detail:
-          "The running tunnel still uses its previous address. Stop and start it in Manage Tunnels.",
+          "The running tunnel still uses its previous settings. Stop and start it in Manage Tunnels.",
         nextAction: ProductReadinessNextAction(
           kind: .openApp, label: "Manage Tunnels", redactedTarget: "cloudflare"))
     }
@@ -759,7 +759,8 @@ extension AppControlPlaneService {
     }
     for profile in try cloudflareTunnelConfigurations() {
       guard let runtime = cloudflareRuntimes[profile.id], runtime.state == .running,
-        runtime.profile.mcpURL == profile.mcpURL, runtime.process?.isRunning == true,
+        profile.matchesLaunch(runtime.profile.transportConfiguration),
+        runtime.process?.isRunning == true,
         let start = runtime.startedAt
       else { continue }
       let grants =

@@ -257,7 +257,7 @@ struct JourneyView: View {
 
   private func retryRow(_ message: String) -> some View {
     HStack {
-      Text(verbatim: AppLocalization.string(message, locale: locale))
+      AppLocalization.verbatimText(AppLocalization.string(message, locale: locale))
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
       Spacer(minLength: 8)
@@ -318,7 +318,7 @@ struct JourneyView: View {
   private func nextActionButton(
     _ action: ProductReadinessNextAction, status: ProductReadinessStatus
   ) -> some View {
-    let label = Text(verbatim: AppLocalization.string(action.label, locale: locale))
+    let label = AppLocalization.verbatimText(AppLocalization.string(action.label, locale: locale))
     switch action.kind {
     case .openURL:
       if let url = URL(string: action.redactedTarget) {
@@ -374,13 +374,14 @@ private struct ReadinessCheckRow: View {
         .frame(width: 20)
       VStack(alignment: .leading, spacing: 3) {
         HStack {
-          Text(verbatim: AppLocalization.string(check.summary, locale: locale)).fontWeight(.medium)
+          AppLocalization.verbatimText(AppLocalization.string(check.summary, locale: locale))
+            .fontWeight(.medium)
           if !check.required {
             Text("Optional", bundle: AppLocalization.resourceBundle)
               .font(.caption).foregroundStyle(.secondary)
           }
         }
-        Text(verbatim: AppLocalization.string(check.detail, locale: locale))
+        AppLocalization.verbatimText(AppLocalization.string(check.detail, locale: locale))
           .font(.callout)
           .foregroundStyle(.secondary)
       }

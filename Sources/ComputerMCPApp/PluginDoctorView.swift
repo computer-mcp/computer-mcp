@@ -112,8 +112,8 @@ struct PluginDoctorView: View {
       if let refusal = check.refusal {
         PluginRefusalNotice(refusal: refusal)
       } else {
-        Text(verbatim: AppLocalization.string(check.message, locale: locale)).textSelection(
-          .enabled)
+        AppLocalization.verbatimText(AppLocalization.string(check.message, locale: locale))
+          .textSelection(.enabled)
       }
       if let dependency = check.dependencyID {
         PluginValue("Dependency ID", dependency)

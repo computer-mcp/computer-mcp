@@ -44,7 +44,36 @@ final class ComputerMCPAppModel: ObservableObject {
     .profiles, .projects, .home, .providers, .tunnels,
   ]
 
-  @Published var selectedSection: AppSection? = .home
+  @Published private(set) var currentSection: AppSection = .home
+  private var previousSections: [AppSection] = []
+  private var followingSections: [AppSection] = []
+
+  /// Filtering the sidebar may deselect a row. Only a new destination changes the detail.
+  var selectedSection: AppSection? {
+    get { currentSection }
+    set {
+      guard let newValue, newValue != currentSection else { return }
+      previousSections.append(currentSection)
+      followingSections.removeAll()
+      currentSection = newValue
+    }
+  }
+
+  var canGoBack: Bool { !previousSections.isEmpty }
+  var canGoForward: Bool { !followingSections.isEmpty }
+
+  func goBack() {
+    guard let section = previousSections.popLast() else { return }
+    followingSections.append(currentSection)
+    currentSection = section
+  }
+
+  func goForward() {
+    guard let section = followingSections.popLast() else { return }
+    previousSections.append(currentSection)
+    currentSection = section
+  }
+
   @Published var projectRecoveryPath: [ProjectSummary] = []
   @Published private(set) var isPresentingWelcome: Bool
   @Published var pendingProjectRemoval: ProjectSummary?
@@ -188,14 +217,25 @@ final class ComputerMCPAppModel: ObservableObject {
   }
 
   func refreshAll() {
-    for section in AppSection.allCases {
+    // The overview already loads gateway details and the local bridge.
+    for section in AppSection.allCases where section != .gatewayDetails && section != .localClients
+    {
       refresh(section)
+    }
+  }
+
+  func refreshCurrentSection() {
+    refresh(currentSection)
+    // Probes can launch client processes. After an unconfirmed exit, only an explicit
+    // refresh may read their settings again.
+    if currentSection.showsClientRegistrations {
+      Task { await localClients.reload(explicit: true) }
     }
   }
 
   func refresh(_ section: AppSection) {
     switch section {
-    case .home:
+    case .home, .gatewayDetails, .localClients:
       Task {
         await loadStatus()
         await loadReadiness()

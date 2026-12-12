@@ -144,6 +144,7 @@ package actor GatewaySocketTransport: Transport {
   private var eventLoopGroup: MultiThreadedEventLoopGroup?
   private var frameHandler: GatewaySocketFrameHandler?
   private var isConnected = false
+  private var closed = false
   private let ownsEventLoopGroup: Bool
   private let outboundObserver: OutboundObserver?
 
@@ -173,9 +174,8 @@ package actor GatewaySocketTransport: Transport {
   }
 
   package func connect() async throws {
-    guard !isConnected else {
-      return
-    }
+    guard !closed else { throw MCPError.connectionClosed }
+    guard !isConnected, eventLoopGroup == nil else { throw MCPError.alreadyConnected }
     try configuration.validate()
 
     if let channel, frameHandler != nil {
@@ -216,31 +216,30 @@ package actor GatewaySocketTransport: Transport {
       let connected = try await bootstrap.connect(
         unixDomainSocketPath: configuration.socketURL.path
       ).get()
+      guard !closed else {
+        try? await connected.close()
+        throw MCPError.connectionClosed
+      }
+      channel = connected
       try await connected.eventLoop.submit {
         try GatewaySocketSecurity.validatePeer(
           channel: connected,
           expectedUserID: self.configuration.expectedUserID
         )
       }.get()
-      channel = connected
+      guard !closed else { throw MCPError.connectionClosed }
       observeTermination(of: connected)
       frameHandler = handler
-      isConnected = true
       let handshake = try GatewaySocketAuthenticator.clientHandshake(
         identity: configuration.clientIdentity,
         expectedUserID: configuration.expectedUserID
       )
-      try await send(handshake)
+      try await write(handshake, to: connected)
+      guard !closed else { throw MCPError.connectionClosed }
+      isConnected = true
     } catch {
       handler.finish(throwing: error)
-      if let channel, channel.isActive {
-        try? await channel.close()
-      }
-      channel = nil
-      frameHandler = nil
-      isConnected = false
-      eventLoopGroup = nil
-      try? await group.shutdownGracefully()
+      await disconnect()
       throw error
     }
   }
@@ -251,9 +250,8 @@ package actor GatewaySocketTransport: Transport {
   }
 
   package func disconnect() async {
-    guard isConnected || channel != nil || eventLoopGroup != nil else {
-      return
-    }
+    guard !closed else { return }
+    closed = true
     isConnected = false
 
     let currentChannel = channel
@@ -271,10 +269,14 @@ package actor GatewaySocketTransport: Transport {
     }
   }
 
-  package func send(_ data: Data) async throws {
-    guard isConnected, let channel, channel.isActive else {
-      throw GatewaySocketError.notConnected
-    }
+  package func send(_ data: Data, options: TransportSendOptions) async throws {
+    guard !closed else { throw MCPError.connectionClosed }
+    guard isConnected else { throw MCPError.notConnected }
+    guard let channel, channel.isActive else { throw MCPError.connectionClosed }
+    try await write(data, to: channel)
+  }
+
+  private func write(_ data: Data, to channel: Channel) async throws {
     guard data.count <= configuration.maximumFrameBytes else {
       throw GatewaySocketError.messageTooLarge(
         actual: data.count,

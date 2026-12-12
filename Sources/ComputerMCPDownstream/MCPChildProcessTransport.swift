@@ -160,7 +160,7 @@ package final class MCPStdioCall: @unchecked Sendable {
       try await MCPChildProcessTransport.$onCancellationWriteAuthorized.withValue(authorized) {
         if observesResponse {
           try await client.notify(
-            CancelledNotification.message(.init(requestId: id, reason: reason)))
+            CancelledNotification.message(.init(requestID: id, reason: reason)))
         } else {
           try await client.cancelRequest(id, reason: reason)
         }
@@ -328,7 +328,7 @@ package actor MCPChildProcessTransport: MCP.Transport {
   package func connect() async throws {
     guard !closed else { throw MCPError.connectionClosed }
     try Task.checkCancellation()
-    guard process == nil else { return }
+    guard process == nil else { throw MCPError.alreadyConnected }
     try preparedExecution?.validateProviderLaunch()
     let executable: String
     if let verified = preparedExecution?.providerExecutable {
@@ -397,7 +397,7 @@ package actor MCPChildProcessTransport: MCP.Transport {
         for try await line in process.inboundLines {
           try Task.checkCancellation()
           if line.isEmpty { continue }
-          await self.observeInitialization(line)
+          self.observeInitialization(line)
           switch continuation.yield(Data(line.utf8)) {
           case .enqueued: break
           case .dropped: throw ManagedLineProcessError.bufferOverflow
@@ -450,7 +450,7 @@ package actor MCPChildProcessTransport: MCP.Transport {
     return await process.snapshot().hasExited
   }
 
-  package func send(_ data: Data) async throws {
+  package func send(_ data: Data, options: TransportSendOptions) async throws {
     try await send(data, afterStdioWrite: nil)
   }
 
@@ -459,7 +459,8 @@ package actor MCPChildProcessTransport: MCP.Transport {
     if MCPStdioCall.suppressNotification { return }
     let stdioCall = MCPStdioCall.current
     defer { stdioCall?.finishWrite(id: nil) }
-    guard !closed, let process else { throw MCPError.connectionClosed }
+    guard !closed else { throw MCPError.connectionClosed }
+    guard let process else { throw MCPError.notConnected }
     guard let line = String(data: data, encoding: .utf8) else {
       throw MCPError.invalidRequest("MCP stdio requires UTF-8 JSON.")
     }

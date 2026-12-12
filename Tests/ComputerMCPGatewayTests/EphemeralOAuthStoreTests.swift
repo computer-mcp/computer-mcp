@@ -28,7 +28,8 @@ struct EphemeralOAuthStoreTests {
     }
     #expect(throws: CommitFailure.injected) {
       try store.oauthTransaction { tx in
-        #expect(try tx.grant(id: "grant") == nil)
+        let rolledBackGrant = try tx.grant(id: "grant")
+        #expect(rolledBackGrant == nil)
       }
     }
   }
@@ -44,10 +45,10 @@ struct EphemeralOAuthStoreTests {
     let other = EphemeralOAuthStore(tunnelID: "quick", backing: database)
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     try store.oauthTransaction { tx in
-      #expect(
-        try tx.profile(id: .cloudflareObserve)
-          == persistedProfile)
-      #expect(try tx.projectIDs().contains("project"))
+      let observedProfile = try tx.profile(id: .cloudflareObserve)
+      #expect(observedProfile == persistedProfile)
+      let projectIDs = try tx.projectIDs()
+      #expect(projectIDs.contains("project"))
       try tx.save(request(expiry: now))
       try tx.save(grant())
       try tx.save(code(expiry: now))
@@ -56,30 +57,46 @@ struct EphemeralOAuthStoreTests {
       try tx.audit(event())
     }
     try other.oauthTransaction { tx in
-      #expect(try tx.requests(tunnelID: "quick").isEmpty)
-      #expect(try tx.grants(tunnelID: "quick").isEmpty)
-      #expect(try tx.code(digest: "code") == nil)
-      #expect(try tx.token(digest: "access") == nil)
+      let requests = try tx.requests(tunnelID: "quick")
+      #expect(requests.isEmpty)
+      let grants = try tx.grants(tunnelID: "quick")
+      #expect(grants.isEmpty)
+      let code = try tx.code(digest: "code")
+      #expect(code == nil)
+      let accessToken = try tx.token(digest: "access")
+      #expect(accessToken == nil)
     }
     try database.oauthTransaction { tx in
-      #expect(try tx.requests(tunnelID: "quick").isEmpty)
-      #expect(try tx.grants(tunnelID: "quick").isEmpty)
-      #expect(try tx.code(digest: "code") == nil)
-      #expect(try tx.token(digest: "access") == nil)
-      #expect(try tx.token(digest: "refresh") == nil)
+      let requests = try tx.requests(tunnelID: "quick")
+      #expect(requests.isEmpty)
+      let grants = try tx.grants(tunnelID: "quick")
+      #expect(grants.isEmpty)
+      let code = try tx.code(digest: "code")
+      #expect(code == nil)
+      let accessToken = try tx.token(digest: "access")
+      #expect(accessToken == nil)
+      let refreshToken = try tx.token(digest: "refresh")
+      #expect(refreshToken == nil)
     }
     try connection.writer.read { (db: Database) throws in
       #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM auditEvents") == 1)
     }
     try store.oauthTransaction { tx in
-      #expect(try tx.requests(tunnelID: "other").isEmpty)
-      #expect(try tx.grants(tunnelID: "other").isEmpty)
+      let otherRequests = try tx.requests(tunnelID: "other")
+      #expect(otherRequests.isEmpty)
+      let otherGrants = try tx.grants(tunnelID: "other")
+      #expect(otherGrants.isEmpty)
       try tx.prune(before: now.addingTimeInterval(OAuthLimits.requestLifetime + 1))
-      #expect(try tx.requests(tunnelID: "quick").isEmpty)
-      #expect(try tx.code(digest: "code") == nil)
-      #expect(try tx.token(digest: "access") == nil)
-      #expect(try tx.token(digest: "refresh") != nil)
-      #expect(try tx.grant(id: "grant") != nil)
+      let remainingRequests = try tx.requests(tunnelID: "quick")
+      #expect(remainingRequests.isEmpty)
+      let remainingCode = try tx.code(digest: "code")
+      #expect(remainingCode == nil)
+      let remainingAccessToken = try tx.token(digest: "access")
+      #expect(remainingAccessToken == nil)
+      let retainedRefreshToken = try tx.token(digest: "refresh")
+      #expect(retainedRefreshToken != nil)
+      let retainedGrant = try tx.grant(id: "grant")
+      #expect(retainedGrant != nil)
     }
     store.close()
     #expect(throws: OAuthError.accessDenied) { try store.oauthTransaction { _ in } }

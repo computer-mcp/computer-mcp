@@ -9,7 +9,8 @@ version are rejected.
 | Static policy, provider, and transport definitions | TOML manifest |
 | App-managed permission grants/revisions, enabled state, and desired transport state | GRDB |
 | Project filesystem access | security-scoped bookmarks |
-| Tunnel tokens, Computer MCP Access Tokens, and provider secrets | Keychain |
+| OpenAI API keys, named-tunnel tokens, Computer MCP Access Tokens and provider secrets | Keychain |
+| Quick Tunnel endpoint, static token and OAuth records | App memory for one run |
 
 Secrets are never rendered by `config show` or included in `config export`.
 
@@ -272,7 +273,8 @@ permission and cannot change the machine or owner policy.
 
 ## Transport definitions
 
-Non-secret OpenAI and Cloudflare definitions live in the manifest:
+The manifest holds non-secret definitions for OpenAI and named Cloudflare
+tunnels. Quick Tunnel has no manifest entry or desired running ID.
 
 ```toml
 [[transports.openai]]
@@ -301,17 +303,29 @@ and generated Computer MCP Access Tokens use canonical accounts in the signed
 App's environment-specific Data Protection Keychain service and never appear
 in TOML.
 
-`oauth_enabled` defaults to `false`. When enabled, the connection's public HTTPS
-origin serves OAuth discovery, pairing, token and revocation routes. The
-`oauth_client_allowlist` contains exact lowercase CIMD hostnames, with no wildcard,
-scheme, port or path; its default is `claude.ai` and `claude.com`. An empty list
-admits no new clients. The owner control plane can update both settings while the
-listener is running. Omitting them from an existing connection's CLI save
-preserves their current values. Each locally approved grant selects its own
-remote gateway profile; `gateway_profile` remains the Access Token's profile.
+For a named tunnel, route the public hostname to `http://127.0.0.1:<local_port>`.
+Use distinct origin and metrics ports in 1–65535. An absolute
+`cloudflared_path` takes precedence over the App-managed copy and system
+discovery. An invalid explicit path blocks launch. The profile must allow
+`cloudflare-tunnel` and cannot be `local-admin`.
+
+In TOML and manual setup, `oauth_enabled` defaults to `false`. When enabled,
+the public HTTPS origin serves OAuth discovery, pairing, token and revocation
+routes. The `oauth_client_allowlist` contains exact lowercase CIMD hostnames
+without wildcards, schemes, ports or paths. It defaults to `claude.ai` and
+`claude.com`. An empty list admits no new clients. The owner control plane
+can update both settings while the listener is running. The CLI preserves
+omitted OAuth fields on update. Stop and start the tunnel after changing
+`public_hostname` to serve the new address.
+
+Quick and guided named setup enable OAuth with `claude.ai`, `claude.com`,
+`accountlinking.google.com` and `antigravity.google`. Both default to
+`cloudflare-observe` for static token access. On named tunnels,
+`gateway_profile` selects that profile. Each OAuth grant uses the remote
+profile selected at local approval.
 See [Cloudflare OAuth pairing](CloudflareRunbook.md#oauth-client-pairing).
 
-`http_proxy` is optional. When it is absent, the App follows the active fixed
+OpenAI's `http_proxy` is optional. When it is absent, the App follows the active fixed
 macOS HTTPS proxy and then the fixed HTTP proxy; an explicit value takes
 precedence. Only `http://` and `https://` proxy URLs are accepted. Credentials,
 queries, fragments, and non-root paths are rejected so secrets cannot enter the
@@ -493,7 +507,8 @@ supplied through registration environment overrides. See
 
 ## Standalone HTTP
 
-Explicit development mode may configure loopback Streamable HTTP:
+Standalone development uses `[server.http]` for loopback Streamable HTTP.
+App-managed Cloudflare origins supply their own listener and credentials.
 
 ```toml
 [server.http]

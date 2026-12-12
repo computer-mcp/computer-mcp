@@ -17,19 +17,24 @@ private owner socket. They do not expose App lifecycle or configuration commands
 
 | Family | Shared operations | CLI entry points | UI |
 | --- | --- | --- | --- |
-| App | status, start, stop, restart, launch at login | `app …` | Home and Settings |
+| App | status, start, stop, restart, launch at login | `app …` | Overview |
 | Client access | list, explicit Full Access consent, limit/end connection access, saved trust list/revoke | `clients …` | Client access |
 | OAuth client access | pending pairing requests, local approval/denial, grant list/revocation | `clients authorizations`, `clients authorize`, `clients deny`, `clients grants`, `clients revoke-grant` | Client access |
-| Readiness | local, ChatGPT, and Cloudflare journey checks | `doctor` | Home and Diagnostics |
+| Readiness | local, ChatGPT and Cloudflare named tunnel journey checks | `doctor` | Overview and Diagnostics |
 | Configuration | show, validate, export, digest-guarded import, history, rollback | `config …` | Diagnostics manifest editor and revision rollback |
 | Projects | list, canonical add, remove, per-profile Read/Write/Deny/Ask, deduplication | `project …` | Projects |
 | Profiles | list, show, activate, project grant/revoke, permissions, execution mode and network settings | `profile …` | Connection defaults and permission editing |
-| Providers | recorded health and bounded Doctor refresh | `providers list|doctor` | Providers |
+| Providers | recorded health and bounded Doctor refresh | `providers list`, `providers doctor` | Tool Providers |
 | Permissions | non-prompting TCC status; list and answer durable permission requests; review and confirm saved authority | `permissions status`, `permissions requests`, `permissions answer`, `permissions confirm-authority` | Privacy & Security, pending requests and captured authority review; TCC prompting remains an explicit local UI action |
-| Audit | bounded redacted event list | `audit list` | Audit |
+| Audit | bounded redacted event list | `audit list` | Audit Log |
 | Gateway tools | list, inspect, and policy-controlled local-admin call | `tools …` | CLI-only diagnostic escape hatch |
-| OpenAI Tunnel | list, Doctor, start, reconnect, stop, provision, logs, save, remove | `tunnel openai …` | Tunnels |
-| Cloudflare Tunnel | list, Doctor, start, stop, logs, save, remove | `tunnel cloudflare …` | Tunnels |
+| OpenAI Tunnel | list, Doctor, start, reconnect, stop, provision, logs, save, remove | `tunnel openai …` | ChatGPT and Manage Tunnels |
+| Cloudflare named tunnel | list, Doctor, start, stop, logs, save, remove | `tunnel cloudflare …` | Cloudflare and Manage Tunnels |
+
+Quick Tunnel start, stop and secret copying, private tool management and
+guided domain setup are local App actions. The owner socket exposes session
+controls and OAuth decisions for both Quick and named connections. Quick
+accepts only session-scoped Full access consent.
 
 ## Remote management
 
@@ -75,7 +80,7 @@ another principal, persistent client trust and macOS TCC remain local decisions.
 OpenAI API keys and Cloudflare named-tunnel tokens are accepted by CLI save
 commands only with `--api-key-stdin` or `--tunnel-token-stdin`. They never enter
 argv, manifests, examples, capability output, or audit payloads. Generated
-Cloudflare access tokens are returned once to the owner-only caller and stored
+named tunnel access tokens are returned once to the owner-only caller and stored
 in Keychain.
 
 ## OAuth owner operations
@@ -100,9 +105,11 @@ The App snapshot carries this digest with each remote profile, and the App
 always supplies the digest of the profile it displayed.
 
 `tunnel.cloudflare.save` accepts optional `oauth_enabled` and
-`oauth_client_allowlist` (an array of exact lowercase hosts). New connections
-default to disabled OAuth and `["claude.ai", "claude.com"]`; omission preserves
-an existing connection. No client registry or client secret is created.
+`oauth_client_allowlist` (an array of exact lowercase hosts). For a new manual
+connection, OAuth defaults off with `["claude.ai", "claude.com"]`. Omission
+preserves saved OAuth settings. See
+[transport definitions](Config.md#transport-definitions) for guided defaults.
+No client registry or client secret is created.
 
 The optional `expected_tunnel_digest` (`expectedTunnelDigest` in the local save
 API) binds a save to the tunnel configuration the caller opened. The digest is

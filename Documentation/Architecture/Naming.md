@@ -23,9 +23,10 @@ stable responsibility or protocol concept, never a temporary delivery phase.
 - **Gateway Socket** carries MCP data calls.
 - **Control Socket** carries App and CLI administration.
 - **OpenAI Secure MCP Tunnel** is the ChatGPT Connector transport.
-- **Cloudflare Tunnel** uses the **Remotely Managed** mode.
-- **Cloudflare Tunnel Token** authenticates `cloudflared`.
-- **Computer MCP Access Token** authenticates the loopback HTTP gateway.
+- **Cloudflare Quick Tunnel** provides a temporary address for one App-managed run.
+- **Cloudflare named tunnel** uses the **Remotely Managed** mode.
+- **Cloudflare Tunnel Token** authenticates `cloudflared` for a named tunnel.
+- **Computer MCP Access Token** authenticates clients on a named tunnel.
 - **Cloudflare Access Service Token** is an optional consumer-owned credential.
 
 ## Validation names

@@ -14,9 +14,8 @@ gateway socket, providers, transports, and audit stream. Add projects and
 review profile grants before enabling a transport.
 
 Normal App use does not require a TOML file. On first launch, choose the local
-MCP, ChatGPT, or Cloudflare path. Home shows the one action that currently
-blocks readiness, while the remote pages keep setup, retry, fallback, and real
-request verification together.
+MCP, ChatGPT, or Cloudflare path. Overview shows gateway and connection
+status. Open Local Clients to review registrations.
 
 Install the signed embedded CLI from the App. It links to
 `~/.local/bin/computer-mcp` and uses the App's owner-only control socket:
@@ -36,8 +35,9 @@ computer-mcp install codex --app --dry-run
 computer-mcp install codex --app
 ```
 
-OpenAI Secure MCP Tunnel and Cloudflare named tunnel are independent App-owned
-transports. Configure, diagnose, and start them separately:
+For ChatGPT, use OpenAI Secure MCP Tunnel. For a fixed Cloudflare address,
+use guided setup on a domain you manage or supply an existing named tunnel
+and token. Check these independent transports with the owner CLI.
 
 ```sh
 computer-mcp tunnel openai list
@@ -49,9 +49,14 @@ computer-mcp doctor --journey cloudflare --json
 `doctor` JSON uses stable `schema_version: 1`, contains only redacted targets,
 and exits successfully only when the selected path is `ready` or `verified`.
 
+For a temporary trial, start Quick Tunnel on the App's Cloudflare page.
+Approve OAuth pairing in Client access or use the run's secret header.
+Check a successful tool call on the selected connection. Stopping Quick
+invalidates its credentials and grants.
+
 Schema 1 manifests declare static providers, policy, and profile
-`allowed_callers`. Runtime project grants live in GRDB and secrets remain in
-Keychain.
+`allowed_callers`. Runtime project grants live in GRDB. The App keeps saved
+tunnel credentials in Keychain and Quick credentials in memory.
 
 ## Standalone development
 

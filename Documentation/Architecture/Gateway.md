@@ -33,7 +33,7 @@ ChatGPT Web
   -> private Unix-domain socket
 
 Remote MCP client
-  -> Cloudflare remotely-managed named tunnel
+  -> Cloudflare Quick Tunnel or remotely managed named tunnel
   -> App loopback authenticated Streamable HTTP
 
 Both -> Computer MCP.app -> AppGatewayService
@@ -44,8 +44,9 @@ Both -> Computer MCP.app -> AppGatewayService
 The App is the only service owner. OpenAI bridge connections and
 Cloudflare HTTP requests create MCP SDK sessions bound to distinct
 remote callers and allowed profiles. The private sockets check peer
-credentials and are accessible only to the current user; Cloudflare's origin
-is loopback-only and requires the gateway bearer.
+credentials and are accessible only to the current user. Each Cloudflare
+origin listens on loopback. A static Bearer token selects the connection's
+profile. An OAuth access token selects the profile approved for its grant.
 
 Standalone `serve` stdio and HTTP modes remain development and diagnostic
 surfaces. They load a TOML manifest directly and do not share App-managed
@@ -144,7 +145,8 @@ is reported explicitly.
 
 Downstream MCP registrations select all tools or a whitelist. Discovery,
 pagination, schema updates and reconnects update the same validated catalog and
-routes atomically. Upstream notifications reflect changes visible to each caller.
+routes atomically. On transports with notifications, the gateway sends only
+changes visible to each caller.
 Tool annotations do not grant access or override host read-only boundaries.
 Codex execution uses the independent MCP adapter plugin; native Computer Use
 connects directly through its MCP declaration or a manual MCP registration.
@@ -152,7 +154,7 @@ connects directly through its MCP declaration or a manual MCP registration.
 ## ChatGPT And Codex
 
 ChatGPT Web is a remote MCP consumer and reaches the App through Secure MCP
-Tunnel. Other reviewed consumers may use the Cloudflare named-tunnel endpoint.
+Tunnel. Other compatible clients can use an authenticated Cloudflare endpoint.
 Neither can use local Codex MCP configuration or directly reach localhost.
 
 Codex has two distinct relationships:

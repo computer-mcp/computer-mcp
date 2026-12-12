@@ -911,7 +911,8 @@ available to read.
 
 Disconnecting a client does not change execution IDs or output cursors. Reconnect
 with the same authorized principal, profile and project to continue reading.
-Durable server owners retain periodic output checkpoints. Recovered output requires
+Quick Tunnel keeps terminal sessions in memory for that run. Durable server
+owners retain periodic output checkpoints. Recovered output requires
 the original standing client trust revision or unchanged configured grant; output
 from connection-only consent is not recovered for a new connection. After a host restart,
 unfinished records become `interrupted` after surviving recorded processes are

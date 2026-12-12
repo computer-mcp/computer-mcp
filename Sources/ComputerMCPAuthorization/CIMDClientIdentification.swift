@@ -16,7 +16,7 @@ package struct CIMDClientIdentifier: OAuthClientIdentifying {
 
   package init(fetcher: any CIMDFetching = URLSessionCIMDFetcher()) { self.fetcher = fetcher }
 
-  package func identify(clientID: String, redirectURI: String, allowlist: [String]) async throws {
+  private static func metadataURL(clientID: String, allowlist: [String]) throws -> URL {
     guard clientID.utf8.count <= 2_048,
       let components = URLComponents(string: clientID), components.scheme == "https",
       components.user == nil, components.password == nil, components.fragment == nil,
@@ -31,6 +31,63 @@ package struct CIMDClientIdentifier: OAuthClientIdentifying {
     {
       throw OAuthError.invalidClient
     }
+    return url
+  }
+
+  /// Google hosts metadata for multiple clients. Bind the account and callback before fetching it.
+  /// Other providers use their registered redirect URIs, including the loopback port exception.
+  private static func pinnedRedirects(clientID: String, host: String) throws -> [String]? {
+    switch host {
+    case OAuthServerConfiguration.antigravityClient:
+      guard clientID == "https://antigravity.google/oauth/client-metadata.json" else {
+        throw OAuthError.invalidClient
+      }
+      return ["https://antigravity.google/oauth-callback"]
+    case OAuthServerConfiguration.geminiClient:
+      let prefix = "https://accountlinking.google.com/clientidmetadata/user_bound_provider/"
+      guard clientID.hasPrefix(prefix) else { throw OAuthError.invalidClient }
+      let account = clientID.dropFirst(prefix.count)
+      guard
+        account.wholeMatch(
+          of: #/user_bound_custom-mcp-[0-9a-f]{24}(-[a-z0-9][a-z0-9_-]{0,251}[a-z0-9])?/#
+        ) != nil
+      else { throw OAuthError.invalidClient }
+      return ["r", "a"].map { "https://oauth-redirect.googleusercontent.com/\($0)/\(account)" }
+    default:
+      return nil
+    }
+  }
+
+  static func authorizedURL(clientID: String, redirectURI: String, allowlist: [String]) throws
+    -> URL
+  {
+    let url = try metadataURL(clientID: clientID, allowlist: allowlist)
+    guard let host = url.host?.lowercased() else { throw OAuthError.invalidClient }
+    if let redirects = try pinnedRedirects(clientID: clientID, host: host),
+      !redirects.contains(redirectURI)
+    {
+      throw OAuthError.invalidClient
+    }
+    return url
+  }
+
+  package static func clientHost(for grant: OAuthGrant, allowlist: [String]) -> String? {
+    guard let url = try? metadataURL(clientID: grant.clientID, allowlist: allowlist),
+      let host = url.host?.lowercased()
+    else { return nil }
+    do {
+      if let redirects = try pinnedRedirects(clientID: grant.clientID, host: host),
+        !redirects.contains(where: { URL(string: $0)?.host == grant.redirectHost })
+      {
+        return nil
+      }
+      return host
+    } catch { return nil }
+  }
+
+  package func identify(clientID: String, redirectURI: String, allowlist: [String]) async throws {
+    let url = try Self.authorizedURL(
+      clientID: clientID, redirectURI: redirectURI, allowlist: allowlist)
     let data: Data
     do {
       data = try await fetcher.fetch(

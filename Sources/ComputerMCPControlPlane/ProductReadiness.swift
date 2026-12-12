@@ -201,7 +201,8 @@ private struct CloudflarePrincipals {
   var clientHosts: [String: String] = [:]
 
   init(
-    bearer: String?, profile: GatewayProfileID, grants: [OAuthGrant], resource: String?
+    bearer: String?, profile: GatewayProfileID, grants: [OAuthGrant], resource: String?,
+    allowlist: [String]
   ) {
     if let digest = AuditEvent.verifiedPrincipalDigest(bearer) {
       profiles[digest] = profile
@@ -209,7 +210,7 @@ private struct CloudflarePrincipals {
     for grant in grants where grant.revokedAt == nil && grant.resource == resource {
       if let digest = AuditEvent.verifiedPrincipalDigest(grant.principalID) {
         profiles[digest] = grant.profileID
-        clientHosts[digest] = URL(string: grant.clientID)?.host
+        clientHosts[digest] = CIMDClientIdentifier.clientHost(for: grant, allowlist: allowlist)
       }
     }
   }
@@ -755,7 +756,8 @@ extension AppControlPlaneService {
         ? try await oauthServer(for: profile).grants(approver: .localApp) : []
       let principals = CloudflarePrincipals(
         bearer: cloudflareAccessCredentials[profile.id]?.currentPrincipalID,
-        profile: profile.gatewayProfile, grants: grants, resource: profile.mcpURL?.absoluteString)
+        profile: profile.gatewayProfile, grants: grants, resource: profile.mcpURL?.absoluteString,
+        allowlist: profile.oauthClientAllowlist)
       results[profile.id] = verification(
         id: profile.id, name: profile.tunnelName, since: start, principals: principals)
     }
@@ -765,7 +767,8 @@ extension AppControlPlaneService {
       guard quickRuntime?.connection.id == connection.id else { return results }
       let principals = CloudflarePrincipals(
         bearer: "credential:sha256:" + OAuthSecret.digest(runtime.admission.token),
-        profile: connection.profileID, grants: grants, resource: connection.mcpURL.absoluteString)
+        profile: connection.profileID, grants: grants, resource: connection.mcpURL.absoluteString,
+        allowlist: connection.oauthClients)
       results[connection.id] = verification(
         id: connection.id, name: runtime.server.configuration.tunnelName,
         since: connection.startedAt, principals: principals)
@@ -839,7 +842,8 @@ extension AppControlPlaneService {
       let principals = CloudflarePrincipals(
         bearer: token.map { "credential:sha256:" + OAuthSecret.digest($0) },
         profile: configuration.gatewayProfile, grants: grants,
-        resource: configuration.mcpURL?.absoluteString)
+        resource: configuration.mcpURL?.absoluteString,
+        allowlist: configuration.oauthClientAllowlist)
       cloudflareInputs.append(
         CloudflareTunnelReadinessInput(
           configuration: configuration,

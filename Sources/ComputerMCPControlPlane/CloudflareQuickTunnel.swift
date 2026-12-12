@@ -164,7 +164,9 @@ extension AppControlPlaneService {
       guard let host = process.publicURL.host else { throw OAuthError.invalidRequest }
       let oauthSessions = GatewayOAuthSessions()
       let server = OAuthAuthorizationServer(
-        configuration: .init(tunnelID: id, tunnelName: name, hostname: host),
+        configuration: .init(
+          tunnelID: id, tunnelName: name, hostname: host,
+          clientAllowlist: OAuthServerConfiguration.guidedClients),
         store: admission.store,
         endSessions: { principal in await oauthSessions.end(principalID: principal) })
       try requireCurrentGatewayInputs(inputs)

@@ -84,6 +84,7 @@ extension AppControlPlaneService {
     var profile = CloudflareTunnelConfiguration(
       id: id, tunnelName: id, publicHostname: preview.hostname, gatewayProfile: .cloudflareObserve,
       localPort: preview.localPort, cloudflaredPath: customPath, oauthEnabled: true,
+      oauthClientAllowlist: OAuthServerConfiguration.guidedClients,
       tunnelTokenReference: try SecretReference(account: "cloudflare.\(id).tunnel-token"),
       accessTokenReference: try SecretReference(account: "cloudflare.\(id).access-token"))
     guard ports.insert(profile.localPort).inserted,

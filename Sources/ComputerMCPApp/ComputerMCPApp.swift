@@ -64,11 +64,13 @@ struct ComputerMCPApp: App {
           applicationDelegate.model = model
           model.start()
         }
-        .frame(minWidth: 980, minHeight: 640)
+        .frame(minWidth: 800, minHeight: 560)
     }
-    .defaultSize(width: 1120, height: 760)
+    .defaultSize(width: 840, height: 720)
+    .windowToolbarStyle(.unified)
     .windowResizability(.contentMinSize)
     .commands {
+      SidebarCommands()
       CommandGroup(after: .appInfo) {
         Button("Show Welcome") {
           model.showWelcome()

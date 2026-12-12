@@ -1,7 +1,109 @@
+import AppKit
 import ComputerMCPControlPlane
 import SwiftUI
 
-/// Rows for the Home form; registration changes always go through a reviewed plan.
+struct LocalClientsView: View {
+  @EnvironmentObject private var app: ComputerMCPAppModel
+  @ObservedObject var model: LocalClientsModel
+
+  var body: some View {
+    SettingsPage(refresh: app.refreshCurrentSection) {
+      SettingsGroup {
+        SettingsHero(title: AppSection.localClients.titleKey) {
+          SettingsIcon(.localClients, size: 50)
+        } detail: {
+          Text(
+            "Connect Codex, Claude Code or Claude Desktop, or copy the stdio command for another client.",
+            bundle: AppLocalization.resourceBundle)
+        }
+      }
+
+      SettingsGroup(
+        "Connections",
+        footer:
+          "Each client runs the App-owned bridge. Changes to a client's settings are shown for review first."
+      ) {
+        LocalClientRows(model: model)
+      }
+      SettingsGroup {
+        DisclosureGroup {
+          bridge
+        } label: {
+          Text("Other MCP clients", bundle: AppLocalization.resourceBundle)
+        }
+      }
+      SettingsGroup {
+        LabeledContent("App") {
+          let state: ServiceState = NSApplication.shared.isRunning ? .running : .stopped
+          StateBadge(text: state.label, color: state.color, systemImage: state.systemImage)
+        }
+        LabeledContent("Gateway") {
+          HStack(spacing: 10) {
+            if let state = app.currentServiceState {
+              StateBadge(text: state.label, color: state.color, systemImage: state.systemImage)
+            } else {
+              Text(verbatim: app.menuBarStatusText).foregroundStyle(.secondary)
+            }
+            GatewayAction()
+          }
+        }
+        SettingsLink(.gatewayDetails)
+      }
+      CommandLineToolGroup()
+    }
+    .sheet(item: $model.review) { review in
+      LocalClientReviewSheet(model: model, review: review)
+    }
+    .alert(
+      Text(verbatim: model.outcome?.title ?? ""),
+      isPresented: Binding(
+        get: { model.outcome != nil },
+        set: { if !$0 { model.outcome = nil } }
+      ),
+      presenting: model.outcome
+    ) { _ in
+      Button("OK") { model.outcome = nil }
+    } message: { outcome in
+      Text(verbatim: outcome.message)
+    }
+  }
+
+  @ViewBuilder
+  private var bridge: some View {
+    switch app.localMCPConnection {
+    case .idle, .loading:
+      ProgressView().accessibilityLabel("Preparing local MCP command")
+    case .failed(let message):
+      Label(message, systemImage: "exclamationmark.triangle")
+        .foregroundStyle(.orange)
+      Button("Retry") { app.refresh(.localClients) }
+    case .loaded(let connection):
+      LabeledContent("CLI") {
+        Text(verbatim: connection.cliInstallation.state.localizedLabel)
+      }
+      LabeledContent("Command") {
+        Text(verbatim: connection.command)
+          .font(.system(.callout, design: .monospaced))
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      LabeledContent("Arguments") {
+        Text(verbatim: connection.arguments.joined(separator: " "))
+          .font(.system(.callout, design: .monospaced))
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Button {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(connection.displayCommand, forType: .string)
+      } label: {
+        Label("Copy stdio Command", systemImage: "doc.on.doc")
+      }
+      .accessibilityIdentifier("local-clients.copy-stdio")
+    }
+  }
+}
+
 struct LocalClientRows: View {
   @ObservedObject var model: LocalClientsModel
 
@@ -47,6 +149,8 @@ private struct LocalClientRow: View {
           } label: {
             actionTitle(status?.state)
           }
+          .buttonStyle(.bordered)
+          .buttonBorderShape(.capsule)
           .disabled(model.callInFlight)
           .accessibilityIdentifier("home.local-client.\(client.rawValue).action")
         }
@@ -86,6 +190,8 @@ private struct LocalClientRow: View {
       } icon: {
         Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
       }
+    case nil where model.loadError != nil:
+      Text("Unavailable", bundle: AppLocalization.resourceBundle).foregroundStyle(.secondary)
     case nil:
       Text("Checking…", bundle: AppLocalization.resourceBundle).foregroundStyle(.secondary)
     }

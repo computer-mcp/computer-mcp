@@ -268,7 +268,6 @@ private struct ServiceControls: View {
 
 struct TunnelsView: View {
   @EnvironmentObject private var model: ComputerMCPAppModel
-  @State private var transport: RemoteTunnelTransportSelection = .openAI
   @State private var editor: OpenAITunnelEditorPresentation?
   @State private var pendingDeletion: OpenAITunnelSummary?
   @State private var logTunnel: OpenAITunnelSummary?
@@ -280,11 +279,15 @@ struct TunnelsView: View {
     SettingsPage(refresh: { model.refresh(.tunnels) }) {
       SettingsGroup {
         SettingsRow(
-          "Tunnels", detail: "Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles",
+          "Tunnels", detail: "Start, stop, or edit OpenAI tunnels and Cloudflare named tunnels.",
           icon: SettingsIcon(.tunnels, size: 38)
         ) {
           Button {
-            if transport == .openAI { editor = .new } else { cloudflareEditor = .new }
+            if model.selectedTunnelTransport == .openAI {
+              editor = .new
+            } else {
+              cloudflareEditor = .new
+            }
           } label: {
             Label("Add", systemImage: "plus")
           }
@@ -292,14 +295,14 @@ struct TunnelsView: View {
           .buttonBorderShape(.capsule)
         }
 
-        Picker("Transport", selection: $transport) {
+        Picker("Transport", selection: $model.selectedTunnelTransport) {
           Text("OpenAI").tag(RemoteTunnelTransportSelection.openAI)
           Text("Cloudflare").tag(RemoteTunnelTransportSelection.cloudflare)
         }
         .pickerStyle(.segmented)
       }
 
-      if transport == .openAI {
+      if model.selectedTunnelTransport == .openAI {
         openAIContent
       } else {
         cloudflareContent
@@ -411,11 +414,6 @@ struct TunnelsView: View {
       }
     }
   }
-}
-
-private enum RemoteTunnelTransportSelection: Hashable {
-  case openAI
-  case cloudflare
 }
 
 private struct TunnelHeading: View {

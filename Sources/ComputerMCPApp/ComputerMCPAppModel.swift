@@ -38,6 +38,11 @@ struct ProfileConfirmation: Identifiable {
   let id = UUID()
 }
 
+enum RemoteTunnelTransportSelection: Hashable {
+  case openAI
+  case cloudflare
+}
+
 @MainActor
 final class ComputerMCPAppModel: ObservableObject {
   static let profileActivationRefresh: Set<AppSection> = [
@@ -45,6 +50,13 @@ final class ComputerMCPAppModel: ObservableObject {
   ]
 
   @Published private(set) var currentSection: AppSection = .home
+  @Published var selectedTunnelTransport: RemoteTunnelTransportSelection = .openAI {
+    didSet {
+      // Journey links preselect before entry. Only the picker changes the preference.
+      if currentSection == .tunnels { lastManualTunnelTransport = selectedTunnelTransport }
+    }
+  }
+  private var lastManualTunnelTransport: RemoteTunnelTransportSelection = .openAI
   private var previousSections: [AppSection] = []
   private var followingSections: [AppSection] = []
 
@@ -53,6 +65,13 @@ final class ComputerMCPAppModel: ObservableObject {
     get { currentSection }
     set {
       guard let newValue, newValue != currentSection else { return }
+      if newValue == .tunnels {
+        switch currentSection {
+        case .cloudflare: selectedTunnelTransport = .cloudflare
+        case .chatgpt: selectedTunnelTransport = .openAI
+        default: selectedTunnelTransport = lastManualTunnelTransport
+        }
+      }
       previousSections.append(currentSection)
       followingSections.removeAll()
       currentSection = newValue

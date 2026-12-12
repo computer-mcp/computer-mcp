@@ -1,3 +1,4 @@
+import ComputerMCPAuthorization
 import ComputerMCPConfiguration
 import ComputerMCPCore
 import ComputerMCPDownstream
@@ -37,7 +38,30 @@ struct CloudflareQuickControlPlaneTests {
       #expect(first.publicURL.absoluteString == "https://fixture.trycloudflare.com")
       #expect(first.mcpURL.absoluteString == "https://fixture.trycloudflare.com/mcp")
       #expect(await fixture.service.cloudflareQuickConnection() == first)
-      #expect(await fixture.service.quickRuntime?.origin.boundPort() != nil)
+      let firstRuntime = try #require(await fixture.service.quickRuntime)
+      #expect(await firstRuntime.origin.boundPort() != nil)
+      #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
+      let principal = try #require(
+        AuditEvent.verifiedPrincipalDigest("credential:sha256:" + OAuthSecret.digest(firstToken)))
+      try fixture.database.recordAudit(
+        AuditEvent(
+          occurredAt: first.startedAt.addingTimeInterval(1), requestID: "admission",
+          caller: .cloudflareTunnel, principalDigest: principal, tunnelInstanceID: first.id,
+          tunnelProfileID: "Quick Tunnel", profileID: first.profileID,
+          capabilityID: "system.time", decision: .allowed))
+      #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
+      try fixture.database.recordAudit(
+        AuditEvent(
+          occurredAt: first.startedAt.addingTimeInterval(2), requestID: "successful-tool",
+          caller: .cloudflareTunnel, principalDigest: principal, tunnelInstanceID: first.id,
+          tunnelProfileID: "Quick Tunnel", profileID: first.profileID,
+          capabilityID: "system.time", decision: .allowed,
+          errorDetails: .object(["tool_result": .string("success")])))
+      let verification = try #require(try await fixture.service.cloudflareVerifications()[first.id])
+      #expect(verification.request.requestID == "successful-tool")
+      #expect(verification.request.capability == "system.time")
+      #expect(verification.startedAt == first.startedAt)
+      #expect(verification.clientHost == nil)
       #expect(try await fixture.service.desiredCloudflareProfileIDs().isEmpty)
       await #expect(throws: (any Error).self) {
         try await fixture.service.startCloudflareQuickTunnel(
@@ -46,6 +70,10 @@ struct CloudflareQuickControlPlaneTests {
       await fixture.service.stopCloudflareQuickTunnel()
       #expect(await fixture.service.cloudflareQuickConnection() == nil)
       #expect(await fixture.service.quickRuntime?.origin.boundPort() == nil)
+      #expect(await firstRuntime.origin.boundPort() == nil)
+      #expect(!firstRuntime.process.isRunning)
+      #expect(!FileManager.default.fileExists(atPath: firstRuntime.directory.path))
+      #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
       await #expect(throws: (any Error).self) {
         try await fixture.service.cloudflareQuickAccessToken(id: first.id)
       }
@@ -53,6 +81,7 @@ struct CloudflareQuickControlPlaneTests {
       let second = try await fixture.service.startCloudflareQuickTunnel(
         gatewayService: fixture.gateway, customPath: fixture.executable.path)
       #expect(second.id != first.id)
+      #expect(try await fixture.service.cloudflareVerifications()[second.id] == nil)
       #expect(try await fixture.service.cloudflareQuickAccessToken(id: second.id) != firstToken)
       await #expect(throws: (any Error).self) {
         try await fixture.service.cloudflareQuickAccessToken(id: first.id)
@@ -99,6 +128,7 @@ struct CloudflareQuickControlPlaneTests {
 private final class QuickControlFixture {
   let root: URL
   let executable: URL
+  let database: GatewayDatabase
   let service: AppControlPlaneService
   let gateway: AppGatewayService
 
@@ -119,6 +149,8 @@ private final class QuickControlFixture {
       while :; do sleep 1; done
       """, at: executable)
     let database = try GatewayDatabase(path: directories.database.path)
+    self.database = database
+    _ = database.permissionStore(counter: TestAuthorizationEpochCounter())
     let manifest = GatewayConfiguration()
     try Data(manifest.exportedTOML().utf8).write(to: directories.manifest)
     let platform = PlatformServices(

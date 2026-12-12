@@ -58,7 +58,7 @@ struct ProviderEnablementReviewView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Form {
+      SettingsPage {
         providerHeaderSection
         containerAndExecutionSection
         permissionsSection
@@ -72,7 +72,6 @@ struct ProviderEnablementReviewView: View {
           }
         }
       }
-      .formStyle(.grouped)
       .disabled(busy)
 
       if let message = localError {
@@ -85,9 +84,7 @@ struct ProviderEnablementReviewView: View {
           .accessibilityIdentifier("enablement.error")
       }
 
-      Divider()
-
-      HStack(spacing: 12) {
+      ManagementSheetActions {
         Spacer()
         if busy {
           ProgressView().controlSize(.small)
@@ -109,10 +106,9 @@ struct ProviderEnablementReviewView: View {
         .disabled(approvalIsBlocked)
         .accessibilityIdentifier("enablement.confirm")
       }
-      .padding(16)
       .disabled(busy)
     }
-    .frame(minWidth: 620, idealWidth: 680, minHeight: 540, idealHeight: 720)
+    .frame(minWidth: 540, idealWidth: 680, minHeight: 460, idealHeight: 720)
     .interactiveDismissDisabled()
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("enablement.review")
@@ -164,18 +160,9 @@ struct ProviderEnablementReviewView: View {
 
   private var providerHeaderSection: some View {
     Section {
-      Label {
-        VStack(alignment: .leading, spacing: 3) {
-          Text(verbatim: review.provider.name)
-            .font(.title3.weight(.semibold))
-          Text(verbatim: providerSubtitle)
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        }
-      } icon: {
-        PrivacySymbol(name: providerSymbolName)
-          .font(.title2)
-      }
+      ManagementSheetHeader(
+        title: review.provider.name, subtitle: providerSubtitle, icon: providerIcon
+      )
 
       if let availabilityNotice = availabilityNotice {
         Label {
@@ -189,24 +176,12 @@ struct ProviderEnablementReviewView: View {
 
       if let server = review.localServer {
         if let command = server.command, !command.isEmpty {
-          LabeledContent(l("Executable")) {
-            Text(verbatim: command)
-              .font(.system(.caption, design: .monospaced))
-              .textSelection(.enabled)
-          }
+          reviewedValue("Executable", command)
         } else if let url = server.url, !url.isEmpty {
-          LabeledContent(l("Server URL")) {
-            Text(verbatim: url)
-              .font(.system(.caption, design: .monospaced))
-              .textSelection(.enabled)
-          }
+          reviewedValue("Server URL", url)
         }
         if let cwd = server.cwd, !cwd.isEmpty {
-          LabeledContent(l("Working directory")) {
-            Text(verbatim: cwd)
-              .font(.system(.caption, design: .monospaced))
-              .textSelection(.enabled)
-          }
+          reviewedValue("Working directory", cwd)
         }
         LabeledContent(l("Allowed tools")) {
           Text(
@@ -223,30 +198,33 @@ struct ProviderEnablementReviewView: View {
       if review.provider.sourceDigest != nil || review.provider.declarationDigest != nil {
         DisclosureGroup(l("Verification details")) {
           if let sourceDigest = review.provider.sourceDigest {
-            LabeledContent(l("Source digest")) {
-              Text(verbatim: sourceDigest)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-            }
+            reviewedValue("Source digest", sourceDigest)
           }
           if let declarationDigest = review.provider.declarationDigest {
-            LabeledContent(l("Declaration digest")) {
-              Text(verbatim: declarationDigest)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-            }
+            reviewedValue("Declaration digest", declarationDigest)
           }
         }
       }
     } header: {
       Text(verbatim: l("Review Provider Enablement"))
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
     }
   }
 
-  private var providerSymbolName: String {
+  private func reviewedValue(_ key: String, _ value: String) -> some View {
+    LabeledContent(l(key)) {
+      Text(verbatim: value)
+        .font(.caption.monospaced())
+        .fixedSize(horizontal: false, vertical: true)
+        .textSelection(.enabled)
+    }
+  }
+
+  private var providerIcon: SettingsIcon {
     switch review.provider.identity {
-    case .package: "puzzlepiece.extension.fill"
-    case .localServer: "server.rack"
+    case .package: SettingsIcon(.plugins, size: 34)
+    case .localServer: SettingsIcon(systemImage: "server.rack", color: .brown, size: 34)
     }
   }
 
@@ -311,6 +289,7 @@ struct ProviderEnablementReviewView: View {
         Text(verbatim: containerBehaviorDescription)
           .font(.caption)
           .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
 
       if let purpose = review.provider.declarations?.sandbox?.purpose, declaredFullAccess {
@@ -349,6 +328,7 @@ struct ProviderEnablementReviewView: View {
               )
             )
           }
+          .toggleStyle(.checkbox)
           .accessibilityIdentifier("enablement.fullAccess.consent")
         }
         .padding(.vertical, 4)
@@ -499,6 +479,7 @@ struct ProviderEnablementReviewView: View {
         Text(verbatim: declaration.purpose)
           .font(.caption)
           .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }
@@ -857,6 +838,7 @@ struct ProviderEnablementReviewView: View {
                   .foregroundStyle(.secondary)
               }
             }
+            .toggleStyle(.checkbox)
             .disabled(item.approval == nil)
             .accessibilityIdentifier("enablement.readException.\(item.declaredPath)")
 

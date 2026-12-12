@@ -6,7 +6,10 @@ import MCP
 /// Keeps string-valued experimental capabilities and shares one handshake per connection.
 package actor MCPInitializeNormalizationTransport: TransportWrapper {
   package nonisolated let wrapped: any Transport
-  private var incoming: AsyncThrowingStream<Data, any Error>?
+  private typealias Incoming = AsyncThrowingStream<Data, any Error>
+  private var incoming: (stream: Incoming, continuation: Incoming.Continuation)?
+  private var generation = 0
+  private var disconnectTask: Task<Void, Never>?
   private var initialInitializeID: JSONValue?
   private var initializeResponse: JSONValue?
   private var pendingInitializeIDs: [JSONValue] = []
@@ -21,14 +24,34 @@ package actor MCPInitializeNormalizationTransport: TransportWrapper {
     self.logger = logger
   }
 
+  package func connect() async throws {
+    let generation = self.generation
+    await disconnectTask?.value
+    guard generation == self.generation else { throw MCPError.connectionClosed }
+    disconnectTask = nil
+    try await wrapped.connect()
+    guard generation == self.generation else { throw MCPError.connectionClosed }
+  }
+
   package func disconnect() async {
+    if let disconnectTask {
+      await disconnectTask.value
+      return
+    }
+    // Retire the reader and any suspended handshake writes before allowing a reconnect.
+    generation += 1
+    incoming?.continuation.finish()
+    incoming = nil
     initialInitializeID = nil
     initializeResponse = nil
     pendingInitializeIDs.removeAll()
-    await wrapped.disconnect()
+    let task = Task { [wrapped] in await wrapped.disconnect() }
+    disconnectTask = task
+    await task.value
   }
 
   package func send(_ data: Data, options: TransportSendOptions) async throws {
+    guard disconnectTask == nil else { throw MCPError.connectionClosed }
     guard
       let initialInitializeID,
       let response = MCPInitializeNormalization.initializationResponse(
@@ -46,28 +69,35 @@ package actor MCPInitializeNormalizationTransport: TransportWrapper {
     self.initialInitializeID = nil
     let pendingIDs = pendingInitializeIDs
     pendingInitializeIDs.removeAll()
+    let generation = self.generation
     do {
       try await wrapped.send(data, options: options)
       for id in pendingIDs {
+        guard generation == self.generation else { throw MCPError.connectionClosed }
         try await wrapped.send(
           MCPInitializeNormalization.replay(response: response, with: id)
         )
       }
     } catch {
-      await disconnect()
+      if generation == self.generation { await disconnect() }
       throw error
     }
   }
 
   package func receive() async -> AsyncThrowingStream<Data, any Error> {
-    if let incoming { return incoming }
-    let (stream, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
-    incoming = stream
-    let forwarding = Task { [weak self, wrapped] in
+    if let incoming { return incoming.stream }
+    guard disconnectTask == nil else { return Incoming { $0.finish() } }
+    let (stream, continuation) = Incoming.makeStream()
+    incoming = (stream, continuation)
+    let generation = self.generation
+    // Publish the stream before suspension so concurrent callers share its one reader.
+    let source = await wrapped.receive()
+    guard generation == self.generation else { return stream }
+    let forwarding = Task { [weak self] in
       do {
-        for try await data in await wrapped.receive() {
+        for try await data in source {
           guard let self, !Task.isCancelled else { break }
-          try await self.forwardMessage(data, to: continuation)
+          try await self.forwardMessage(data, generation: generation, to: continuation)
         }
         continuation.finish()
       } catch {
@@ -80,8 +110,10 @@ package actor MCPInitializeNormalizationTransport: TransportWrapper {
 
   private func forwardMessage(
     _ data: Data,
+    generation: Int,
     to continuation: AsyncThrowingStream<Data, Swift.Error>.Continuation
   ) async throws {
+    guard generation == self.generation, !Task.isCancelled else { return }
     let normalized = MCPInitializeNormalization.normalize(data)
     guard !isSessionless,
       let requestID = MCPInitializeNormalization.initializeRequestID(in: normalized)

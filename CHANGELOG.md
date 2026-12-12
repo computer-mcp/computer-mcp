@@ -4,6 +4,31 @@ All notable user-visible changes to Computer MCP are documented here.
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-13
+
+### Breaking changes
+
+- The Computer MCP app and embedded CLI now require macOS 15 or later for the
+  updated Swift MCP SDK. Macs running macOS 14 can continue to use 0.1.1.
+
+### Added
+
+- Build 52 brings connections, projects, providers, plugins and permissions
+  together in a searchable settings window with back and forward navigation.
+- Start a temporary Cloudflare connection without an account or domain. Connect
+  a client from its setup page and approve access on the Mac. Stopping the
+  connection invalidates its credentials.
+- Sign in to Cloudflare by browser or phone, choose a domain and review the
+  tunnel and DNS changes before applying them. You can also use an existing
+  tunnel or select your own `cloudflared` executable.
+
+### Fixed
+
+- A changed tunnel address now requires a restart before the app can mark it
+  as connected. Verification requires a successful tool call at the active address.
+- Reconnecting to an MCP server negotiates fresh capabilities. Shutting down
+  a gateway waits for its own tool discovery processes to finish.
+
 ## 0.1.1 — 2026-12-04
 
 ### Fixed

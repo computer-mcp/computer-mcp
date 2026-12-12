@@ -80,7 +80,7 @@ struct GatewayConstructionTests {
 
   @Test
   func admittedNativeCatalogJoinsItsProcessBeforeRetry() async throws {
-    let fixture = try NativeCatalogFixture(serverIDs: ["fixture"])
+    let fixture = try NativeCatalogFixture()
     let database = fixture.database
     let platform = fixture.platform
     let first = fixture.registered
@@ -102,10 +102,10 @@ struct GatewayConstructionTests {
         #expect(try pids(home).count == attempt)
         let discovered = try await runtime.callToolAsync(
           name: "mcp.tools.list",
-          arguments: .object([
+          arguments: JSONValue.object([
             "project_id": .string(first.id), "server": .string("fixture"),
           ]), context: .empty)
-        #expect(discovered.objectValue?["isError"] != .bool(true))
+        #expect(discovered.objectValue?["isError"] != JSONValue.bool(true))
         try await runtime.refreshTools(context: .empty)
         #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "inspect" })
         await runtime.shutdown()
@@ -123,56 +123,53 @@ struct GatewayConstructionTests {
 
   @Test
   func stoppingOneGenerationKeepsTheOtherCatalogAlive() async throws {
-    let fixture = try NativeCatalogFixture(serverIDs: ["first-server", "second-server"])
+    let fixture = try NativeCatalogFixture(concurrent: true)
     let database = fixture.database
-    let firstConfiguration = fixture.configuration(serverID: "first-server")
-    let secondConfiguration = fixture.configuration(serverID: "second-server")
+    let configuration = fixture.configuration(serverID: "fixture")
     var stage = "create first generation"
     var first: GatewayRuntime?
     var second: GatewayRuntime?
     do {
-      let firstContext = try fixtureConsentedContext(
+      let context = try fixtureConsentedContext(
         database: database, grant: fixture.grant, caller: .localMCP,
-        principalID: "catalog-first", platform: fixture.platform)
+        principalID: "catalog-generations-fixture", platform: fixture.platform)
       let initial = try await GatewayRuntime.make(
-        configuration: firstConfiguration, context: firstContext, database: database,
+        configuration: configuration, context: context, database: database,
         registeredProjects: [fixture.registered], platform: fixture.platform)
       first = initial
-      stage = "approve both providers"
+      stage = "approve provider"
       let permissionRuntime = try database.permissionRuntime(platform: fixture.platform)
-      for server in [firstConfiguration.mcp.servers[0], secondConfiguration.mcp.servers[0]] {
-        try fixtureApproveLocalProvider(
-          server, database: database, runtime: permissionRuntime,
-          permissions: .newPrincipal, fullAccess: false)
-      }
-      let firstHome = try fixture.home(serverID: "first-server")
-      let secondHome = try fixture.home(serverID: "second-server")
-      func arguments(_ server: String) -> JSONValue {
-        .object(["project_id": .string(fixture.registered.id), "server": .string(server)])
-      }
+      try fixtureApproveLocalProvider(
+        configuration.mcp.servers[0], database: database, runtime: permissionRuntime,
+        permissions: .newPrincipal, fullAccess: false)
+      let home = try fixture.home(serverID: "fixture")
+      let arguments: JSONValue = .object([
+        "project_id": .string(fixture.registered.id), "server": .string("fixture"),
+      ])
       stage = "discover first catalog"
-      let firstResult = try await initial.callToolAsync(
-        name: "mcp.tools.list", arguments: arguments("first-server"), context: .empty)
+      let firstResult: JSONValue = try await initial.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
       try #require(
-        firstResult.objectValue?["isError"] != .bool(true), "First catalog: \(firstResult)")
-      let firstPIDs = Set(try pids(firstHome))
+        firstResult.objectValue?["isError"] != JSONValue.bool(true),
+        "First catalog: \(firstResult)")
+      let firstPIDs = Set(try pids(home))
       try #require(!firstPIDs.isEmpty, "First catalog did not launch a process")
       stage = "create second generation"
-      let secondContext = try fixtureConsentedContext(
-        database: database, grant: fixture.grant, caller: .localMCP,
-        principalID: "catalog-second", platform: fixture.platform)
       let other = try await GatewayRuntime.make(
-        configuration: secondConfiguration, context: secondContext, database: database,
+        configuration: configuration, context: context, database: database,
         registeredProjects: [fixture.registered], platform: fixture.platform)
       second = other
       stage = "discover second catalog"
-      let secondResult = try await other.callToolAsync(
-        name: "mcp.tools.list", arguments: arguments("second-server"), context: .empty)
+      let secondResult: JSONValue = try await other.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
       try #require(
-        secondResult.objectValue?["isError"] != .bool(true), "Second catalog: \(secondResult)")
-      let secondPIDs = Set(try pids(secondHome))
+        secondResult.objectValue?["isError"] != JSONValue.bool(true),
+        "Second catalog: \(secondResult)")
+      let secondPIDs = Set(try pids(home)).subtracting(firstPIDs)
       try #require(!secondPIDs.isEmpty, "Second catalog did not launch a process")
-      #expect(firstPIDs.isDisjoint(with: secondPIDs))
+      for pid in firstPIDs.union(secondPIDs) {
+        try #require(kill(pid, 0) == 0, "Catalog process \(pid) must be alive before shutdown")
+      }
       stage = "stop first generation"
       await initial.shutdown()
       try expectCatalogExecutionsReleased(database: database, pids: Array(firstPIDs))
@@ -180,11 +177,14 @@ struct GatewayConstructionTests {
         #expect(kill(pid, 0) == 0, "Second catalog process \(pid) must stay alive")
       }
       stage = "reuse second catalog after first shutdown"
-      let stillUsable = try await other.callToolAsync(
-        name: "mcp.tools.list", arguments: arguments("second-server"), context: .empty)
-      #expect(stillUsable.objectValue?["isError"] != .bool(true), "Second catalog: \(stillUsable)")
+      let stillUsable: JSONValue = try await other.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
       #expect(
-        Set(try pids(secondHome)) == secondPIDs, "Second catalog must reuse its original process")
+        stillUsable.objectValue?["isError"] != JSONValue.bool(true),
+        "Second catalog: \(stillUsable)")
+      #expect(
+        Set(try pids(home)) == firstPIDs.union(secondPIDs),
+        "Second catalog must reuse its original process")
       for pid in secondPIDs {
         #expect(kill(pid, 0) == 0, "Second catalog process \(pid) must stay alive")
       }
@@ -296,24 +296,28 @@ struct GatewayConstructionTests {
     let project: URL
     let database: GatewayDatabase
     let platform: PlatformServices
-    let registered: RegisteredProject
+    let registered: ComputerMCPCore.RegisteredProject
     let grant: ProfileGrant
+    private let arguments: [String]
     var root: URL { temporary.url }
 
-    init(serverIDs: [String]) throws {
+    init(concurrent: Bool = false) throws {
       let temporary = try ScopedTemporaryDirectory()
       let root = temporary.url
       let project = root.appendingPathComponent("project")
       try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
       let script = root.appendingPathComponent("server.py")
       try Data(GatewayConstructionTests.script.utf8).write(to: script)
+      let arguments = [root.path, "inspect"] + (concurrent ? ["concurrent"] : [])
       let launcher = fixtureProtocolExecutionLauncher(
-        root: root, scripts: [GatewayConstructionTests.script], arguments: [[root.path, "inspect"]])
+        root: root, scripts: [GatewayConstructionTests.script], arguments: [arguments])
       var platform = MacOSPlatform.services(launcher: launcher)
       platform.permissionPolicyReader = TestManagedPolicyReader()
-      let registered = RegisteredProject(id: "first", displayName: "First", rootPath: project.path)
-      var permissions: [Permission: PermissionState] = [.project("first"): .granted(.write)]
-      for id in serverIDs { permissions[.mcpServer(id)] = .granted(.all) }
+      let registered = ComputerMCPCore.RegisteredProject(
+        id: "first", displayName: "First", rootPath: project.path)
+      let permissions: [Permission: PermissionState] = [
+        .project("first"): .granted(.write), .mcpServer("fixture"): .granted(.all),
+      ]
       let grant = ProfileGrant(
         id: .localAdmin, permissions: fixturePermissions(permissions), fullAccess: true,
         allowedCallers: [.localMCP])
@@ -323,6 +327,7 @@ struct GatewayConstructionTests {
         path: host.appendingPathComponent("state.sqlite").path)
       try database.saveProject(registered)
       try database.saveProfile(grant)
+      self.arguments = arguments
       self.temporary = temporary
       self.project = project
       self.platform = platform
@@ -337,7 +342,7 @@ struct GatewayConstructionTests {
         mcp: .init(servers: [
           .init(
             id: serverID, transport: .stdio, command: "/usr/bin/python3",
-            args: [root.appendingPathComponent("server.py").path, root.path, "inspect"],
+            args: [root.appendingPathComponent("server.py").path] + arguments,
             exposure: .reexport, prefix: "", allowAnyTool: true,
             startupTimeoutMs: protocolFixtureStartupTimeoutMs, requestTimeoutMs: 5000,
             toolRisks: ["inspect": .readOnly])
@@ -360,12 +365,13 @@ struct GatewayConstructionTests {
   private static let script = #"""
     import json, os, pathlib, signal, sys, time
     root = pathlib.Path(os.environ["HOME"])
-    for path in root.glob("pid-*"):
-        try:
-            os.kill(int(path.name[4:]), 0)
-            (root / "overlap").touch()
-        except ProcessLookupError:
-            pass
+    if sys.argv[3:] != ["concurrent"]:
+        for path in root.glob("pid-*"):
+            try:
+                os.kill(int(path.name[4:]), 0)
+                (root / "overlap").touch()
+            except ProcessLookupError:
+                pass
     (root / ("pid-" + str(os.getpid()))).touch()
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     for line in sys.stdin:

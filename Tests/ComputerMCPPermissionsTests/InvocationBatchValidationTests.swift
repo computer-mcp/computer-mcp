@@ -59,10 +59,18 @@ struct InvocationBatchValidationTests {
     try ledger.setPermission(
       .granted(.use), for: .plugin("worker"), principal: client,
       expectedRevision: ledger.revision)
+    try ledger.setPermission(
+      .granted(.access), for: .screen, principal: .plugin(provider),
+      expectedRevision: ledger.revision)
     let parentProof = try authorization(
       from: ledger.authorize(
         invocation: invocation(), actions: [action(.plugin("worker"), .use)], now: instant))
-    let parent = try ledger.startExecution(owner: client, authorizationIDs: [parentProof.id])
+    let parentActor = try authorization(
+      from: ledger.authorize(
+        invocation: invocation(principal: .plugin(provider)), actions: [action(.screen)],
+        now: instant))
+    let parent = try ledger.startExecution(
+      owner: client, delegatedTo: provider, authorizationIDs: [parentProof.id, parentActor.id])
     let callback = try authorization(
       from: ledger.authorize(
         invocation: invocation(digest: "callback"),

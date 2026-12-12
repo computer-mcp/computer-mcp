@@ -16,6 +16,14 @@ import Foundation
   import Musl
 #endif
 
+/// The database retains these bindings even when no generation holds a runtime.
+struct GatewayPermissionRuntimeState: Sendable {
+  let platform: PlatformServices
+  let directory: URL
+  let service: GatewayPermissionService
+  let coordinator: ExecutionRevocationCoordinator
+}
+
 /// Shared by every profile and connection using the same durable host database.
 package final class GatewayPermissionRuntime: @unchecked Sendable {
   package let store: SQLitePermissionStore
@@ -26,31 +34,21 @@ package final class GatewayPermissionRuntime: @unchecked Sendable {
   private let database: GatewayDatabase
   private let platform: PlatformServices
 
-  package init(database: GatewayDatabase, platform: PlatformServices) throws {
+  package convenience init(database: GatewayDatabase, platform: PlatformServices) throws {
+    let state = try database.permissionRuntimeLock.withLock {
+      try database.permissionRuntimeStateLocked(platform: platform)
+    }
+    self.init(database: database, state: state)
+  }
+
+  fileprivate init(database: GatewayDatabase, state: GatewayPermissionRuntimeState) {
     self.database = database
-    self.platform = platform
-    store = try database.configuredPermissionStore()
-    directory = database.permissionExecutionRoot
-    gitExecutable = platform.gitExecutable
-    let notifications = GatewayExecutionNotifications()
-    let service = GatewayPermissionService(
-      store: store, policyReader: platform.permissionPolicyReader,
-      onAuthorityChange: { notifications.notify() },
-      projectBookmarks: platform.projectGrants,
-      projectNesting: { projects in
-        try GatewayTrackedProjectNesting.inspect(
-          projects, gitExecutable: platform.gitExecutable,
-          runner: ProcessCommandRunner(launcher: platform.launcher))
-      })
-    self.service = service
-    let coordinator = try ExecutionRevocationCoordinator(
-      store: store, launcher: platform.launcher, directory: directory,
-      proxyFactory: platform.executionProxy,
-      refreshPolicy: { _ = try service.reconcilePolicy(notify: false) })
-    self.coordinator = coordinator
-    notifications.attach(coordinator)
-    database.setPermissionAuthorityChangeHandler { coordinator.notify() }
-    Task { try? await coordinator.recover() }
+    platform = state.platform
+    directory = state.directory
+    gitExecutable = state.platform.gitExecutable
+    store = state.service.store
+    service = state.service
+    coordinator = state.coordinator
   }
 
   package func ready() async throws { try await coordinator.recover() }
@@ -365,12 +363,42 @@ extension GatewayDatabase {
   package func permissionRuntime(platform: PlatformServices) throws -> GatewayPermissionRuntime {
     try permissionRuntimeLock.withLock {
       if let existing = permissionRuntimeCache { return existing }
-      let runtime = try GatewayPermissionRuntime(database: self, platform: platform)
-      // A new execution owner reconciles operations other owners left unfinished.
-      try reconcileHostOperations(owner: runtime.coordinator.ownerIdentity)
+      let state = try permissionRuntimeStateLocked(platform: platform)
+      let runtime = GatewayPermissionRuntime(database: self, state: state)
       permissionRuntimeCache = runtime
       return runtime
     }
+  }
+
+  fileprivate func permissionRuntimeStateLocked(platform: PlatformServices) throws
+    -> GatewayPermissionRuntimeState
+  {
+    if let permissionRuntimeState { return permissionRuntimeState }
+    let store = try configuredPermissionStore()
+    let directory = permissionExecutionRoot
+    let notifications = GatewayExecutionNotifications()
+    let service = GatewayPermissionService(
+      store: store, policyReader: platform.permissionPolicyReader,
+      onAuthorityChange: { notifications.notify() },
+      projectBookmarks: platform.projectGrants,
+      projectNesting: { projects in
+        try GatewayTrackedProjectNesting.inspect(
+          projects, gitExecutable: platform.gitExecutable,
+          runner: ProcessCommandRunner(launcher: platform.launcher))
+      })
+    let coordinator = try ExecutionRevocationCoordinator(
+      store: store, launcher: platform.launcher, directory: directory,
+      proxyFactory: platform.executionProxy,
+      refreshPolicy: { _ = try service.reconcilePolicy(notify: false) })
+    // Keep the new lease local until restart reconciliation succeeds.
+    try reconcileHostOperations(owner: coordinator.ownerIdentity)
+    let state = GatewayPermissionRuntimeState(
+      platform: platform, directory: directory, service: service, coordinator: coordinator)
+    permissionRuntimeState = state
+    notifications.attach(coordinator)
+    setPermissionAuthorityChangeHandler(service.onAuthorityChange)
+    Task { try? await coordinator.recover() }
+    return state
   }
 }
 

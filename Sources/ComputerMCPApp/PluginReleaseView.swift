@@ -162,8 +162,8 @@ struct PluginReleaseView: View {
             HStack {
               Text(verbatim: artifact.name).fontWeight(.medium)
               Spacer(minLength: 0)
-              Text(
-                verbatim: ByteCountFormatter.string(fromByteCount: artifact.size, countStyle: .file)
+              AppLocalization.verbatimText(
+                ByteCountFormatter.string(fromByteCount: artifact.size, countStyle: .file)
               )
               .foregroundStyle(.secondary)
               .fixedSize()
@@ -186,8 +186,8 @@ struct PluginReleaseView: View {
       HStack {
         PluginPageButtons(page: result.page, nextPage: result.nextPage, navigate: page)
         Spacer()
-        Text(
-          verbatim: AppLocalization.formatted("Asset page %@", locale: locale, String(result.page))
+        AppLocalization.verbatimText(
+          AppLocalization.formatted("Asset page %@", locale: locale, String(result.page))
         )
         .foregroundStyle(.secondary)
       }

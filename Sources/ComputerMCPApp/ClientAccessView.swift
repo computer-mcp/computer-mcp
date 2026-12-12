@@ -83,7 +83,7 @@ struct ClientAccessView: View {
                 .accessibilityIdentifier("client-access.trust.\(trust.id).revoke")
                 .disabled(!model.isAvailable)
               } label: {
-                Text(verbatim: clientAccessIdentity(trust.principalID, using: l))
+                AppLocalization.verbatimText(clientAccessIdentity(trust.principalID, using: l))
                 Text(
                   verbatim: l(trust.caller.clientAccessLabel) + " · "
                     + l(trust.profileID.displayName))
@@ -100,7 +100,7 @@ struct ClientAccessView: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline) {
         Text(verbatim: l(session.caller.clientAccessLabel)).fontWeight(.medium)
-        Text(verbatim: clientAccessIdentity(session.principalID, using: l))
+        AppLocalization.verbatimText(clientAccessIdentity(session.principalID, using: l))
           .foregroundStyle(.secondary)
         Spacer(minLength: 8)
         Text(verbatim: l(session.accessLabel))
@@ -109,7 +109,7 @@ struct ClientAccessView: View {
       }
       HStack {
         Text(verbatim: l(session.profileID.displayName))
-        Text(verbatim: l.format("Connection %@", String(session.id.prefix(8))))
+        AppLocalization.verbatimText(l.format("Connection %@", String(session.id.prefix(8))))
         if let consent = session.fullAccessConsent {
           Spacer(minLength: 8)
           Text(
@@ -267,7 +267,8 @@ private struct OAuthGrantRow: View {
     HStack {
       VStack(alignment: .leading, spacing: 3) {
         Text(verbatim: URL(string: grant.clientID)?.host ?? grant.clientID).fontWeight(.medium)
-        Text(verbatim: l.format("Through %@", URL(string: grant.resource)?.host ?? grant.tunnelID))
+        AppLocalization.verbatimText(
+          l.format("Through %@", URL(string: grant.resource)?.host ?? grant.tunnelID))
         Text(verbatim: l(grant.profileID.displayName) + " · " + accessLevel)
         Text(verbatim: usage).font(.caption).foregroundStyle(.secondary)
       }

@@ -167,11 +167,12 @@ struct PluginCatalogView: View {
           let publication = status.generatedAt.formatted(
             Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
           HStack {
-            Text(
-              verbatim: AppLocalization.formatted(
+            AppLocalization.verbatimText(
+              AppLocalization.formatted(
                 "Catalog generation %@", locale: locale, String(status.generation)))
             Spacer()
-            Text(verbatim: AppLocalization.formatted("Published %@", locale: locale, publication))
+            AppLocalization.verbatimText(
+              AppLocalization.formatted("Published %@", locale: locale, publication))
           }
           .font(.callout)
           .foregroundStyle(.secondary)

@@ -73,20 +73,14 @@ struct PluginsView: View {
     }
     .alert(item: $removal) { pending in
       Alert(
-        title: Text(
-          LocalizedStringKey(
-            pending.artifact ? "Uninstall this archive?" : "Remove local registration?"),
-          bundle: AppLocalization.resourceBundle),
-        message: Text(
-          LocalizedStringKey(
-            pending.artifact
-              ? "Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept."
-              : "Package files and saved host settings will be kept."),
-          bundle: AppLocalization.resourceBundle),
+        title: AppLocalization.text(
+          pending.artifact ? "Uninstall this archive?" : "Remove local registration?"),
+        message: AppLocalization.text(
+          pending.artifact
+            ? "Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept."
+            : "Package files and saved host settings will be kept."),
         primaryButton: .destructive(
-          Text(
-            LocalizedStringKey(pending.artifact ? "Uninstall" : "Remove registration"),
-            bundle: AppLocalization.resourceBundle)
+          AppLocalization.text(pending.artifact ? "Uninstall" : "Remove registration")
         ) {
           Task {
             await model.apply(
@@ -150,7 +144,8 @@ struct PluginsView: View {
       .disabled(model.snapshot == nil || model.isSaving)
       if let error = model.snapshot?.recoveryError {
         Label {
-          Text(verbatim: AppLocalization.string(error, locale: locale)).textSelection(.enabled)
+          AppLocalization.verbatimText(AppLocalization.string(error, locale: locale))
+            .textSelection(.enabled)
         } icon: {
           Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
         }
@@ -428,7 +423,7 @@ struct PluginValue: View {
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
     } label: {
-      Text(LocalizedStringKey(label), bundle: AppLocalization.resourceBundle)
+      AppLocalization.text(label)
     }
   }
 }
@@ -444,7 +439,7 @@ struct PluginSheetLayout<Content: View, Actions: View>: View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
         SettingsIcon(.plugins, size: 28)
-        Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle)
+        AppLocalization.text(title)
           .font(.title3.weight(.semibold))
           .accessibilityAddTraits(.isHeader)
         Spacer()

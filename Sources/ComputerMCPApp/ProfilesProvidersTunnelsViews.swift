@@ -598,7 +598,8 @@ private struct TunnelEditor<Fields: View>: View {
           save()
           dismiss()
         } label: {
-          Text(verbatim: AppLocalization.string(isEditing ? "Save" : "Add", locale: locale))
+          AppLocalization.verbatimText(
+            AppLocalization.string(isEditing ? "Save" : "Add", locale: locale))
         }
         .keyboardShortcut(.defaultAction)
         .disabled(saveDisabled)
@@ -803,7 +804,7 @@ private struct TunnelLogOutput: View {
 
   private func logSection(_ title: String, _ text: String) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle)
+      AppLocalization.text(title)
         .font(.headline)
       ScrollView {
         Text(verbatim: text.isEmpty ? AppLocalization.string("No output.") : text)

@@ -168,7 +168,8 @@ struct PrivacySecurityView: View {
           HStack(spacing: 11) {
             SettingsIcon(systemImage: request.principal.systemImage, color: .blue, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-              Text(verbatim: PrivacyRequestPrompt.requestSentence(for: request, using: l))
+              AppLocalization.verbatimText(
+                PrivacyRequestPrompt.requestSentence(for: request, using: l))
               Text(
                 verbatim: l(
                   request.registration == nil
@@ -1063,7 +1064,7 @@ struct PrivacyRequestPrompt: View {
     VStack(spacing: 12) {
       SettingsIcon(systemImage: request.principal.systemImage, color: .blue, size: 48)
       VStack(spacing: 8) {
-        Text(verbatim: Self.requestSentence(for: request, using: l))
+        AppLocalization.verbatimText(Self.requestSentence(for: request, using: l))
           .font(.headline)
           .accessibilityAddTraits(.isHeader)
         if let path = request.object?.detail {
@@ -1073,7 +1074,7 @@ struct PrivacyRequestPrompt: View {
             .help(Text(verbatim: path))
             .accessibilityIdentifier("privacy.prompt.path")
         }
-        Text(verbatim: Self.requesterCaption(for: request, using: l))
+        AppLocalization.verbatimText(Self.requesterCaption(for: request, using: l))
           .font(.callout).foregroundStyle(.secondary)
         if let executionContext = PrivacyGrantRow.pluginExecutionSummary(
           for: pluginExecutionTargets, using: l)
@@ -1092,7 +1093,7 @@ struct PrivacyRequestPrompt: View {
         if let purpose = request.purpose {
           Text(verbatim: purpose)
         }
-        Text(verbatim: Self.detail(for: request, using: l))
+        AppLocalization.verbatimText(Self.detail(for: request, using: l))
           .font(.callout)
           .foregroundStyle(.secondary)
         if request.registration == nil {

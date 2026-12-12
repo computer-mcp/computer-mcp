@@ -14,11 +14,7 @@ struct AppShellView: View {
         .background(Color(nsColor: .controlBackgroundColor))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("page.\(model.currentSection.rawValue)")
-        .navigationTitle(
-          Text(
-            LocalizedStringKey(model.currentSection.titleKey),
-            bundle: AppLocalization.resourceBundle)
-        )
+        .navigationTitle(AppLocalization.text(model.currentSection.titleKey))
         .toolbar { SettingsToolbar(model: model, privacy: model.privacySecurity) }
     }
     // Both pages display the same registration snapshot. Switching between them should
@@ -108,7 +104,7 @@ private struct SettingsSidebar: View {
             ForEach(sections) { section in
               HStack(spacing: 9) {
                 SettingsIcon(section, size: 22)
-                Text(LocalizedStringKey(section.titleKey), bundle: AppLocalization.resourceBundle)
+                AppLocalization.text(section.titleKey)
                   .fontWeight(model.currentSection == section ? .semibold : .regular)
               }
               .frame(minHeight: 30)

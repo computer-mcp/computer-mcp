@@ -5,9 +5,7 @@ import ComputerMCPPermissions
 import SwiftUI
 
 struct OwnerPolicyLimitsView: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { .init(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
 
   let snapshot: GatewayOwnerPolicySnapshot
   @State private var caller: GatewayCallerKind?
@@ -15,7 +13,7 @@ struct OwnerPolicyLimitsView: View {
 
   var body: some View {
     let context = snapshot.limits.first { $0.caller == caller } ?? snapshot.limits.first
-    Section(l("Current Saved Policy")) {
+    SettingsGroup("Current Saved Policy") {
       if snapshot.limits.count > 1 {
         Picker(
           l("Caller"),
@@ -26,6 +24,7 @@ struct OwnerPolicyLimitsView: View {
             Text(verbatim: l(callerName($0))).tag(Optional($0))
           }
         }
+        .pickerStyle(.menu)
         .accessibilityIdentifier("privacy.ownerPolicy.caller")
       }
       switch context?.savedOwner {
@@ -46,27 +45,15 @@ struct OwnerPolicyLimitsView: View {
     .accessibilityIdentifier("privacy.ownerPolicy.savedPolicySection")
 
     if let context {
-      Section {
+      SettingsGroup(
+        "Effective Limits",
+        footer:
+          "These ceilings combine the applicable policy sources. Grants and individual connections can restrict access further."
+      ) {
         effectiveRules(context)
         ForEach(snapshot.readOnlySources, id: \.source) { source in
-          let details = LivePrivacySecurityService.source(source)
-          DisclosureGroup {
-            PolicySourceDetails(source: details)
-          } label: {
-            LabeledContent {
-              PolicySourceStatusText(state: details.state)
-            } label: {
-              Text(verbatim: l(details.name))
-            }
-          }
+          PolicySourceDisclosure(source: LivePrivacySecurityService.source(source))
         }
-      } header: {
-        Text(verbatim: l("Effective Limits"))
-      } footer: {
-        Text(
-          verbatim: l(
-            "These ceilings combine the applicable policy sources. Grants and individual connections can restrict access further."
-          ))
       }
       .accessibilityIdentifier("privacy.ownerPolicy.effectiveLimitsSection")
     }
@@ -143,6 +130,7 @@ struct OwnerPolicyLimitsView: View {
         Text(verbatim: l("Foreground")).tag(false)
         Text(verbatim: l("Background")).tag(true)
       }
+      .pickerStyle(.segmented)
       .accessibilityIdentifier("privacy.ownerPolicy.executionContext")
       if let effective = try? context.executionLimits(for: background ? .background : .foreground) {
         let values: [Int64?] = [
@@ -175,7 +163,7 @@ struct OwnerPolicyLimitsView: View {
   }
 
   private func measure(_ value: Int64, unit: String) -> String {
-    l.format(unit, value.formatted(.number.locale(locale)))
+    l.format(unit, value.formatted(.number.locale(l.locale)))
   }
 
   private func heading(_ permission: Permission) -> String {
@@ -220,18 +208,17 @@ struct OwnerPolicyLimitsView: View {
       VStack(alignment: .trailing, spacing: 3) {
         Text(verbatim: value)
           .monospacedDigit()
-          .multilineTextAlignment(.trailing)
           .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
         if !sources.isEmpty || defaultSource {
           let names = sources.map { l(LivePrivacySecurityService.sourceName($0)) }.sorted()
           let source = l.format("Source: %@", defaultSource ? l("Host Default") : l.list(names))
           Text(verbatim: source)
             .font(.callout)
             .foregroundStyle(.secondary)
-            .multilineTextAlignment(.trailing)
         }
       }
+      .multilineTextAlignment(.trailing)
+      .fixedSize(horizontal: false, vertical: true)
     } label: {
       Text(verbatim: title)
         .fixedSize(horizontal: false, vertical: true)

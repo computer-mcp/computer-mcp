@@ -81,12 +81,19 @@ guard let searchValue = attribute(sidebarSearches[0], kAXValueAttribute) as? Str
   fail("Could not read sidebar search")
 }
 if !searchValue.isEmpty {
-  guard let clearButton = attribute(sidebarSearches[0], "AXClearButton"),
-    CFGetTypeID(clearButton) == AXUIElementGetTypeID()
-  else { fail("Missing sidebar search clear button") }
-  let button = unsafeBitCast(clearButton, to: AXUIElement.self)
-  guard attribute(button, kAXRoleAttribute) as? String == kAXButtonRole,
-    AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+  let search = sidebarSearches[0]
+  guard
+    AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      == .success
+  else { fail("Could not focus sidebar search") }
+  var range = CFRange(location: 0, length: searchValue.utf16.count)
+  guard let selection = AXValueCreate(.cfRange, &range),
+    AXUIElementSetAttributeValue(search, kAXSelectedTextRangeAttribute as CFString, selection)
+      == .success
+  else { fail("Could not select sidebar search text") }
+  guard
+    AXUIElementSetAttributeValue(search, kAXSelectedTextAttribute as CFString, "" as CFString)
+      == .success
   else { fail("Could not clear sidebar search") }
 }
 

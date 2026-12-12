@@ -736,13 +736,34 @@ package actor GatewayHTTPApp {
         for waiter in waiters { waiter.resume() }
       }
     }
+    // Revocation and shutdown can disconnect a pending transport at any suspension point.
+    func admissionFailure() -> HTTPResponse? {
+      if revokedPrincipals.contains(principalID) { return GatewayOAuthHTTP.unauthorized(nil) }
+      if isStopping || channel == nil || Task.isCancelled
+        || (temporaryEndpoint != nil && temporaryEndpoint?.oauth == nil)
+      {
+        return gatewayHTTPError(statusCode: 503, code: "server_stopping")
+      }
+      if principalID.hasPrefix("credential:"),
+        authenticator.authenticatedPrincipalID(for: request) != principalID
+      {
+        return GatewayOAuthHTTP.unauthorized(nil)
+      }
+      return nil
+    }
+
     let controlSession: GatewayControlSession?
     let sessionRegistry: any GatewayAsyncToolServing
     do {
       (sessionRegistry, controlSession) = try await makeSessionRegistry(
         principalID: principalID, oauthProfileID: oauthProfileID)
     } catch {
-      return gatewayHTTPError(statusCode: 500, code: "control_session_unavailable")
+      return admissionFailure()
+        ?? gatewayHTTPError(statusCode: 500, code: "control_session_unavailable")
+    }
+    if let rejection = admissionFailure() {
+      await closeControlSession(controlSession)
+      return rejection
     }
     let server = await MCPRuntimeAdapter.makeGatewayServer(
       configuration: configuration,
@@ -756,39 +777,22 @@ package actor GatewayHTTPApp {
     } catch {
       await closeControlSession(controlSession)
       await server.stop()
-      return .error(statusCode: 500, .internalError(error.localizedDescription))
+      return admissionFailure()
+        ?? .error(statusCode: 500, .internalError(error.localizedDescription))
     }
 
-    guard !isStopping, channel != nil, !revokedPrincipals.contains(principalID) else {
-      let response =
-        revokedPrincipals.contains(principalID)
-        ? GatewayOAuthHTTP.unauthorized(nil)
-        : gatewayHTTPError(statusCode: 503, code: "server_stopping")
+    if let rejection = admissionFailure() {
       await closeControlSession(controlSession)
       await server.stop()
-      return response
+      return rejection
     }
     let response = await respond(to: request, via: transport)
     guard response.statusCode == 200, response.headers[HTTPHeaderName.sessionID] == sessionID,
-      !isStopping, channel != nil, !revokedPrincipals.contains(principalID), !Task.isCancelled,
-      temporaryEndpoint == nil || temporaryEndpoint?.oauth != nil,
-      !principalID.hasPrefix("credential:")
-        || authenticator.authenticatedPrincipalID(for: request) == principalID
+      admissionFailure() == nil
     else {
       await closeControlSession(controlSession)
       await server.stop()
-      if revokedPrincipals.contains(principalID) { return GatewayOAuthHTTP.unauthorized(nil) }
-      if isStopping || Task.isCancelled
-        || (temporaryEndpoint != nil && temporaryEndpoint?.oauth == nil)
-      {
-        return gatewayHTTPError(statusCode: 503, code: "server_stopping")
-      }
-      if principalID.hasPrefix("credential:"),
-        authenticator.authenticatedPrincipalID(for: request) != principalID
-      {
-        return GatewayOAuthHTTP.unauthorized(nil)
-      }
-      return response
+      return admissionFailure() ?? response
     }
     sessions[sessionID] = SessionContext(
       principalID: principalID,

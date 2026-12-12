@@ -26,7 +26,7 @@ let loggingDependency: Package.Dependency =
 let mcpDependency: Package.Dependency =
   .package(
     url: "https://github.com/swift-library/swift-mcp-sdk.git",
-    revision: "8d593ade14f1ac2f0aa9cce07b55747ec060b099"
+    revision: "e538048003948843aa64c29e96ece79d6d14a6e4"
   )
 
 // Platform-neutral targets; they build on macOS and on Linux.

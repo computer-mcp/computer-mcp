@@ -1080,6 +1080,7 @@ final class AppControlPlaneServiceTests {
         })
       await client.disconnect()
       await service.stop()
+      try expectCatalogExecutionsReleased(database: fixture.database, providerHome: providerHome)
     } catch {
       await client.disconnect()
       await service.stop()
@@ -1156,7 +1157,12 @@ final class AppControlPlaneServiceTests {
       #expect(
         !FileManager.default.fileExists(atPath: providerHome.appendingPathComponent("expired").path)
       )
-      if ownerStop { await service.stop() } else { try Data().write(to: release) }
+      if ownerStop {
+        await service.stop()
+        try expectCatalogExecutionsReleased(database: fixture.database, providerHome: providerHome)
+      } else {
+        try Data().write(to: release)
+      }
       switch await pending.result {
       case .success(let report):
         #expect(
@@ -1167,6 +1173,7 @@ final class AppControlPlaneServiceTests {
       }
       await client.disconnect()
       await service.stop()
+      try expectCatalogExecutionsReleased(database: fixture.database, providerHome: providerHome)
       let pids = try FileManager.default.contentsOfDirectory(atPath: providerHome.path)
         .filter { $0.hasPrefix("pid-") }.compactMap { Int32($0.dropFirst(4)) }
       #expect(!pids.isEmpty)

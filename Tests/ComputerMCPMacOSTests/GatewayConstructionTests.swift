@@ -138,6 +138,7 @@ struct GatewayConstructionTests {
         try await runtime.refreshTools(context: .empty)
         #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "inspect" })
         await runtime.shutdown()
+        try expectCatalogExecutionsReleased(database: database, providerHome: home)
         try expectProcessesExited(home)
         #expect(try pids(home).count == attempt + 1)
         #expect(
@@ -146,6 +147,85 @@ struct GatewayConstructionTests {
         await runtime.shutdown()
         throw error
       }
+    }
+  }
+
+  @Test
+  func stoppingOneGenerationKeepsTheOtherCatalogAlive() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let project = root.appendingPathComponent("project")
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+    let script = root.appendingPathComponent("server.py")
+    try Data(Self.script.utf8).write(to: script)
+    let launcher = fixtureProtocolExecutionLauncher(
+      root: root, scripts: [Self.script], arguments: [[root.path, "inspect"]])
+    var platform = MacOSPlatform.services(launcher: launcher)
+    platform.permissionPolicyReader = TestManagedPolicyReader()
+    let registered = RegisteredProject(id: "first", displayName: "First", rootPath: project.path)
+    let grant = ProfileGrant(
+      id: .localAdmin,
+      permissions: fixturePermissions([
+        .project("first"): .granted(.write), .mcpServer("fixture"): .granted(.all),
+      ]), fullAccess: true, allowedCallers: [.localMCP])
+    let configuration = GatewayConfiguration(
+      runtime: .init(caller: .localMCP, profileID: grant.id), profiles: [.init(grant: grant)],
+      mcp: .init(servers: [
+        .init(
+          id: "fixture", transport: .stdio, command: "/usr/bin/python3",
+          args: [script.path, root.path, "inspect"], exposure: .reexport, prefix: "",
+          allowAnyTool: true, startupTimeoutMs: protocolFixtureStartupTimeoutMs,
+          requestTimeoutMs: 5000, toolRisks: ["inspect": .readOnly])
+      ]), projectDirectory: project)
+    let database = try fixturePermissionDatabase(
+      path: root.appendingPathComponent("state.sqlite").path)
+    try database.saveProject(registered)
+    try database.saveProfile(grant)
+    let context = try fixtureConsentedContext(
+      database: database, grant: grant, caller: .localMCP,
+      principalID: "catalog-generations-fixture", platform: platform)
+    let first = try await GatewayRuntime.make(
+      configuration: configuration, context: context, database: database,
+      registeredProjects: [registered], platform: platform)
+    var second: GatewayRuntime?
+    do {
+      let permissionRuntime = try database.permissionRuntime(platform: platform)
+      try fixtureApproveLocalProvider(
+        configuration.mcp.servers[0], database: database, runtime: permissionRuntime,
+        permissions: .newPrincipal, fullAccess: false)
+      let home = URL(
+        fileURLWithPath: try database.prepareProviderContainer(.localServer("fixture")).sandbox.home
+          .value)
+      let arguments: JSONValue = .object([
+        "project_id": .string(registered.id), "server": .string("fixture"),
+      ])
+      let firstResult = try await first.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
+      #expect(firstResult.objectValue?["isError"] != .bool(true))
+      let firstPIDs = Set(try pids(home))
+      try #require(!firstPIDs.isEmpty)
+      let other = try await GatewayRuntime.make(
+        configuration: configuration, context: context, database: database,
+        registeredProjects: [registered], platform: platform)
+      second = other
+      let secondResult = try await other.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
+      #expect(secondResult.objectValue?["isError"] != .bool(true))
+      let secondPIDs = Set(try pids(home)).subtracting(firstPIDs)
+      try #require(!secondPIDs.isEmpty)
+      await first.shutdown()
+      try expectCatalogExecutionsReleased(database: database, pids: Array(firstPIDs))
+      for pid in secondPIDs { #expect(kill(pid, 0) == 0) }
+      let stillUsable = try await other.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
+      #expect(stillUsable.objectValue?["isError"] != .bool(true))
+      await other.shutdown()
+      try expectCatalogExecutionsReleased(database: database, providerHome: home)
+    } catch {
+      await first.shutdown()
+      await second?.shutdown()
+      throw error
     }
   }
 

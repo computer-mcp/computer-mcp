@@ -1,3 +1,4 @@
+import ComputerMCPAuthorization
 import ComputerMCPConfiguration
 import ComputerMCPCore
 import ComputerMCPDownstream
@@ -612,6 +613,7 @@ private final class ProvisioningControlFixture {
     #expect(await fixture.provision.server.history().count == beforeCommands)
     let result = try await fixture.service.provisionCloudflareTunnel(
       session: session, confirmed: preview, customPath: nil)
+    #expect(result.profile.oauthClientAllowlist == OAuthServerConfiguration.guidedClients)
     #expect(result.profile.tunnelName == preview.tunnelName)
     #expect(result.profile.publicHostname == preview.hostname)
     #expect(result.profile.localPort == preview.localPort)

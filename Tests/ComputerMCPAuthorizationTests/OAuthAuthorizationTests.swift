@@ -38,6 +38,82 @@ struct OAuthAuthorizationTests {
       ])
   }
 
+  @Test(arguments: [false, true])
+  func cloudClientConsentAndTokenExchange(antigravity: Bool) async throws {
+    let suffix = "user_bound_custom-mcp-0123456789abcdef01234567-example_com"
+    let clientID =
+      antigravity
+      ? "https://antigravity.google/oauth/client-metadata.json"
+      : "https://accountlinking.google.com/clientidmetadata/user_bound_provider/" + suffix
+    let redirect =
+      antigravity
+      ? "https://antigravity.google/oauth-callback"
+      : "https://oauth-redirect.googleusercontent.com/a/" + suffix
+    let host = antigravity ? "antigravity.google" : "accountlinking.google.com"
+    let store = MemoryOAuthStore()
+    let metadata = CloudFlowMetadata(clientID: clientID, redirect: redirect)
+    let configuration = OAuthServerConfiguration(
+      tunnelID: "cloud", tunnelName: "cloud", hostname: "gateway.example", clientAllowlist: [host])
+    let server = OAuthAuthorizationServer(
+      configuration: configuration, store: store,
+      identifier: CIMDClientIdentifier(fetcher: metadata))
+    let verifier = String(repeating: "a", count: 43)
+    let fields = [
+      "response_type": "code", "client_id": clientID, "redirect_uri": redirect,
+      "state": "cloud-state", "resource": configuration.resource, "scope": "mcp",
+      "code_challenge": OAuthSecret.challenge(verifier), "code_challenge_method": "S256",
+    ]
+    let denied = try await server.authorize(fields, address: "browser")
+    try await server.deny(pairingCode: denied.request.pairingCode, approver: .localApp)
+    guard
+      case .redirect(let denial) = try await server.status(
+        statusToken: denied.statusToken, address: "browser")
+    else {
+      Issue.record("Expected denial redirect")
+      return
+    }
+    #expect(
+      URLComponents(string: denial)?.queryItems?.contains(
+        .init(name: "error", value: "access_denied")) == true)
+    #expect(store.snapshot.grants.isEmpty)
+
+    let pairing = try await server.authorize(fields, address: "browser")
+    let grant = try await server.approve(
+      pairingCode: pairing.request.pairingCode, approver: .localApp)
+    #expect(grant.clientID == clientID)
+    #expect(grant.profileID == .cloudflareObserve)
+    guard
+      case .redirect(let location) = try await server.status(
+        statusToken: pairing.statusToken, address: "browser")
+    else {
+      Issue.record("Expected authorization code")
+      return
+    }
+    let code = try #require(
+      URLComponents(string: location)?.queryItems?.first { $0.name == "code" }?.value)
+    let tokenFields = [
+      "grant_type": "authorization_code", "client_id": clientID, "redirect_uri": redirect,
+      "code": code, "code_verifier": verifier, "resource": configuration.resource, "scope": "mcp",
+    ]
+    for (field, value) in [
+      ("client_id", clientID + "-other"), ("redirect_uri", redirect + "-other"),
+      ("code_verifier", String(repeating: "b", count: 43)),
+      ("resource", "https://other.example/mcp"),
+    ] {
+      var invalid = tokenFields
+      invalid[field] = value
+      await #expect(throws: OAuthError.invalidGrant) {
+        try await server.token(invalid, address: "browser")
+      }
+    }
+    #expect(store.snapshot.tokens.isEmpty)
+    let tokens = try await server.token(tokenFields, address: "browser")
+    #expect(
+      try await server.authenticate(accessToken: tokens.accessToken, address: "browser")?.id
+        == grant.id)
+    #expect(await metadata.calls == 2)
+  }
+
   @Test func codeIsSingleUseAcrossServerInstances() async throws {
     let flow = Flow()
     let (_, code) = try await flow.approve()
@@ -551,5 +627,21 @@ private actor PausedIdentifier: OAuthClientIdentifying {
   }
   private func cancel(_ id: UUID) {
     pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
+  }
+}
+
+private actor CloudFlowMetadata: CIMDFetching {
+  let clientID: String
+  let redirect: String
+  private(set) var calls = 0
+  init(clientID: String, redirect: String) {
+    self.clientID = clientID
+    self.redirect = redirect
+  }
+  func fetch(_ url: URL, maxBytes: Int, timeout: TimeInterval) async throws -> Data {
+    calls += 1
+    return try JSONSerialization.data(withJSONObject: [
+      "client_id": clientID, "redirect_uris": [redirect],
+    ])
   }
 }

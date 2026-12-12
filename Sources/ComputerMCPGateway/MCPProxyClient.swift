@@ -705,17 +705,7 @@ package final class MCPProxyClient: DownstreamMCPClient, @unchecked Sendable {
     if error is CancellationError { return false }
     if error is PermissionModelError { return false }
     if let error = error as? GatewayToolError, case .invalidArguments = error { return false }
-    if let error = error as? MCPError {
-      switch error {
-      case .methodNotFound, .invalidParams, .serverError, .urlElicitationRequired:
-        return false
-      case .parseError, .invalidRequest, .internalError, .connectionClosed, .transportError:
-        // The pinned SDK also uses internalError for local disconnects. Without
-        // provenance, these failures cannot establish a reusable session.
-        return true
-      }
-    }
-    return true
+    return !MCPProxyConnection.isResponseError(error)
   }
 }
 
@@ -1065,14 +1055,19 @@ private actor MCPProxyConnection {
     let kind: String
     let timestamp: Date
     let requestID: String?
+    let progress: JSONValue?
+    let total: JSONValue?
 
     var json: JSONValue {
-      .object([
+      var fields: [String: JSONValue] = [
         "cursor": .integer(Int64(cursor)),
         "kind": .string(kind),
         "timestamp": .number(timestamp.timeIntervalSince1970),
         "request_id": requestID.map(JSONValue.string) ?? .null,
-      ])
+      ]
+      fields["progress"] = progress
+      fields["total"] = total
+      return .object(fields)
     }
   }
 
@@ -1105,7 +1100,7 @@ private actor MCPProxyConnection {
   private let client: MCP.Client
   private let transport: any MCP.Transport
   // Retain the single initialization attempt until retirement, including a failed attempt.
-  private var connectTask: Task<Initialize.Result, Error>?
+  private var connectTask: Task<MCP.Client.ConnectionInfo, Error>?
   private var terminationObserver: Task<Void, Never>?
   private var closeTask: Task<Bool, Never>?
   private let predecessor: Task<Bool, Never>?
@@ -1114,7 +1109,6 @@ private actor MCPProxyConnection {
   private var observers: [MCP.ID: Task<Void, Never>] = [:]
   private var reservedRequestIDs: Set<String> = []
   private var initializeResult: Initialize.Result?
-  private var handlersRegistered = false
   private var connected = false
   private var lastError: String?
   private var events: [Event] = []
@@ -1175,7 +1169,9 @@ private actor MCPProxyConnection {
     hostTools = hostContext?.tools
     client = MCP.Client(
       name: "computer-mcp-gateway",
-      version: ComputerMCPCLI.version
+      version: ComputerMCPCLI.version,
+      // One admission owns one wire request, including its identity and stop delivery.
+      configuration: .init(protocolMode: .handshake, multiRoundTrip: .disabled)
     )
     vendorExecution = try vendorExecutionSource.map {
       try VendorExecutionSession(
@@ -1196,11 +1192,11 @@ private actor MCPProxyConnection {
   {
     try caller?.check()
     try await ensureConnected(notifyTools: false, caller: caller)
-    let deliveryTimeout = Duration.milliseconds(server.requestTimeoutMs ?? 30_000)
     let tools = try await MCPToolCatalogLoader.load { [client] cursor in
       guard settleManagedPages else {
         do {
-          return try await client.listTools(cursor: cursor)
+          let result = try await client.listTools(cursor: cursor)
+          return (result.tools, result.nextCursor)
         } catch {
           if let caller {
             try caller.check()
@@ -1210,21 +1206,19 @@ private actor MCPProxyConnection {
         }
       }
       try cancellation?.checkCancellation()
-      // The pinned SDK convenience method hides the request ID used to settle its waiter.
+      // Each managed page has its own waiter and cancellation target.
       let page = ManagedMCPRequest()
-      let request = ListTools.request(cursor.map { .init(cursor: $0) } ?? .init())
-      let response = try await ManagedMCPRequest.$current.withValue(page) {
-        try await client.send(request)
+      let handle = try await ManagedMCPRequest.$current.withValue(page) {
+        try await client.send(ListTools.request(.init(cursor: cursor)))
       }
       let registration = cancellation?.install(onDeliveryFailure: nil) {
         if await page.cancel() {
           try await client.cancelRequest(
-            response.requestID, reason: "Upstream MCP request cancelled.")
+            handle.id, reason: "Upstream MCP request cancelled.")
         }
       }
       defer { if let registration { cancellation?.clear(registration) } }
-      let result = try await Self.waitForResponse(
-        response, client: client, managedRequest: page, deliveryTimeout: deliveryTimeout)
+      let result = try await self.waitForResponse(handle, managedRequest: page)
       try cancellation?.checkCancellation()
       return (result.tools, result.nextCursor)
     }
@@ -1243,7 +1237,7 @@ private actor MCPProxyConnection {
             idempotentHint: tool.annotations.idempotentHint,
             openWorldHint: tool.annotations.openWorldHint
           ),
-        meta: tool._meta.map { .object($0.fields.mapValues(JSONValue.init(sdkValue:))) }
+        meta: tool.meta.map { .object($0.fields.mapValues(JSONValue.init(sdkValue:))) }
       )
     }
     func publish() throws {
@@ -1276,12 +1270,10 @@ private actor MCPProxyConnection {
 
   private func discoveryExpiry(after error: any Error) -> GatewayDiscoveryExpired? {
     switch error {
-    case MCPError.connectionClosed, ManagedLineProcessError.closed:
+    case MCPError.connectionClosed, MCPError.notConnected, ManagedLineProcessError.closed:
       break
-    // The SDK settles pending requests with internalError during local disconnect.
-    // A provider can also send this error code while the connection is still open.
-    case MCPError.internalError where closeTask != nil:
-      break
+    case MCPError.transportError(let underlying):
+      guard case ManagedLineProcessError.closed = underlying else { return nil }
     default:
       return nil
     }
@@ -1331,7 +1323,7 @@ private actor MCPProxyConnection {
       forgetStdioCall(gatewayRequestID)
       try? work.finish()
     }
-    let (context, ownership, resourceRetry) = try await dispatchTool(
+    let (handle, ownership, resourceRetry) = try await dispatchTool(
       name: name, arguments: arguments, gatewayRequestID: gatewayRequestID,
       host: host, continuation: continuation, execution: execution, managedRequest: managedRequest,
       stdioCall: stdioCall, retainsResult: retainsResult, cancellation: cancellation)
@@ -1343,23 +1335,24 @@ private actor MCPProxyConnection {
         stdioCall.refuseBeforeAdmission()
       } else {
         try? await client.cancelRequest(
-          context.requestID, reason: "Downstream MCP session retired.")
+          handle.id, reason: "Downstream MCP session retired.")
       }
       throw MCPError.connectionClosed
     }
     let vendorInvocationID = vendorExecution == nil ? nil : ownership?.providerInvocationID
-    activeRequests[gatewayRequestID] = ActiveRequest(
+    let active = ActiveRequest(
       gatewayRequestID: gatewayRequestID,
-      downstreamRequestID: context.requestID,
+      downstreamRequestID: handle.id,
       tool: name,
       startedAt: Date(), execution: execution,
       resourceRetry: resourceRetry,
       vendorInvocationID: vendorInvocationID, retainsResult: retainsResult
     )
+    activeRequests[gatewayRequestID] = active
     if retainsResult {
       try journal.update(serverID: server.id, requestID: gatewayRequestID) {
         $0.state = .running
-        $0.downstreamRequestID = context.requestID.description
+        $0.downstreamRequestID = handle.id.description
       }
     }
     let handleCancellationFailure: (@Sendable () -> Void)?
@@ -1388,12 +1381,12 @@ private actor MCPProxyConnection {
           await vendor.requestCancellation(vendorInvocationID)
           try await client.notify(
             CancelledNotification.message(
-              .init(requestId: context.requestID, reason: "Upstream MCP request cancelled.")))
+              .init(requestID: handle.id, reason: "Upstream MCP request cancelled.")))
           sent = true
         } else {
           if let managedRequest, !(await managedRequest.cancel()) { return }
           try await client.cancelRequest(
-            context.requestID, reason: "Upstream MCP request cancelled.")
+            handle.id, reason: "Upstream MCP request cancelled.")
           sent = true
         }
         if retainsResult, sent {
@@ -1411,7 +1404,7 @@ private actor MCPProxyConnection {
       }
     }
     defer {
-      if activeRequests[gatewayRequestID]?.downstreamRequestID == context.requestID {
+      if activeRequests[gatewayRequestID]?.downstreamRequestID == handle.id {
         activeRequests.removeValue(forKey: gatewayRequestID)
       }
     }
@@ -1422,17 +1415,7 @@ private actor MCPProxyConnection {
     }
     let result: CallTool.Result
     do {
-      result = try await Self.waitForResponse(
-        context, client: client, managedRequest: managedRequest,
-        deliveryTimeout: .milliseconds(server.requestTimeoutMs ?? 30_000)
-      ) {
-        if let vendor, let vendorInvocationID {
-          Task { await vendor.stopInvocation(vendorInvocationID) }
-        }
-      }
-      if result.isError != true {
-        try await vendor?.validateAcquisitionReply(vendorInvocationID, tool: name)
-      }
+      result = try await toolResult(handle, for: active, managedRequest: managedRequest)
       confirmedResponse = true
     } catch {
       confirmedResponse = Self.isResponseError(error)
@@ -1442,11 +1425,11 @@ private actor MCPProxyConnection {
       content: result.content,
       structuredContent: result.structuredContent,
       isError: result.isError,
-      meta: result._meta
+      meta: result.meta
     )
     if retainsResult {
       try journal.update(serverID: server.id, requestID: gatewayRequestID) {
-        try $0.finish(result: value, failed: result.isError == true)
+        try $0.finish(result: value, failed: result.isError)
       }
     }
     try cancellation?.checkCancellation()
@@ -1491,14 +1474,14 @@ private actor MCPProxyConnection {
       }
     }
     let managedRequest = vendorExecution.map { _ in ManagedMCPRequest() }
-    let (context, ownership, resourceRetry) = try await dispatchTool(
+    let (handle, ownership, resourceRetry) = try await dispatchTool(
       name: name, arguments: arguments, gatewayRequestID: gatewayRequestID,
       host: host, continuation: continuation, execution: execution, managedRequest: managedRequest,
       stdioCall: stdioCall, retainsResult: true)
     if Task.isCancelled, let managedRequest {
       settleOwnership(ownership, confirmed: false)
       Self.cancelAfterDeadline(
-        context.requestID, client: client, managedRequest: managedRequest,
+        handle.id, client: client, managedRequest: managedRequest,
         deliveryTimeout: .milliseconds(server.requestTimeoutMs ?? 30_000))
       throw CancellationError()
     }
@@ -1507,13 +1490,13 @@ private actor MCPProxyConnection {
         stdioCall.refuseBeforeAdmission()
       } else {
         try? await client.cancelRequest(
-          context.requestID, reason: "Downstream MCP session retired.")
+          handle.id, reason: "Downstream MCP session retired.")
       }
       throw MCPError.connectionClosed
     }
     let active = ActiveRequest(
       gatewayRequestID: gatewayRequestID,
-      downstreamRequestID: context.requestID,
+      downstreamRequestID: handle.id,
       tool: name,
       startedAt: Date(), execution: execution,
       resourceRetry: resourceRetry,
@@ -1521,33 +1504,24 @@ private actor MCPProxyConnection {
       retainsResult: true
     )
     activeRequests[gatewayRequestID] = active
-    observers[context.requestID] = Task { [weak self, vendorExecution] in
+    observers[handle.id] = Task { [weak self] in
       defer { try? work.finish() }
       var confirmedResponse = false
       do {
-        let result = try await context.value
-        if result.isError != true {
-          try await vendorExecution?.validateAcquisitionReply(active.vendorInvocationID, tool: name)
-        }
+        guard let result = try await self?.toolResult(handle, for: active) else { return }
         confirmedResponse = true
         let value = try JSONValue.sdkToolResult(
           content: result.content, structuredContent: result.structuredContent,
-          isError: result.isError, meta: result._meta)
+          isError: result.isError, meta: result.meta)
         await self?.finishStartedRequest(
-          gatewayRequestID: gatewayRequestID, downstreamRequestID: context.requestID,
-          kind: result.isError == true ? "request.error_result" : "request.completed",
-          result: value, failed: result.isError == true,
+          gatewayRequestID: gatewayRequestID, downstreamRequestID: handle.id,
+          kind: result.isError ? "request.error_result" : "request.completed",
+          result: value, failed: result.isError,
           ownership: ownership, confirmedResponse: true
-        )
-      } catch is CancellationError {
-        await self?.finishStartedRequest(
-          gatewayRequestID: gatewayRequestID, downstreamRequestID: context.requestID,
-          kind: "request.outcome_unknown", ownership: ownership,
-          confirmedResponse: confirmedResponse
         )
       } catch {
         await self?.finishStartedRequest(
-          gatewayRequestID: gatewayRequestID, downstreamRequestID: context.requestID,
+          gatewayRequestID: gatewayRequestID, downstreamRequestID: handle.id,
           kind: "request.outcome_unknown", ownership: ownership,
           confirmedResponse: confirmedResponse || Self.isResponseError(error)
         )
@@ -1556,7 +1530,7 @@ private actor MCPProxyConnection {
     observing = true
     try journal.update(serverID: server.id, requestID: gatewayRequestID) {
       $0.state = .running
-      $0.downstreamRequestID = context.requestID.description
+      $0.downstreamRequestID = handle.id.description
     }
     appendEvent(kind: "request.started", requestID: gatewayRequestID)
 
@@ -1569,7 +1543,7 @@ private actor MCPProxyConnection {
       "server": .string(server.id),
       "tool": .string(name),
       "request_id": .string(gatewayRequestID),
-      "downstream_request_id": .string(context.requestID.description),
+      "downstream_request_id": .string(handle.id.description),
       "state": .string("running"),
       "wait_for_result": .bool(false),
       "started_at": .number(active.startedAt.timeIntervalSince1970),
@@ -1596,7 +1570,7 @@ private actor MCPProxyConnection {
 
   func readResource(uri: String) async throws -> JSONValue {
     try await ensureConnected()
-    let contents = try await client.readResource(uri: uri)
+    let contents = try await client.readResource(uri: uri).contents
     return .object([
       "contents": .array(try contents.map { try JSONValue.encoded($0) })
     ])
@@ -1751,14 +1725,14 @@ private actor MCPProxyConnection {
           await vendorExecution.requestCancellation(vendorInvocationID)
           try await client.notify(
             CancelledNotification.message(
-              .init(requestId: active.downstreamRequestID, reason: reason)))
+              .init(requestID: active.downstreamRequestID, reason: reason)))
           sent = true
         } else if observesResponse {
           // A detached call remains observable after a stop request. A native
           // response can establish its outcome, but notification delivery cannot.
           try await client.notify(
             CancelledNotification.message(
-              .init(requestId: active.downstreamRequestID, reason: reason)))
+              .init(requestID: active.downstreamRequestID, reason: reason)))
           sent = true
         } else {
           // End the synchronous wait without claiming that remote execution ended.
@@ -1854,8 +1828,7 @@ private actor MCPProxyConnection {
     execution: PreparedExecutionContext, managedRequest: ManagedMCPRequest? = nil,
     stdioCall: MCPStdioCall?, retainsResult: Bool,
     cancellation: MCPCallCancellation? = nil
-  ) async throws -> (RequestContext<CallTool.Result>, RequestOwnership?, MCPSelectedResourceRetry?)
-  {
+  ) async throws -> (RequestHandle<CallTool.Result>, RequestOwnership?, MCPSelectedResourceRetry?) {
     if !workCatalogObserved && initializeResult?.capabilities.resources != nil {
       _ = try await listTools(
         settleManagedPages: vendorExecution != nil, cancellation: cancellation)
@@ -1992,7 +1965,7 @@ private actor MCPProxyConnection {
       if let providerInvocationID {
         fields[MCPProviderWork.invocationKey] = .string(providerInvocationID.uuidString)
       }
-      let meta = fields.isEmpty ? nil : MCP.Metadata(additionalFields: fields)
+      let meta = MCP.Metadata(progressToken: .random, fields: fields)
       guard closeTask == nil else { throw MCPError.connectionClosed }
       if managedRequest != nil || stdioCall != nil { try Task.checkCancellation() }
       // SDK submission can write before the request enters the public active map.
@@ -2001,33 +1974,61 @@ private actor MCPProxyConnection {
           call: stdioCall, retainsResult: retainsResult)
       }
       forwarding = true
-      let request: RequestContext<CallTool.Result> = try await MCPStdioCall.$current.withValue(
-        stdioCall
-      ) {
+      let handle = try await MCPStdioCall.$current.withValue(stdioCall) {
         try await ManagedMCPRequest.$current.withValue(managedRequest) {
-          try await client.callTool(
+          try await client.startToolCall(
             name: name, arguments: arguments.mapValues(\.sdkValue), meta: meta)
         }
       }
-      stdioCall?.identify(request.requestID)
-      return (request, ownership, resourceRetry)
+      stdioCall?.identify(handle.id)
+      return (handle, ownership, resourceRetry)
     } catch {
       settleOwnership(ownership, confirmed: !forwarding || Self.isResponseError(error))
       throw error
     }
   }
 
-  private static func waitForResponse<Response: Sendable & Decodable>(
-    _ response: RequestContext<Response>, client: MCP.Client, managedRequest: ManagedMCPRequest?,
-    deliveryTimeout: Duration, onDeadline: (@Sendable () -> Void)? = nil
+  private func toolResult(
+    _ handle: RequestHandle<CallTool.Result>, for active: ActiveRequest,
+    managedRequest: ManagedMCPRequest? = nil
+  ) async throws -> CallTool.Result {
+    let result = try await waitForResponse(handle, managedRequest: managedRequest, active: active)
+    guard result.resultType == .complete else {
+      throw MCPError.invalidRequest("The downstream tool did not return a final result.")
+    }
+    if !result.isError {
+      try await vendorExecution?.validateAcquisitionReply(
+        active.vendorInvocationID, tool: active.tool)
+    }
+    return result
+  }
+
+  private func waitForResponse<Response: Sendable & Decodable>(
+    _ handle: RequestHandle<Response>, managedRequest: ManagedMCPRequest?,
+    active: ActiveRequest? = nil
   ) async throws -> Response {
-    try await withTaskCancellationHandler {
-      try await response.value
-    } onCancel: {
+    let deliveryTimeout = Duration.milliseconds(server.requestTimeoutMs ?? 30_000)
+    return try await withTaskCancellationHandler {
+      // The per-request stream ends with the reply. Drain it before publishing completion.
+      if let active {
+        for await progress in handle.progress {
+          guard activeRequests[active.gatewayRequestID]?.downstreamRequestID == handle.id else {
+            break
+          }
+          appendEvent(
+            kind: ProgressNotification.name, requestID: active.gatewayRequestID, progress: progress)
+        }
+      }
+      // Cancelling a task awaiting RequestHandle.value sends an SDK cancellation.
+      // Only the ordered transport stop or the managed deadline may send it here.
+      return try await Task { try await handle.value }.value
+    } onCancel: { [client, vendorExecution] in
       guard let managedRequest else { return }
-      onDeadline?()
-      cancelAfterDeadline(
-        response.requestID, client: client, managedRequest: managedRequest,
+      if let vendorExecution, let id = active?.vendorInvocationID {
+        Task { await vendorExecution.stopInvocation(id) }
+      }
+      Self.cancelAfterDeadline(
+        handle.id, client: client, managedRequest: managedRequest,
         deliveryTimeout: deliveryTimeout)
     }
   }
@@ -2065,11 +2066,16 @@ private actor MCPProxyConnection {
     }
   }
 
-  private static func isResponseError(_ error: any Error) -> Bool {
+  static func isResponseError(_ error: any Error) -> Bool {
     guard let error = error as? MCPError else { return false }
     switch error {
-    case .methodNotFound, .invalidParams, .serverError, .urlElicitationRequired: return true
-    default: return false
+    case .methodNotFound, .invalidParams, .serverError, .urlElicitationRequired,
+      .resourceNotFound, .headerMismatch, .missingRequiredClientCapabilities,
+      .unsupportedProtocolVersion:
+      return true
+    case .parseError, .invalidRequest, .internalError, .connectionClosed, .transportError,
+      .notConnected, .alreadyConnected, .requestFinished:
+      return false
     }
   }
 
@@ -2311,13 +2317,7 @@ private actor MCPProxyConnection {
       return
     }
 
-    if !handlersRegistered {
-      await registerNotificationHandlers()
-      guard closeTask == nil else { throw MCPError.connectionClosed }
-      handlersRegistered = true
-    }
-
-    let task: Task<Initialize.Result, Error>
+    let task: Task<MCP.Client.ConnectionInfo, Error>
     if let connectTask {
       task = connectTask
     } else {
@@ -2342,6 +2342,8 @@ private actor MCPProxyConnection {
         }
       }
       task = Task {
+        // All startup waiters share one set of observers, installed before initialize.
+        await registerNotificationHandlers()
         try Task.checkCancellation()
         return try await client.connect(transport: transport)
       }
@@ -2349,10 +2351,13 @@ private actor MCPProxyConnection {
     }
 
     do {
-      let result = try await task.value
+      let info = try await task.value
       try caller?.check()
       try Task.checkCancellation()
       guard closeTask == nil else { throw MCPError.connectionClosed }
+      guard let serverInfo = info.serverInfo else {
+        throw MCPError.invalidRequest("The downstream handshake omitted serverInfo.")
+      }
       try preparedExecution?.validateProviderLaunch()
       if let vendorExecution {
         guard await (transport as? MCPChildProcessTransport)?.vendorExecutionNegotiated == true,
@@ -2361,10 +2366,20 @@ private actor MCPProxyConnection {
           throw GatewayToolError.executionFailed(
             "The adapter did not negotiate private vendor execution.")
         }
+        guard closeTask == nil else { throw MCPError.connectionClosed }
       }
       if ownsAdmission { try preparedExecution?.finishAdmission() }
       if !connected {
-        initializeResult = result
+        if terminationObserver == nil {
+          // An idle HTTP receive stream can end with no request waiting to retire the session.
+          terminationObserver = Task { [weak self, client, onTermination] in
+            try? await client.waitUntilDisconnected()
+            if let self { onTermination(self) }
+          }
+        }
+        initializeResult = Initialize.Result(
+          protocolVersion: info.protocolVersion, capabilities: info.capabilities,
+          serverInfo: serverInfo, instructions: info.instructions)
         connected = true
         lastError = nil
         appendEvent(kind: "connection.connected")
@@ -2384,18 +2399,20 @@ private actor MCPProxyConnection {
   }
 
   private func registerNotificationHandlers() async {
-    await client.onNotification(ToolListChangedNotification.self) { [weak self] _ in
+    await client.addNotificationHandler(for: ToolListChangedNotification.self) { [weak self] _ in
       await self?.receiveToolListChange()
     }
-    await client.onNotification(ResourceListChangedNotification.self) { [weak self] _ in
+    await client.addNotificationHandler(for: ResourceListChangedNotification.self) {
+      [weak self] _ in
       await self?.appendEvent(kind: ResourceListChangedNotification.name)
     }
-    await client.onNotification(ResourceUpdatedNotification.self) { [weak self] notification in
+    await client.addNotificationHandler(for: ResourceUpdatedNotification.self) {
+      [weak self] notification in
       if notification.params.uri == MCPProviderWork.resourceURI {
         await self?.refreshProviderWork()
       }
     }
-    await client.onNotification(PromptListChangedNotification.self) { [weak self] _ in
+    await client.addNotificationHandler(for: PromptListChangedNotification.self) { [weak self] _ in
       await self?.appendEvent(kind: PromptListChangedNotification.name)
     }
   }
@@ -2418,7 +2435,7 @@ private actor MCPProxyConnection {
       do {
         result = .success(
           try await MCPProviderWork.Report(
-            contents: client.readResource(uri: MCPProviderWork.resourceURI)))
+            contents: client.readResource(uri: MCPProviderWork.resourceURI).contents))
       } catch { result = .failure(error) }
       await self?.finishWorkObservation(id: id, result: result, completed: completed)
     }
@@ -2475,9 +2492,15 @@ private actor MCPProxyConnection {
     toolsChanged()
   }
 
-  private func appendEvent(kind: String, requestID: String? = nil) {
+  private func appendEvent(
+    kind: String, requestID: String? = nil, progress: ProgressNotification.Parameters? = nil
+  ) {
+    // Keep only counters the event feed can encode. Provider messages and tokens stay private.
     events.append(
-      Event(cursor: nextEventCursor, kind: kind, timestamp: Date(), requestID: requestID))
+      Event(
+        cursor: nextEventCursor, kind: kind, timestamp: Date(), requestID: requestID,
+        progress: progress.flatMap { try? JSONValue.encoded($0.progress) },
+        total: progress?.total.flatMap { try? JSONValue.encoded($0) }))
     nextEventCursor += 1
     if events.count > 512 {
       events.removeFirst(events.count - 512)

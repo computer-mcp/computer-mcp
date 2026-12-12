@@ -218,6 +218,11 @@ extension CloudflareProvisioningCLI {
   }
 
   func configure(_ receipt: CloudflareProvisioningReceipt, id: String) async throws {
+    // A fresh tunnel has no ID at preflight, and the PUT replaces its entire configuration.
+    let needsUpdate = try await needsIngress(receipt, id: id)
+    try Task.checkCancellation()
+    guard needsUpdate else { return }
+
     let body = JSONValue.object(["config": .object(["ingress": .array(ingress(receipt))])])
     _ = try await request(
       ["tunnels", "config", "update", id, "--body", try encode(body)], accountID: receipt.accountID)

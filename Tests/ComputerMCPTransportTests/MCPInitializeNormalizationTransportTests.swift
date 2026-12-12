@@ -18,7 +18,7 @@ struct MCPInitializeNormalizationTransportTests {
 
   @Test
   func reconnectNegotiatesAgainInsteadOfReusingPreviousCapabilities() async throws {
-    let pair = await InMemoryTransport.createConnectedPair()
+    let pair = await ReconnectingTestTransport.makePair()
     let normalization = MCPInitializeNormalizationTransport(wrapping: pair.server)
     for id in 0...1 {
       try await pair.client.connect()
@@ -39,9 +39,8 @@ struct MCPInitializeNormalizationTransportTests {
 
   @Test
   func reusedRequestIDCannotReplaceInitializationWhileItsWriteIsFinishing() async throws {
-    let pair = await InMemoryTransport.createConnectedPair()
+    let pair = InMemoryTransport.makePair()
     try await pair.client.connect()
-    try await pair.server.connect()
     let delayed = InitializeWritePause(wrapping: pair.server, incoming: await pair.server.receive())
     let normalization = MCPInitializeNormalizationTransport(wrapping: delayed)
     try await normalization.connect()
@@ -77,7 +76,7 @@ struct MCPInitializeNormalizationTransportTests {
 
   @Test
   func initializationFailureCompletesEveryQueuedHandshake() async throws {
-    let pair = await InMemoryTransport.createConnectedPair()
+    let pair = InMemoryTransport.makePair()
     try await pair.client.connect()
     let normalization = MCPInitializeNormalizationTransport(wrapping: pair.server)
     try await normalization.connect()
@@ -175,7 +174,7 @@ struct MCPInitializeNormalizationTransportTests {
 
   @Test
   func replaysSuccessfulInitializeResponseForRepeatedRequest() async throws {
-    let transports = await InMemoryTransport.createConnectedPair()
+    let transports = InMemoryTransport.makePair()
     let normalization = MCPInitializeNormalizationTransport(wrapping: transports.server)
     try await transports.client.connect()
     try await normalization.connect()
@@ -246,10 +245,10 @@ private actor InitializeWritePause: Transport {
     await underlying.disconnect()
   }
   func receive() -> AsyncThrowingStream<Data, any Error> { incoming }
-  func send(_ data: Data) async throws {
+  func send(_ data: Data, options: TransportSendOptions) async throws {
     let delay = !paused && String(decoding: data, as: UTF8.self).contains("protocolVersion")
     if delay { paused = true }
-    try await underlying.send(data)
+    try await underlying.send(data, options: options)
     if delay {
       ready.continuation.yield(())
       ready.continuation.finish()
@@ -258,4 +257,45 @@ private actor InitializeWritePause: Transport {
   }
   func waitUntilPaused() async { for await _ in ready.stream {} }
   func release() { resume.continuation.finish() }
+}
+
+private actor ReconnectingTestTransport: Transport {
+  nonisolated let logger = Logger(label: "test.reconnecting")
+  private var peer: ReconnectingTestTransport?
+  private var stream: AsyncThrowingStream<Data, any Error>?
+  private var continuation: AsyncThrowingStream<Data, any Error>.Continuation?
+
+  static func makePair() async -> (
+    client: ReconnectingTestTransport, server: ReconnectingTestTransport
+  ) {
+    let client = ReconnectingTestTransport()
+    let server = ReconnectingTestTransport()
+    await client.setPeer(server)
+    await server.setPeer(client)
+    return (client, server)
+  }
+
+  private func setPeer(_ peer: ReconnectingTestTransport) { self.peer = peer }
+  func connect() async throws {
+    let channel = AsyncThrowingStream<Data, any Error>.makeStream()
+    stream = channel.stream
+    continuation = channel.continuation
+  }
+  func disconnect() async {
+    finish()
+    await peer?.finish()
+  }
+  private func finish() {
+    continuation?.finish()
+    continuation = nil
+  }
+  func receive() async -> AsyncThrowingStream<Data, any Error> {
+    guard let stream else { return AsyncThrowingStream { $0.finish() } }
+    return stream
+  }
+  func send(_ data: Data, options: TransportSendOptions) async throws {
+    guard let peer else { throw MCPError.notConnected }
+    await peer.deliver(data)
+  }
+  private func deliver(_ data: Data) { continuation?.yield(data) }
 }

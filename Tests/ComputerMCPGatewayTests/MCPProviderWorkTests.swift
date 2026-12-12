@@ -107,16 +107,16 @@ struct MCPProviderWorkTests {
         ]),
         "io.github.computer-mcp/risk": .string("full-shell"), "publisher": .string("fixture"),
       ]))
-    #expect(tool.sdkTool._meta?.fields[MCPProviderWork.metadataKey] != nil)
+    #expect(tool.sdkTool.meta?.fields[MCPProviderWork.metadataKey] != nil)
     for prefix in ["", "registered"] {
       let exposed = tool.prefixed(prefix, serverID: "provider")
       #expect(exposed.meta == tool.meta)
-      #expect(exposed.sdkTool._meta?.fields[MCPProviderWork.metadataKey] == nil)
+      #expect(exposed.sdkTool.meta?.fields[MCPProviderWork.metadataKey] == nil)
       #expect(exposed.json.objectValue?["_meta"]?.objectValue?[MCPProviderWork.metadataKey] == nil)
-      #expect(exposed.sdkTool._meta?.fields["publisher"] == .string("fixture"))
+      #expect(exposed.sdkTool.meta?.fields["publisher"] == .string("fixture"))
       #expect(exposed.json.objectValue?["_meta"]?.objectValue?["publisher"] == .string("fixture"))
       #expect(try exposed.declaredRiskFloor == .fullShell)
-      #expect(exposed.sdkTool._meta?.fields["io.github.computer-mcp/risk"] == .string("full-shell"))
+      #expect(exposed.sdkTool.meta?.fields["io.github.computer-mcp/risk"] == .string("full-shell"))
     }
   }
 

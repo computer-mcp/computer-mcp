@@ -45,7 +45,7 @@ private actor EventSubscriptionTransportSpy: Transport {
   private(set) var disconnected = false
   func connect() async throws {}
   func disconnect() async { disconnected = true }
-  func send(_ data: Data) async throws { sent.append(data) }
+  func send(_ data: Data, options: TransportSendOptions) async throws { sent.append(data) }
   func receive() -> AsyncThrowingStream<Data, any Error> {
     AsyncThrowingStream { $0.finish() }
   }

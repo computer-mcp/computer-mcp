@@ -55,7 +55,7 @@ struct PluginControlPlaneTests {
     try await fixture.gateway.start(profile: .chatGPTObserve)
     let transport = GatewaySocketTransport(
       configuration: .init(socketURL: fixture.directories.gatewaySocket, clientIdentity: .localCLI))
-    let client = Client(name: "privacy-package-review", version: "1")
+    let client = Client(name: "privacy-package-review", version: "1", configuration: .handshake)
     do {
       _ = try await client.connect(transport: transport)
       _ = try await client.listTools()
@@ -74,7 +74,7 @@ struct PluginControlPlaneTests {
       #expect(approved.approval?.enabled == true)
       #expect(
         try await fixture.host.pluginSnapshot().state.settings["test-package"]?.enabled == true)
-      let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+      let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
         name: "skills.read",
         arguments: [
           "root_id": .string("plugin-12-test-package-guidance"), "name": .string("example"),
@@ -992,7 +992,7 @@ struct PluginControlPlaneTests {
     try await fixture.gateway.start(profile: .chatGPTObserve)
     let transport = GatewaySocketTransport(
       configuration: .init(socketURL: fixture.directories.gatewaySocket, clientIdentity: .localCLI))
-    let client = Client(name: "artifact-protection", version: "1")
+    let client = Client(name: "artifact-protection", version: "1", configuration: .handshake)
     do {
       _ = try await client.connect(transport: transport)
       await #expect(throws: PluginStoreError.unknownInstallation("unselected")) {

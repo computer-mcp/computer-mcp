@@ -1973,7 +1973,7 @@ private final class HostAuthorityFixture: @unchecked Sendable {
         try #require(context.admission?.hostInvocationID).uuidString)
       values["operation_id"] = .string(try #require(operationID).uuidString.lowercased())
     }
-    let client = MCP.Client(name: "fixture-provider", version: "1")
+    let client = MCP.Client(name: "fixture-provider", version: "1", configuration: .handshake)
     let outcome = HostCallbackOutcome()
     var invocationWork: ExecutionWorkLease?
     defer {
@@ -1990,7 +1990,7 @@ private final class HostAuthorityFixture: @unchecked Sendable {
       let transport = try MCPInheritedSocketTransport(
         takingOwnershipOf: try session.providerChannel.takeEndpoint())
       _ = try await client.connect(transport: transport)
-      let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+      let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
         name: name, arguments: values.mapValues(\.sdkValue))
       let pending = Task {
         do {
@@ -2663,9 +2663,10 @@ private struct PluginWorktreeConsumerHostBridge: Sendable {
     let socket = try MCPInheritedSocketTransport(
       takingOwnershipOf: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
     let server = MCP.Server(
-      name: "consumer-host-bridge", version: "1", capabilities: .init(tools: .init()))
+      name: "consumer-host-bridge", version: "1", capabilities: .init(tools: .init()),
+      configuration: .handshake)
     let seen = PluginWorktreeConsumerCallbacks()
-    await server.withMethodHandler(MCP.CallTool.self) { [service, dropping] params in
+    await server.setHandler(for: MCP.CallTool.self) { [service, dropping] params, _ in
       let args = (params.arguments ?? [:]).mapValues(JSONValue.init(sdkValue:))
       guard let service else {
         await seen.append(params.name, arguments: args, isError: true)

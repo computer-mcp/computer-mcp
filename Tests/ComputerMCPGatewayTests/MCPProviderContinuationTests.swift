@@ -140,9 +140,9 @@ struct MCPProviderContinuationTests {
   @Test
   func exportedToolsDoNotLeakConnectionLocalSelectors() throws {
     let declared = tool(handles: ["id": "/session"])
-    #expect(declared.sdkTool._meta?.fields[MCPProviderContinuation.metadataKey] != nil)
+    #expect(declared.sdkTool.meta?.fields[MCPProviderContinuation.metadataKey] != nil)
     let exposed = declared.prefixed("fixture", serverID: "provider")
-    #expect(exposed.sdkTool._meta?.fields[MCPProviderContinuation.metadataKey] == nil)
+    #expect(exposed.sdkTool.meta?.fields[MCPProviderContinuation.metadataKey] == nil)
     #expect(
       exposed.json.objectValue?["_meta"]?.objectValue?[MCPProviderContinuation.metadataKey] == nil)
     #expect(exposed.meta?.objectValue?[MCPProviderContinuation.metadataKey] != nil)

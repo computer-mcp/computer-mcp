@@ -107,13 +107,13 @@ struct MCPUpstreamCancellationTests {
     let serving = GatewayControlSessionServing(base: runtime, session: servingSession)
     let server = await MCPRuntimeAdapter.makeGatewayServer(
       configuration: configuration, registry: serving)
-    let pair = await InMemoryTransport.createConnectedPair()
+    let pair = InMemoryTransport.makePair()
     let http =
       overHTTP
       ? GatewayHTTPRuntime(
         configuration: configuration, registry: serving, host: "127.0.0.1", port: 0,
         publicBaseURL: nil) : nil
-    let client = MCP.Client(name: "cancel-upstream", version: "1")
+    let client = MCP.Client(name: "cancel-upstream", version: "1", configuration: .handshake)
     do {
       if let http {
         try await http.startListening()
@@ -135,9 +135,9 @@ struct MCPUpstreamCancellationTests {
           "request_id": .string("caller-selected"),
         ]
         : ["label": .string("first")]
-      let first: RequestContext<CallTool.Result> = try await client.callTool(
+      let first: RequestHandle<CallTool.Result> = try await client.startToolCall(
         name: name, arguments: firstArguments)
-      let sibling: RequestContext<CallTool.Result> = try await client.callTool(
+      let sibling: RequestHandle<CallTool.Result> = try await client.startToolCall(
         name: "native.wait", arguments: ["label": .string("sibling")])
       let outcomes = NIOLockedValueBox<[String: String]>([:])
       observe(first, label: "first", outcomes: outcomes)
@@ -153,7 +153,7 @@ struct MCPUpstreamCancellationTests {
         starts.allSatisfy(observed.contains),
         "Native readiness after \(launched.duration(to: .now)): markers=\(observed), first=\(replies["first"] ?? "pending"), sibling=\(replies["sibling"] ?? "pending")"
       )
-      try await client.cancelRequest(first.requestID, reason: "Cancel the first fixture call.")
+      try await client.cancelRequest(first.id, reason: "Cancel the first fixture call.")
       await #expect(throws: CancellationError.self) { _ = try await first.value }
       let afterCancellation = try await wait(
         root: providerRoot, for: ["cancelled:first"], timeout: .seconds(4))
@@ -163,7 +163,7 @@ struct MCPUpstreamCancellationTests {
         !afterCancellation.contains("cancelled:sibling"),
         "Unexpected sibling cancellation: \(afterCancellation)"
       )
-      let release: RequestContext<CallTool.Result> = try await client.callTool(
+      let release: RequestHandle<CallTool.Result> = try await client.startToolCall(
         name: "native.release", arguments: [:])
       let released = try await release.value
       try #require(released.isError != true, "Sibling release returned a tool error")
@@ -219,7 +219,7 @@ struct MCPUpstreamCancellationTests {
   }
 
   private func observe(
-    _ request: RequestContext<CallTool.Result>, label: String,
+    _ request: RequestHandle<CallTool.Result>, label: String,
     outcomes: NIOLockedValueBox<[String: String]>
   ) {
     Task {

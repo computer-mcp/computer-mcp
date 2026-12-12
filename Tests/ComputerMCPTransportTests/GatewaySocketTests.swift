@@ -108,10 +108,10 @@ final class GatewaySocketTests {
 
     do {
       let transport = GatewaySocketTransport(configuration: fixture.configuration)
-      let client = Client(name: "socket-test", version: "1")
+      let client = Client(name: "socket-test", version: "1", configuration: .handshake)
       let initialize = try await client.connect(transport: transport)
 
-      #expect((initialize.serverInfo.name) == ("socket-fixture"))
+      #expect((initialize.serverInfo?.name) == ("socket-fixture"))
       try await client.ping()
       await client.disconnect()
       try await waitUntil { await server.connectionCount() == 0 }
@@ -132,7 +132,7 @@ final class GatewaySocketTests {
       configuration: fixture.configuration,
       sessionFactory: { _ in
         GatewaySocketServerSession(
-          server: Server(name: "socket-fixture", version: "1"),
+          server: Server(name: "socket-fixture", version: "1", configuration: .handshake),
           shutdown: { await shutdownProbe.record() }
         )
       }
@@ -140,7 +140,7 @@ final class GatewaySocketTests {
     try await server.start()
 
     do {
-      let client = Client(name: "socket-test", version: "1")
+      let client = Client(name: "socket-test", version: "1", configuration: .handshake)
       try await client.connect(
         transport: GatewaySocketTransport(configuration: fixture.configuration)
       )
@@ -166,11 +166,11 @@ final class GatewaySocketTests {
       sessionFactory: { _ in
         if pauseCreation { await creation.wait() }
         return GatewaySocketServerSession(
-          server: Server(name: "socket-fixture", version: "1"),
+          server: Server(name: "socket-fixture", version: "1", configuration: .handshake),
           shutdown: { await cleanup.wait() })
       })
     try await server.start()
-    let client = Client(name: "socket-test", version: "1")
+    let client = Client(name: "socket-test", version: "1", configuration: .handshake)
     let connecting = Task {
       try await client.connect(
         transport: GatewaySocketTransport(configuration: fixture.configuration))
@@ -218,12 +218,12 @@ final class GatewaySocketTests {
     let identities = SocketIdentityProbe()
     let server = GatewaySocketServer(configuration: serverConfiguration) { identity in
       await identities.record(identity)
-      return Server(name: "socket-fixture", version: "1")
+      return Server(name: "socket-fixture", version: "1", configuration: .handshake)
     }
     try await server.start()
 
     do {
-      let localClient = Client(name: "local-client", version: "1")
+      let localClient = Client(name: "local-client", version: "1", configuration: .handshake)
       try await localClient.connect(
         transport: GatewaySocketTransport(configuration: serverConfiguration)
       )
@@ -236,7 +236,7 @@ final class GatewaySocketTests {
         tunnelInstanceID: "tunnel-instance-1",
         tunnelProfileID: "computer-mcp"
       )
-      let tunnelClient = Client(name: "tunnel-client", version: "1")
+      let tunnelClient = Client(name: "tunnel-client", version: "1", configuration: .handshake)
       try await tunnelClient.connect(
         transport: GatewaySocketTransport(configuration: tunnelConfiguration)
       )
@@ -430,13 +430,13 @@ final class GatewaySocketTests {
     do {
       let firstTransport = GatewaySocketTransport(configuration: fixture.configuration)
       let secondTransport = GatewaySocketTransport(configuration: fixture.configuration)
-      let firstClient = Client(name: "first", version: "1")
-      let secondClient = Client(name: "second", version: "1")
+      let firstClient = Client(name: "first", version: "1", configuration: .handshake)
+      let secondClient = Client(name: "second", version: "1", configuration: .handshake)
 
       async let firstInitialize = firstClient.connect(transport: firstTransport)
       async let secondInitialize = secondClient.connect(transport: secondTransport)
       let initializations = try await [firstInitialize, secondInitialize]
-      #expect(initializations.allSatisfy { $0.serverInfo.name == "socket-fixture" })
+      #expect(initializations.allSatisfy { $0.serverInfo?.name == "socket-fixture" })
       try await waitUntil { await server.connectionCount() == 2 }
 
       async let firstPing: Void = firstClient.ping()
@@ -462,17 +462,16 @@ final class GatewaySocketTests {
       let mcpServer = Server(
         name: "socket-fixture",
         version: "1",
-        capabilities: .init(tools: .init())
+        capabilities: .init(tools: .init()),
+        configuration: .handshake
       )
-      await mcpServer.withMethodHandler(CallTool.self) { _ in
+      await mcpServer.setHandler(for: CallTool.self) { _, _ in
         do {
           try await Task.sleep(for: .seconds(10))
           return CallTool.Result(
             content: [
               .text(
-                text: "unexpected completion",
-                annotations: nil,
-                _meta: nil
+                "unexpected completion"
               )
             ]
           )
@@ -656,15 +655,16 @@ final class GatewaySocketTests {
     try await server.start()
 
     do {
-      let inMemory = await InMemoryTransport.createConnectedPair()
-      try await inMemory.server.connect()
+      let inMemory = InMemoryTransport.makePair()
       let socketTransport = GatewaySocketTransport(configuration: fixture.configuration)
+      let readyTransport = BridgeReadyTransport(wrapping: inMemory.server)
       let bridge = Task {
         try await GatewayStdioSocketBridge.run(
-          stdioTransport: inMemory.server,
+          stdioTransport: readyTransport,
           socketTransport: socketTransport
         )
       }
+      try await readyTransport.waitUntilConnected()
       try await inMemory.client.connect()
 
       let ping = try jsonData([
@@ -690,6 +690,28 @@ final class GatewaySocketTests {
     await server.stop()
   }
 
+}
+
+private actor BridgeReadyTransport: TransportWrapper {
+  nonisolated let wrapped: any Transport
+  private let ready = AsyncThrowingStream<Void, any Error>.makeStream()
+
+  init(wrapping wrapped: any Transport) { self.wrapped = wrapped }
+
+  func connect() async throws {
+    do {
+      try await wrapped.connect()
+      ready.continuation.yield(())
+      ready.continuation.finish()
+    } catch {
+      ready.continuation.finish(throwing: error)
+      throw error
+    }
+  }
+
+  func waitUntilConnected() async throws {
+    for try await _ in ready.stream { return }
+  }
 }
 
 private actor CancellationProbe {
@@ -764,7 +786,7 @@ private func makeServer(
   configuration: GatewaySocketConfiguration
 ) -> GatewaySocketServer {
   GatewaySocketServer(configuration: configuration) { _ in
-    Server(name: "socket-fixture", version: "1")
+    Server(name: "socket-fixture", version: "1", configuration: .handshake)
   }
 }
 

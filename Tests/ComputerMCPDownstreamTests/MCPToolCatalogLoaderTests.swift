@@ -9,8 +9,8 @@ struct MCPToolCatalogLoaderTests {
   @Test
   func readsEmptyIntermediatePagesAndOpaqueCursors() async throws {
     let second = Tool(
-      name: "second", title: "Second", description: "Second page",
-      inputSchema: .object(["type": .string("object")]),
+      name: "second", description: "Second page",
+      inputSchema: .object(["type": .string("object")]), title: "Second",
       annotations: .init(readOnlyHint: true),
       outputSchema: .object(["type": .string("object")]))
     let tools = try await MCPToolCatalogLoader.load { cursor in

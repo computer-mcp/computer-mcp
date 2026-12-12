@@ -2836,7 +2836,7 @@ final class AppControlPlaneServiceTests {
     let initialization = try await client.connect(transport: transport)
     #expect((initialization.serverInfo?.name) == ("computer-mcp-gateway-test"))
 
-    let (tools, _) = try await client.listTools()
+    let tools = try await client.listTools().tools
     #expect(tools.map(\.name).contains("system.time"))
     let result = try await client.callTool(name: "system.time")
     #expect((result.isError) != (true))
@@ -2969,7 +2969,7 @@ final class AppControlPlaneServiceTests {
     )
     #expect((initialization.serverInfo?.name) == ("computer-mcp-test"))
 
-    let (tools, _) = try await client.listTools()
+    let tools = try await client.listTools().tools
     let onboarding: Set<String> = [
       "project.list", "project.describe", "profile.show", "plugin.list", "plugin.describe",
       "plugin.search", "plugin.artifacts",

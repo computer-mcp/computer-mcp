@@ -130,6 +130,8 @@
 	<string>Add the MCP address as an HTTP server. Paste the secret value into the Authorization header. Anyone with this value can access the connection until it stops.</string>
 	<key>Add the MCP address as an HTTP server. Set the Authorization header to Bearer followed by a space and your Computer MCP access token. To generate a replacement, edit the named tunnel below.</key>
 	<string>Add the MCP address as an HTTP server. Set the Authorization header to Bearer followed by a space and your Computer MCP access token. To generate a replacement, edit the named tunnel below.</string>
+	<key>Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth.</key>
+	<string>Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth.</string>
 	<key>Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.</key>
 	<string>Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.</string>
 	<key>Add the tunnel ID, tunnel-client profile, gateway profile, and OpenAI API key. The API key is stored in Keychain.</key>
@@ -230,6 +232,10 @@
 	<string>Another client change is in progress. Try again shortly.</string>
 	<key>Another gateway configuration change is in progress. Retry after it finishes.</key>
 	<string>Another gateway configuration change is in progress. Retry after it finishes.</string>
+	<key>Antigravity</key>
+	<string>Antigravity</string>
+	<key>Antigravity successfully used a tool on this Mac.</key>
+	<string>Antigravity successfully used a tool on this Mac.</string>
 	<key>Any Host</key>
 	<string>Any Host</string>
 	<key>App</key>
@@ -282,8 +288,6 @@
 	<string>Audit</string>
 	<key>Audit Log</key>
 	<string>Audit Log</string>
-	<key>Authorization header copied. Keep it private.</key>
-	<string>Authorization header copied. Keep it private.</string>
 	<key>Available</key>
 	<string>Available</string>
 	<key>Back</key>
@@ -592,8 +596,6 @@
 	<string>Configuration Profile</string>
 	<key>Configure</key>
 	<string>Configure</string>
-	<key>Configure Antigravity or another HTTP client.</key>
-	<string>Configure Antigravity or another HTTP client.</string>
 	<key>Configure ChatGPT</key>
 	<string>Configure ChatGPT</string>
 	<key>Configure Cloudflare</key>
@@ -680,10 +682,10 @@
 	<string>Copy stdio Command</string>
 	<key>Copy this once into the external consumer. Computer MCP stores it only in Keychain.</key>
 	<string>Copy this once into the external consumer. Computer MCP stores it only in Keychain.</string>
-	<key>Copying the authorization header…</key>
-	<string>Copying the authorization header…</string>
-	<key>Could not copy the authorization header.</key>
-	<string>Could not copy the authorization header.</string>
+	<key>Copying the authorization header value…</key>
+	<string>Copying the authorization header value…</string>
+	<key>Could not copy the authorization header value.</key>
+	<string>Could not copy the authorization header value.</string>
 	<key>Could not create diagnostics archive.</key>
 	<string>Could not create diagnostics archive.</string>
 	<key>Could not download the official Cloudflare tool release.</key>
@@ -990,6 +992,8 @@
 	<string>Gateway state is changing</string>
 	<key>Gemini</key>
 	<string>Gemini</string>
+	<key>Gemini successfully used a tool on this Mac.</key>
+	<string>Gemini successfully used a tool on this Mac.</string>
 	<key>Generate a new Computer MCP Access Token</key>
 	<string>Generate a new Computer MCP Access Token</string>
 	<key>Generated</key>
@@ -1010,6 +1014,8 @@
 	<string>HTTP only. Bind the exact server URL and save these settings, then use Manage credential to store the token. An endpoint change requires a new binding; redirects are rejected.</string>
 	<key>HTTP proxy</key>
 	<string>HTTP proxy</string>
+	<key>Header value copied. Keep it private.</key>
+	<string>Header value copied. Keep it private.</string>
 	<key>Headers: %@</key>
 	<string>Headers: %@</string>
 	<key>High</key>
@@ -1980,6 +1986,8 @@
 	<string>Settings file</string>
 	<key>Settings link unavailable</key>
 	<string>Settings link unavailable</string>
+	<key>Setup Guide</key>
+	<string>Setup Guide</string>
 	<key>Shared profile: %@</key>
 	<string>Shared profile: %@</string>
 	<key>Show %@ in Finder</key>
@@ -2298,6 +2306,8 @@
 	<string>This source limits everything it could limit until it can be read.</string>
 	<key>Through %@</key>
 	<string>Through %@</string>
+	<key>To sign in, edit this tunnel, turn on OAuth, and add %@ to Allowed client hosts.</key>
+	<string>To sign in, edit this tunnel, turn on OAuth, and add %@ to Allowed client hosts.</string>
 	<key>Tool Providers</key>
 	<string>Tool Providers</string>
 	<key>Tool exposure</key>
@@ -2448,6 +2458,8 @@
 	<string>Use Sandbox</string>
 	<key>Use a temporary address or connect your own domain.</key>
 	<string>Use a temporary address or connect your own domain.</string>
+	<key>Use an Authorization header with an HTTP client.</key>
+	<string>Use an Authorization header with an HTTP client.</string>
 	<key>Use bundled fallback</key>
 	<string>Use bundled fallback</string>
 	<key>Use sandbox</key>

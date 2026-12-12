@@ -130,6 +130,8 @@
 	<string>使用 MCP 地址添加 HTTP 服务器，然后将复制的密钥粘贴到 Authorization 请求头中。在连接停止前，任何持有此密钥的人都可以使用该连接。</string>
 	<key>Add the MCP address as an HTTP server. Set the Authorization header to Bearer followed by a space and your Computer MCP access token. To generate a replacement, edit the named tunnel below.</key>
 	<string>用 MCP 地址添加 HTTP 服务器。将 Authorization 请求头设为 Bearer，后接一个空格和你的 Computer MCP 访问令牌。如需重新生成令牌，请编辑下方的命名隧道。</string>
+	<key>Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth.</key>
+	<string>在本机应用、命令行或 IDE 中添加 MCP 地址，然后通过 OAuth 登录。</string>
 	<key>Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.</key>
 	<string>添加主机名和命名隧道令牌。需要时，Computer MCP 会为受保护的本地回环源创建访问令牌。</string>
 	<key>Add the tunnel ID, tunnel-client profile, gateway profile, and OpenAI API key. The API key is stored in Keychain.</key>
@@ -230,6 +232,10 @@
 	<string>另一项客户端更改正在进行，请稍后再试。</string>
 	<key>Another gateway configuration change is in progress. Retry after it finishes.</key>
 	<string>另一项网关配置变更正在进行。请待其完成后重试。</string>
+	<key>Antigravity</key>
+	<string>Antigravity 客户端</string>
+	<key>Antigravity successfully used a tool on this Mac.</key>
+	<string>Antigravity 已成功调用这台 Mac 上的工具。</string>
 	<key>Any Host</key>
 	<string>任意主机</string>
 	<key>App</key>
@@ -282,8 +288,6 @@
 	<string>审计</string>
 	<key>Audit Log</key>
 	<string>审计日志</string>
-	<key>Authorization header copied. Keep it private.</key>
-	<string>已复制授权请求头。请勿与他人分享。</string>
 	<key>Available</key>
 	<string>可用</string>
 	<key>Back</key>
@@ -592,8 +596,6 @@
 	<string>配置描述文件</string>
 	<key>Configure</key>
 	<string>配置</string>
-	<key>Configure Antigravity or another HTTP client.</key>
-	<string>配置 Antigravity 或其他 HTTP 客户端。</string>
 	<key>Configure ChatGPT</key>
 	<string>配置 ChatGPT</string>
 	<key>Configure Cloudflare</key>
@@ -680,10 +682,10 @@
 	<string>复制 stdio 命令</string>
 	<key>Copy this once into the external consumer. Computer MCP stores it only in Keychain.</key>
 	<string>请一次性复制到外部消费者。Computer MCP 只会将它存储在钥匙串中。</string>
-	<key>Copying the authorization header…</key>
-	<string>正在复制授权请求头…</string>
-	<key>Could not copy the authorization header.</key>
-	<string>无法复制授权请求头。</string>
+	<key>Copying the authorization header value…</key>
+	<string>正在复制 Authorization 请求头的值…</string>
+	<key>Could not copy the authorization header value.</key>
+	<string>无法复制 Authorization 请求头的值。</string>
 	<key>Could not create diagnostics archive.</key>
 	<string>无法创建诊断归档。</string>
 	<key>Could not download the official Cloudflare tool release.</key>
@@ -990,6 +992,8 @@
 	<string>网关状态正在变化</string>
 	<key>Gemini</key>
 	<string>Gemini 客户端</string>
+	<key>Gemini successfully used a tool on this Mac.</key>
+	<string>Gemini 已成功调用这台 Mac 上的工具。</string>
 	<key>Generate a new Computer MCP Access Token</key>
 	<string>生成新的 Computer MCP 访问令牌</string>
 	<key>Generated</key>
@@ -1010,6 +1014,8 @@
 	<string>仅适用于 HTTP。绑定完整服务器地址并保存设置，再通过“管理凭据”保存令牌。地址变更需要重新绑定；不接受重定向。</string>
 	<key>HTTP proxy</key>
 	<string>HTTP 代理</string>
+	<key>Header value copied. Keep it private.</key>
+	<string>已复制请求头的值，请妥善保管。</string>
 	<key>Headers: %@</key>
 	<string>请求头：%@</string>
 	<key>High</key>
@@ -1980,6 +1986,8 @@
 	<string>设置文件</string>
 	<key>Settings link unavailable</key>
 	<string>设置链接不可用</string>
+	<key>Setup Guide</key>
+	<string>设置指南</string>
 	<key>Shared profile: %@</key>
 	<string>共享配置：%@</string>
 	<key>Show %@ in Finder</key>
@@ -2298,6 +2306,8 @@
 	<string>在恢复读取前，此来源会阻止其管控范围内的所有访问。</string>
 	<key>Through %@</key>
 	<string>经由 %@</string>
+	<key>To sign in, edit this tunnel, turn on OAuth, and add %@ to Allowed client hosts.</key>
+	<string>如需登录，请编辑此隧道，开启 OAuth，并将 %@ 添加到允许的客户端主机。</string>
 	<key>Tool Providers</key>
 	<string>工具提供方</string>
 	<key>Tool exposure</key>
@@ -2448,6 +2458,8 @@
 	<string>使用沙盒</string>
 	<key>Use a temporary address or connect your own domain.</key>
 	<string>使用临时地址，或绑定自己的域名。</string>
+	<key>Use an Authorization header with an HTTP client.</key>
+	<string>在 HTTP 客户端中设置 Authorization 请求头。</string>
 	<key>Use bundled fallback</key>
 	<string>恢复内置来源</string>
 	<key>Use sandbox</key>

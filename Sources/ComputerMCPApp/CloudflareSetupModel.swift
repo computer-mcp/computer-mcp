@@ -18,6 +18,7 @@ struct CloudflareConnections: Equatable {
 }
 
 enum CloudflareClientLinks {
+  static let antigravityGuide = URL(string: "https://antigravity.google/docs/mcp/")!
   static let gemini = URL(string: "https://gemini.google.com/apps")!
 
   static func claude(_ endpoint: URL) -> URL? {
@@ -163,19 +164,19 @@ final class CloudflareSetupModel: ObservableObject {
 
   func copyQuickAuthorization() {
     guard let id = quick?.id, selected?.id == id else { return }
-    perform("Copying the authorization header…") { [self] in
+    perform("Copying the authorization header value…") { [self] in
       let token = try await service.quickAccessToken(id: id)
       guard !Task.isCancelled, quick?.id == id, selected?.id == id else { return }
       let pasteboard = NSPasteboard.general
       pasteboard.prepareForNewContents(with: .currentHostOnly)
       let item = NSPasteboardItem()
       item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
-      item.setString("Authorization: Bearer " + token, forType: .string)
+      item.setString("Bearer \(token)", forType: .string)
       guard pasteboard.writeObjects([item]) else {
-        throw AppControlPlaneError.unavailable("Could not copy the authorization header.")
+        throw AppControlPlaneError.unavailable("Could not copy the authorization header value.")
       }
       copiedAt = pasteboard.changeCount
-      notice = AppLocalization.string("Authorization header copied. Keep it private.")
+      notice = AppLocalization.string("Header value copied. Keep it private.")
     }
   }
 

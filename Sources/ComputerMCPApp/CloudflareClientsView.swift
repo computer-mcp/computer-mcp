@@ -1,4 +1,5 @@
 import AppKit
+import ComputerMCPAuthorization
 import ComputerMCPControlPlane
 import CoreImage.CIFilterBuiltins
 import SwiftUI
@@ -58,7 +59,8 @@ private struct CopyAddressButton: View {
 }
 
 struct CloudflareClientsView: View {
-  private static let claudeHosts: Set<String> = ["claude.ai", "claude.com"]
+  private static let claudeHosts = Set(OAuthServerConfiguration.claudeClients)
+  @Environment(\.locale) private var locale
   @ObservedObject var setup: CloudflareSetupModel
   let endpoint: CloudflareEndpoint
   @State private var showingClaudeQR = false
@@ -71,15 +73,23 @@ struct CloudflareClientsView: View {
       {
         claude(link)
       }
-      if !endpoint.oauthClients.isEmpty {
-        SettingsRow(
-          "Gemini",
-          detail:
-            "If available, add a custom app on the web and paste the URL. Requires a personal account in the US, age 18+, English, and activity history turned on."
-        ) {
+      if endpoint.oauthClients.contains(OAuthServerConfiguration.geminiClient) {
+        SettingsRow("Gemini", detail: geminiDetail) {
           CopyAddressButton(url: endpoint.mcpURL, destination: CloudflareClientLinks.gemini)
             .accessibilityIdentifier("cloudflare.gemini.open")
         }
+      } else {
+        signInHelp("Gemini", host: OAuthServerConfiguration.geminiClient)
+      }
+      if endpoint.oauthClients.contains(OAuthServerConfiguration.antigravityClient) {
+        SettingsRow("Antigravity", detail: antigravityDetail) {
+          Link(destination: CloudflareClientLinks.antigravityGuide) {
+            Text("Setup Guide", bundle: AppLocalization.resourceBundle)
+          }
+          .accessibilityIdentifier("cloudflare.antigravity.guide")
+        }
+      } else {
+        signInHelp("Antigravity", host: OAuthServerConfiguration.antigravityClient)
       }
       manualClients
     }
@@ -88,6 +98,36 @@ struct CloudflareClientsView: View {
       SettingsLink(.profiles, detail: verified ? nil : nextStep)
       if verified { SettingsLink(.audit) }
     }
+  }
+
+  private func signInHelp(_ name: String, host: String) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      AppLocalization.text(name)
+      AppLocalization.verbatimText(
+        AppLocalization.formatted(
+          "To sign in, edit this tunnel, turn on OAuth, and add %@ to Allowed client hosts.",
+          locale: locale, host)
+      )
+      .font(.callout)
+      .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .textSelection(.enabled)
+    }
+  }
+
+  private var geminiDetail: String {
+    if endpoint.verification?.clientHost == OAuthServerConfiguration.geminiClient {
+      return "Gemini successfully used a tool on this Mac."
+    }
+    return
+      "If available, add a custom app on the web and paste the URL. Requires a personal account in the US, age 18+, English, and activity history turned on."
+  }
+
+  private var antigravityDetail: String {
+    if endpoint.verification?.clientHost == OAuthServerConfiguration.antigravityClient {
+      return "Antigravity successfully used a tool on this Mac."
+    }
+    return "Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth."
   }
 
   private var nextStep: String {
@@ -158,7 +198,8 @@ struct CloudflareClientsView: View {
           bundle: AppLocalization.resourceBundle)
       }
     } label: {
-      SettingsRow("Other MCP clients", detail: "Configure Antigravity or another HTTP client.") {}
+      SettingsRow("Other MCP clients", detail: "Use an Authorization header with an HTTP client.") {
+      }
     }
   }
 }

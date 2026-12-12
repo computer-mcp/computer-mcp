@@ -258,6 +258,11 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
     self.remoteManagement = remoteManagement
     var initialized = false
     defer { if !initialized { _ = lifetime.beginShutdown() } }
+    lifetime.bindExecutionOwner(
+      stop: { [coordinator = permissionRuntime.coordinator] executionIDs in
+        try? await coordinator.stopExecutions(executionIDs)
+      },
+      drain: { [ownedWork] in await ownedWork.joinInvocations() })
     var sourceConfiguration = configuration
     let selectedState: PluginStoreSnapshot
     let plugins: [ResolvedPlugin]?
@@ -295,6 +300,11 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
     if preparationState == nil {
       try database!.permissionTransaction(localProviders: sourceConfiguration.mcp.servers) { _ in }
     }
+    // Registries retain discovery callbacks and are themselves owned by the generation.
+    let discoveryOwner: @Sendable () throws -> GatewayRuntimeLifetime = { [weak lifetime] in
+      guard let lifetime, !lifetime.isClosing else { throw CancellationError() }
+      return lifetime
+    }
     let providerSource: @Sendable (MCPServerConfig) throws -> MCPProviderExecutionSource = {
       [configuration, origins = composition.origins, database = database!, permissionRuntime] server
       in
@@ -319,7 +329,9 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
           let source = try GatewayProviderSource.resolve(
             registration: registration, configuration: configuration,
             origins: origins, database: database)
-          return try GatewaySynchronousOperation.run {
+          return try discoveryOwner().prepareDiscovery(
+            reusing: replacement?.reuse, coordinator: permissionRuntime.coordinator
+          ) {
             try await permissionRuntime.prepareProvider(
               review: source.review, registrationID: server.id, authorization: nil,
               directory: nil, connectionID: nil, source: source,
@@ -343,7 +355,7 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
       return CLIProviderDiscovery(
         identity: "\(approval.sourceDigest):\(approval.revision):\(approval.epoch)",
         prepare: {
-          try GatewaySynchronousOperation.run {
+          try discoveryOwner().prepareDiscovery(coordinator: permissionRuntime.coordinator) {
             try await permissionRuntime.prepareProvider(
               review: source.review, registrationID: command.id, authorization: nil,
               directory: nil, connectionID: nil, source: source,
@@ -504,12 +516,13 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
         configuration: unscopedConfiguration, commandRunner: commandRunner,
         processManager: processes, shellManager: shell, mcpClient: scopedMCPClient,
         hostContext: hostContext)
+      let registryCleanup = lifetime.onShutdown { await registry.shutdown() }
       let router = try GatewayProviderRouter(
         registry: registry,
         reservedToolNames: Set(
           Self.coreDefinitions(databaseEnabled: true, management: nil).map(\.tool.name)
         ).union(platform.managementToolNames), origins: composition.origins)
-      lifetime.onShutdown { await router.shutdown() }
+      lifetime.replaceShutdown(registryCleanup) { await router.shutdown() }
       unscoped = router
     }
     self.unscopedRouter = unscoped
@@ -544,11 +557,6 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
     self.platform = platform
     self.projectErrors = errorByID
     self.providerRouters = providerRouterByID
-    lifetime.bindExecutionOwner(
-      stop: { [coordinator = permissionRuntime.coordinator] executionIDs in
-        try? await coordinator.stopExecutions(executionIDs)
-      },
-      drain: { [ownedWork] in await ownedWork.joinInvocations() })
     self.generationInputs = GatewayDatabase.ConfigurationState(
       projects: capturedInputs.projects.map { projectByID[$0.id] ?? $0 },
       projectAliases: capturedInputs.projectAliases, profiles: capturedInputs.profiles,
@@ -3043,6 +3051,23 @@ private final class GatewayRuntimeLifetime: @unchecked Sendable {
     lock.withLock {
       executionIDs.insert(id)
       return shutdown == nil
+    }
+  }
+
+  func prepareDiscovery(
+    reusing existing: PreparedExecutionContext? = nil, coordinator: ExecutionRevocationCoordinator,
+    _ prepare: @escaping @Sendable () async throws -> PreparedExecutionContext
+  ) throws -> PreparedExecutionContext {
+    try GatewaySynchronousOperation.run { [self] in
+      let prepared = try await prepare()
+      if prepared === existing {
+        guard !isClosing else { throw CancellationError() }
+      } else if !registerExecution(prepared.executionID) {
+        try? prepared.finishAdmission()
+        try await coordinator.stopExecutions([prepared.executionID])
+        throw CancellationError()
+      }
+      return prepared
     }
   }
 

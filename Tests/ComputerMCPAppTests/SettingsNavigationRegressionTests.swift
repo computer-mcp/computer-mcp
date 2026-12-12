@@ -1,10 +1,10 @@
 import ComputerMCPCore
-import ComputerMCPGateway
 import ComputerMCPPermissions
 import Foundation
 import Testing
 
 @testable import ComputerMCPApp
+@testable import ComputerMCPGateway
 
 @MainActor
 @Suite

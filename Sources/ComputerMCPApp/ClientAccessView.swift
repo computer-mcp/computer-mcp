@@ -344,15 +344,19 @@ struct ClientConsentView: View {
         ) {
           Text(verbatim: l("This Session"))
             .tag(GatewayFullAccessLifetime.thisSession)
-          Text(verbatim: l("Always Allow this Client"))
-            .tag(GatewayFullAccessLifetime.alwaysAllowClient)
+          if draft.session.maximumConsentLifetime != .thisSession {
+            Text(verbatim: l("Always Allow this Client"))
+              .tag(GatewayFullAccessLifetime.alwaysAllowClient)
+          }
         } label: {
           Text(verbatim: l("Allow for"))
         }
         .accessibilityIdentifier("client-access.consent.lifetime")
         Text(
           verbatim: l(
-            "Clients sharing the same connection credential share a trusted identity. Ending this session does not revoke an always-allowed client."
+            draft.session.maximumConsentLifetime == .thisSession
+              ? "Full Access ends when this temporary session closes."
+              : "Clients sharing the same connection credential share a trusted identity. Ending this session does not revoke an always-allowed client."
           )
         ).font(.callout).foregroundStyle(.secondary)
         if let error = model.errorMessage {

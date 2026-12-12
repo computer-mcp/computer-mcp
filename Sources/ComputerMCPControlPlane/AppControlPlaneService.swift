@@ -75,6 +75,9 @@ package actor AppControlPlaneService {
     serial: false
   )
   package nonisolated let platform: PlatformServices
+  var quickStart: (admission: QuickAdmission, task: Task<CloudflareQuickConnection, Error>)?
+  var quickRuntime: CloudflareQuickRuntime?
+  var quickStop: Task<Void, Never>?
   var cloudflareRuntimes: [String: CloudflareRuntimeState] = [:]
   var cloudflareAccessCredentials: [String: HTTPAccessTokenCredential] = [:]
   /// A profile keeps its mutation slot through secret reads, activation and rollback.
@@ -166,6 +169,7 @@ package actor AppControlPlaneService {
   }
 
   package func stop() async throws {
+    await stopCloudflareQuickTunnel()
     let cloudflareIDs = Set(cloudflareRuntimes.keys)
       .union(cloudflareStartTasks.keys).union(cloudflareStopTasks.keys)
     for profileID in cloudflareIDs.sorted() {

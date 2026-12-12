@@ -122,13 +122,14 @@ package final class GatewayHTTPRuntime: HTTPOriginLifecycle, @unchecked Sendable
     logger: Logger? = nil,
     limits: GatewayHTTPLimits = .v1,
     control: GatewayHTTPControlConfiguration? = nil,
-    oauth: GatewayOAuthHTTP? = nil
+    oauth: GatewayOAuthHTTP? = nil,
+    temporaryEndpoint: TemporaryHTTPEndpoint? = nil
   ) {
     self.init(
       configuration: configuration, source: .registry(registry), host: host, port: port,
       publicBaseURL: publicBaseURL, accessToken: accessToken, accessCredential: accessCredential,
       logger: logger, limits: limits,
-      control: control, oauth: oauth)
+      control: control, oauth: oauth, temporaryEndpoint: temporaryEndpoint)
   }
 
   package init(
@@ -137,7 +138,8 @@ package final class GatewayHTTPRuntime: HTTPOriginLifecycle, @unchecked Sendable
     accessCredential: HTTPAccessTokenCredential? = nil,
     logger: Logger? = nil, limits: GatewayHTTPLimits = .v1,
     control: GatewayHTTPControlConfiguration? = nil,
-    oauth: GatewayOAuthHTTP? = nil
+    oauth: GatewayOAuthHTTP? = nil,
+    temporaryEndpoint: TemporaryHTTPEndpoint? = nil
   ) {
     self.configuration = configuration
     self.host = host
@@ -155,8 +157,12 @@ package final class GatewayHTTPRuntime: HTTPOriginLifecycle, @unchecked Sendable
       limits: limits,
       control: control,
       oauth: oauth,
-      accessCredential: accessCredential
+      accessCredential: accessCredential, temporaryEndpoint: temporaryEndpoint
     )
+  }
+
+  package func activateTemporaryEndpoint(_ oauth: GatewayOAuthHTTP) async throws {
+    try await app.activateTemporaryEndpoint(oauth)
   }
 
   package func start() async throws {
@@ -182,7 +188,7 @@ package final class GatewayHTTPRuntime: HTTPOriginLifecycle, @unchecked Sendable
 
   internal func activeOAuthRequestCount() async -> Int { await app.activeOAuthRequestCount() }
 
-  internal func boundPort() async -> Int? {
+  package func boundPort() async -> Int? {
     await app.boundPort()
   }
 
@@ -223,13 +229,15 @@ package actor GatewayHTTPApp {
 
   private struct FixedSessionIDGenerator: SessionIDGenerator {
     let sessionID: String
-    func generateSessionID() -> String { sessionID }
+    func makeSessionID() -> String { sessionID }
   }
 
   private let configuration: GatewayConfiguration
   private let source: GatewayHTTPSessionSource
   private let authenticator: HTTPBearerAuthenticator
-  private let oauth: GatewayOAuthHTTP?
+  private let configuredOAuth: GatewayOAuthHTTP?
+  private let temporaryEndpoint: TemporaryHTTPEndpoint?
+  private var oauth: GatewayOAuthHTTP? { temporaryEndpoint?.oauth ?? configuredOAuth }
   private var listeningPort: Int
   private let effectivePublicBaseURL: String?
   private let logger: Logger
@@ -239,7 +247,8 @@ package actor GatewayHTTPApp {
   private var connections: GatewayHTTPConnections?
   private var sessions: [String: SessionContext] = [:]
   private var principalRegistries: [String: any GatewayAsyncToolServing] = [:]
-  private var pendingSessionIDs = Set<String>()
+  private var pendingSessions:
+    [String: (principalID: String, transport: StatefulHTTPServerTransport)] = [:]
   private var oauthRequestTasks: [UUID: Task<HTTPResponse, Never>] = [:]
   /// Revocation tombstones remain until every admission for that principal returns.
   private var inFlightOAuthAdmissions: [String: Int] = [:]
@@ -266,7 +275,8 @@ package actor GatewayHTTPApp {
     limits: GatewayHTTPLimits,
     control: GatewayHTTPControlConfiguration?,
     oauth: GatewayOAuthHTTP? = nil,
-    accessCredential: HTTPAccessTokenCredential? = nil
+    accessCredential: HTTPAccessTokenCredential? = nil,
+    temporaryEndpoint: TemporaryHTTPEndpoint? = nil
   ) {
     self.configuration = configuration
     self.source = source
@@ -275,15 +285,36 @@ package actor GatewayHTTPApp {
     self.authenticator = HTTPBearerAuthenticator(
       configuration: configuration.server.http,
       accessToken: accessToken,
-      accessCredential: accessCredential
+      accessCredential: temporaryEndpoint?.credential ?? accessCredential
     )
     self.logger = logger
     self.limits = limits
     self.control = control
-    self.oauth = oauth
+    self.configuredOAuth = temporaryEndpoint == nil ? oauth : nil
+    self.temporaryEndpoint = temporaryEndpoint
+  }
+
+  private func attachRevocation(to oauth: GatewayOAuthHTTP) async {
+    await oauth.sessions.attach { [weak self] principal in
+      await self?.endOAuthSessions(principalID: principal)
+    }
+    await oauth.server.setSessionRevoker { [sessions = oauth.sessions] principal in
+      await sessions.end(principalID: principal)
+    }
+  }
+
+  func activateTemporaryEndpoint(_ oauth: GatewayOAuthHTTP) async throws {
+    guard let temporaryEndpoint else { throw OAuthError.invalidRequest }
+    await attachRevocation(to: oauth)
+    try Task.checkCancellation()
+    guard !isStopping, channel != nil else { throw OAuthError.accessDenied }
+    try temporaryEndpoint.activate(oauth)
   }
 
   package func startListening(host: String, port: Int) async throws {
+    if temporaryEndpoint != nil, host != "127.0.0.1" {
+      throw ConfigurationError.invalid("Temporary HTTP endpoints require IPv4 loopback.")
+    }
     guard channel == nil, !isStarting, !isStopping || stopCompleted else {
       throw ConfigurationError.invalid(
         "The HTTP gateway is already starting, listening, or stopping.")
@@ -293,14 +324,7 @@ package actor GatewayHTTPApp {
     stopCompleted = false
     stopTask = nil
     generation = UUID()
-    if let oauth {
-      await oauth.sessions.attach { [weak self] principal in
-        await self?.endOAuthSessions(principalID: principal)
-      }
-      await oauth.server.setSessionRevoker { [sessions = oauth.sessions] principal in
-        await sessions.end(principalID: principal)
-      }
-    }
+    if let oauth { await attachRevocation(to: oauth) }
     defer {
       isStarting = false
       let waiters = startupWaiters
@@ -320,8 +344,9 @@ package actor GatewayHTTPApp {
       mcpPath: configuration.server.http.path,
       healthPath: configuration.server.http.healthPath,
       authenticator: authenticator,
-      oauth: oauth,
-      limits: limits
+      oauth: configuredOAuth,
+      limits: limits,
+      temporaryEndpoint: temporaryEndpoint
     )
     let connections = GatewayHTTPConnections(limit: limits.maxUnauthenticatedConnections)
     self.connections = connections
@@ -330,7 +355,7 @@ package actor GatewayHTTPApp {
       .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
       .childChannelInitializer { channel in
         guard connections.insert(channel) else { return channel.close() }
-        let readBoundary = ingressPolicy.oauth == nil ? nil : GatewayHTTPReadBoundary()
+        let readBoundary = ingressPolicy.usesOAuthBoundary ? GatewayHTTPReadBoundary() : nil
         let boundaryAdded =
           readBoundary.map { channel.pipeline.addHandler($0) }
           ?? channel.eventLoop.makeSucceededVoidFuture()
@@ -351,7 +376,7 @@ package actor GatewayHTTPApp {
       .childChannelOption(ChannelOptions.autoRead, value: false)
       .childChannelOption(
         ChannelOptions.recvAllocator,
-        value: GatewayHTTPReadAllocator(capacity: oauth == nil ? 16 * 1_024 : 1))
+        value: GatewayHTTPReadAllocator(capacity: ingressPolicy.usesOAuthBoundary ? 1 : 16 * 1_024))
 
     logger.info(
       "Starting computer-mcp HTTP gateway",
@@ -417,6 +442,7 @@ package actor GatewayHTTPApp {
       return
     }
     isStopping = true
+    temporaryEndpoint?.close()
     let stopping = Task { await self.finishStop() }
     stopTask = stopping
     await stopping.value
@@ -446,10 +472,11 @@ package actor GatewayHTTPApp {
     oauthRequestTasks.removeAll()
     // Stop managed admission before joining in-progress MCP initialization.
     if case .managed(let owner) = source { await owner.shutdown() }
+    for pending in pendingSessions.values { await pending.transport.disconnect() }
     await stopAllSessions()
     _ = await ownerStopped
     // A session being constructed still owns discovery work in the shared registry.
-    if !pendingSessionIDs.isEmpty {
+    if !pendingSessions.isEmpty {
       await withCheckedContinuation { pendingSessionWaiters.append($0) }
     }
     await connectionsStopped?.value
@@ -467,6 +494,11 @@ package actor GatewayHTTPApp {
   func admit(_ request: HTTPRequest) async -> GatewayHTTPAdmissionResult {
     guard !isStopping else {
       return .rejected(gatewayHTTPError(statusCode: 503, code: "server_stopping"))
+    }
+    if let temporaryEndpoint,
+      !temporaryEndpoint.accepts(host: request.value(forHeader: HTTPHeaderName.host))
+    {
+      return .rejected(gatewayHTTPError(statusCode: 404, code: "not_found"))
     }
     let path = normalizedHTTPPath(request.path ?? "/")
     let address = Self.clientAddress(request)
@@ -522,6 +554,11 @@ package actor GatewayHTTPApp {
       case .accepted(let value): admitted = value
       case .rejected(let response): return response
       }
+    }
+    if let temporaryEndpoint,
+      !temporaryEndpoint.accepts(host: request.value(forHeader: HTTPHeaderName.host))
+    {
+      return gatewayHTTPError(statusCode: 404, code: "not_found")
     }
     let path = normalizedHTTPPath(request.path ?? "/")
     if GatewayOAuthHTTP.paths.contains(path) {
@@ -584,7 +621,8 @@ package actor GatewayHTTPApp {
   }
 
   private static func clientAddress(_ request: HTTPRequest) -> String {
-    request.header("CF-Connecting-IP") ?? request.header("X-Computer-MCP-Peer-Address") ?? "unknown"
+    request.value(forHeader: "CF-Connecting-IP") ?? request.value(
+      forHeader: "X-Computer-MCP-Peer-Address") ?? "unknown"
   }
 
   private func handleMCP(
@@ -603,7 +641,12 @@ package actor GatewayHTTPApp {
     guard !isStopping, channel != nil else {
       return gatewayHTTPError(statusCode: 503, code: "server_stopping")
     }
-    let sessionID = request.header(HTTPHeaderName.sessionID)
+    if let temporaryEndpoint,
+      !temporaryEndpoint.accepts(host: request.value(forHeader: HTTPHeaderName.host))
+    {
+      return gatewayHTTPError(statusCode: 404, code: "not_found")
+    }
+    let sessionID = request.value(forHeader: HTTPHeaderName.sessionID)
 
     if let sessionID, var session = sessions[sessionID] {
       guard session.principalID == principalID else {
@@ -611,11 +654,11 @@ package actor GatewayHTTPApp {
       }
       session.lastAccessedAt = Date()
       sessions[sessionID] = session
-      let response = await session.transport.handleRequest(request)
+      let response = await respond(to: request, via: session.transport)
       // A GET with a replay cursor may resume a POST response rather than subscribe to events.
       if request.method.uppercased() == "GET",
-        request.header(HTTPHeaderName.lastEventID) == nil,
-        case .stream = response
+        request.value(forHeader: HTTPHeaderName.lastEventID) == nil,
+        case .stream = response.body
       {
         do {
           try await session.eventTransport.eventStreamOpened()
@@ -644,13 +687,32 @@ package actor GatewayHTTPApp {
     )
   }
 
+  private func respond(to request: HTTPRequest, via transport: StatefulHTTPServerTransport) async
+    -> HTTPResponse
+  {
+    guard temporaryEndpoint != nil, request.method.uppercased() == "POST" else {
+      return await transport.handleRequest(request)
+    }
+    // Activity on a second connection must not extend an outstanding JSON request.
+    let timeout = limits.sessionIdleTimeout
+    return await withTaskGroup(of: HTTPResponse.self) { group in
+      group.addTask { await transport.handleRequest(request) }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(timeout))
+        return gatewayHTTPError(statusCode: 504, code: "response_timeout")
+      }
+      defer { group.cancelAll() }
+      return await group.next() ?? .error(statusCode: 503, .connectionClosed)
+    }
+  }
+
   private func createSessionAndHandle(
     _ request: HTTPRequest, principalID: String, oauthProfileID: GatewayProfileID?
   ) async
     -> HTTPResponse
   {
     let sessionID = UUID().uuidString
-    let admittedIDs = Set(sessions.keys).union(pendingSessionIDs).union(retiringSessions.keys)
+    let admittedIDs = Set(sessions.keys).union(pendingSessions.keys).union(retiringSessions.keys)
     guard admittedIDs.count < limits.maxSessions else {
       return gatewayHTTPError(
         statusCode: 429,
@@ -658,21 +720,22 @@ package actor GatewayHTTPApp {
         extraHeaders: ["Retry-After": "60"]
       )
     }
-    pendingSessionIDs.insert(sessionID)
+    let transport = StatefulHTTPServerTransport(
+      responseMode: temporaryEndpoint == nil ? .sse : .json,
+      sessionIDGenerator: FixedSessionIDGenerator(sessionID: sessionID),
+      validators: makeValidators(),
+      retryInterval: .seconds(1),
+      logger: logger
+    )
+    pendingSessions[sessionID] = (principalID, transport)
     defer {
-      pendingSessionIDs.remove(sessionID)
-      if pendingSessionIDs.isEmpty {
+      pendingSessions.removeValue(forKey: sessionID)
+      if pendingSessions.isEmpty {
         let waiters = pendingSessionWaiters
         pendingSessionWaiters.removeAll()
         for waiter in waiters { waiter.resume() }
       }
     }
-    let transport = StatefulHTTPServerTransport(
-      sessionIDGenerator: FixedSessionIDGenerator(sessionID: sessionID),
-      validationPipeline: makeValidationPipeline(),
-      retryInterval: 1_000,
-      logger: logger
-    )
     let controlSession: GatewayControlSession?
     let sessionRegistry: any GatewayAsyncToolServing
     do {
@@ -683,7 +746,7 @@ package actor GatewayHTTPApp {
     }
     let server = await MCPRuntimeAdapter.makeGatewayServer(
       configuration: configuration,
-      registry: sessionRegistry
+      registry: sessionRegistry, supportsNotifications: temporaryEndpoint == nil
     )
     let eventTransport = MCPHTTPEventSubscriptionTransport(wrapping: transport, logger: logger)
     let normalizationTransport = MCPInitializeNormalizationTransport(wrapping: eventTransport)
@@ -705,6 +768,28 @@ package actor GatewayHTTPApp {
       await server.stop()
       return response
     }
+    let response = await respond(to: request, via: transport)
+    guard response.statusCode == 200, response.headers[HTTPHeaderName.sessionID] == sessionID,
+      !isStopping, channel != nil, !revokedPrincipals.contains(principalID), !Task.isCancelled,
+      temporaryEndpoint == nil || temporaryEndpoint?.oauth != nil,
+      !principalID.hasPrefix("credential:")
+        || authenticator.authenticatedPrincipalID(for: request) == principalID
+    else {
+      await closeControlSession(controlSession)
+      await server.stop()
+      if revokedPrincipals.contains(principalID) { return GatewayOAuthHTTP.unauthorized(nil) }
+      if isStopping || Task.isCancelled
+        || (temporaryEndpoint != nil && temporaryEndpoint?.oauth == nil)
+      {
+        return gatewayHTTPError(statusCode: 503, code: "server_stopping")
+      }
+      if principalID.hasPrefix("credential:"),
+        authenticator.authenticatedPrincipalID(for: request) != principalID
+      {
+        return GatewayOAuthHTTP.unauthorized(nil)
+      }
+      return response
+    }
     sessions[sessionID] = SessionContext(
       principalID: principalID,
       controlSession: controlSession,
@@ -713,7 +798,7 @@ package actor GatewayHTTPApp {
       eventTransport: eventTransport,
       lastAccessedAt: Date()
     )
-    return await transport.handleRequest(request)
+    return response
   }
 
   private func makeSessionRegistry(principalID: String, oauthProfileID: GatewayProfileID?)
@@ -882,6 +967,9 @@ package actor GatewayHTTPApp {
     if inFlightOAuthAdmissions[principalID] != nil {
       revokedPrincipals.insert(principalID)
     }
+    for pending in pendingSessions.values where pending.principalID == principalID {
+      await pending.transport.disconnect()
+    }
     let ids = sessions.filter { $0.value.principalID == principalID }.map(\.key)
     for id in ids { await removeSession(id) }
   }
@@ -913,20 +1001,21 @@ package actor GatewayHTTPApp {
     }
   }
 
-  private func makeValidationPipeline() -> StandardValidationPipeline {
-    StandardValidationPipeline(validators: [
+  private func makeValidators() -> [any HTTPRequestValidator] {
+    [
       OriginValidator(
         allowedHosts: allowedHostPatterns(),
         allowedOrigins: allowedOriginPatterns()
       ),
-      AcceptHeaderValidator(mode: .sseRequired),
+      AcceptHeaderValidator(mode: .requiresEventStream),
       ContentTypeValidator(),
       ProtocolVersionValidator(),
       SessionValidator(),
-    ])
+    ]
   }
 
   private func allowedHostPatterns() -> [String] {
+    if let temporaryEndpoint { return [temporaryEndpoint.hostname].compactMap { $0 } }
     var hosts = [
       "127.0.0.1:\(listeningPort)",
       "localhost:\(listeningPort)",
@@ -939,6 +1028,7 @@ package actor GatewayHTTPApp {
   }
 
   private func allowedOriginPatterns() -> [String] {
+    if let temporaryEndpoint { return [temporaryEndpoint.origin].compactMap { $0 } }
     var origins = [
       "http://127.0.0.1:\(listeningPort)",
       "http://localhost:\(listeningPort)",
@@ -980,10 +1070,13 @@ package actor GatewayHTTPApp {
   }
 
   private func cors(_ response: HTTPResponse, request: HTTPRequest) -> HTTPResponse {
+    var response = response
     var headers = response.headers
-    if let origin = request.header(HTTPHeaderName.origin),
-      configuration.server.http.allowedOrigins.isEmpty
-        || configuration.server.http.allowedOrigins.contains(origin)
+    if let origin = request.value(forHeader: HTTPHeaderName.origin),
+      temporaryEndpoint == nil
+        ? configuration.server.http.allowedOrigins.isEmpty
+          || configuration.server.http.allowedOrigins.contains(origin)
+        : temporaryEndpoint?.origin == origin
     {
       headers["Access-Control-Allow-Origin"] = origin
       headers["Vary"] = "Origin"
@@ -992,7 +1085,8 @@ package actor GatewayHTTPApp {
       headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
       headers["Access-Control-Expose-Headers"] = "MCP-Session-Id"
     }
-    return response.replacingHeaders(headers)
+    response.headers = headers
+    return response
   }
 }
 
@@ -1013,12 +1107,21 @@ internal struct GatewayHTTPIngressPolicy: Sendable {
   let authenticator: HTTPBearerAuthenticator
   let oauth: GatewayOAuthHTTP?
   let limits: GatewayHTTPLimits
+  var temporaryEndpoint: TemporaryHTTPEndpoint? = nil
+
+  var usesOAuthBoundary: Bool { oauth != nil || temporaryEndpoint != nil }
 
   func rejection(for head: HTTPRequestHead) -> HTTPResponse? {
     guard headerByteCount(head.headers) <= limits.maxHeaderBytes else {
       return gatewayHTTPError(statusCode: 431, code: "headers_too_large")
     }
 
+    if let temporaryEndpoint {
+      let hosts = headerValues(named: HTTPHeaderName.host, in: head.headers)
+      guard hosts.count == 1, temporaryEndpoint.accepts(host: hosts.first) else {
+        return gatewayHTTPError(statusCode: 404, code: "not_found")
+      }
+    }
     let path = normalizedHTTPPath(head.uri)
     let method = head.method.rawValue.uppercased()
     if path != normalizedHTTPPath(mcpPath),
@@ -1068,7 +1171,7 @@ internal struct GatewayHTTPIngressPolicy: Sendable {
     return nil
   }
 
-  var oauthEnabled: Bool { (try? oauth?.enabledConfiguration()) != nil }
+  var oauthEnabled: Bool { temporaryEndpoint != nil || (try? oauth?.enabledConfiguration()) != nil }
 
   func requiresAsynchronousAdmission(_ head: HTTPRequestHead) -> Bool {
     oauthEnabled
@@ -1132,7 +1235,7 @@ internal final class HTTPBearerAuthenticator: @unchecked Sendable {
   }
 
   static func accessToken(from request: HTTPRequest) -> String? {
-    guard let header = request.header(HTTPHeaderName.authorization),
+    guard let header = request.value(forHeader: HTTPHeaderName.authorization),
       header.lowercased().hasPrefix("bearer ")
     else {
       return nil
@@ -1154,19 +1257,9 @@ internal final class HTTPBearerAuthenticator: @unchecked Sendable {
   }
 
   private func unauthorized() -> HTTPResponse {
-    let data =
-      (try? JSONSerialization.data(
-        withJSONObject: ["error": "unauthorized"],
-        options: [.sortedKeys])) ?? Data()
-    return .data(
-      data,
-      headers: [
-        HTTPHeaderName.contentType: "application/json",
-        HTTPHeaderName.wwwAuthenticate: "Bearer",
-        HTTPHeaderName.cacheControl: "no-store",
-        "X-Computer-MCP-Status": "401",
-      ]
-    )
+    gatewayHTTPError(
+      statusCode: 401, code: "unauthorized",
+      extraHeaders: [HTTPHeaderName.wwwAuthenticate: "Bearer"])
   }
 }
 
@@ -1382,14 +1475,12 @@ private final class GatewayHTTPHandler: ChannelInboundHandler, @unchecked Sendab
   private func makeRequest(_ state: RequestState, peerAddress: String?) -> HTTPRequest {
     var body = state.body
     let data = Data(body.readBytes(length: body.readableBytes) ?? [])
-    var headers: [String: String] = [:]
-    for header in state.head.headers { headers[header.name] = header.value }
-    headers = headers.filter {
-      $0.key.caseInsensitiveCompare("X-Computer-MCP-Peer-Address") != .orderedSame
+    var headers = state.head.headers.filter {
+      $0.name.caseInsensitiveCompare("X-Computer-MCP-Peer-Address") != .orderedSame
     }
-    headers["X-Computer-MCP-Peer-Address"] = peerAddress ?? "unknown"
+    headers.append((name: "X-Computer-MCP-Peer-Address", value: peerAddress ?? "unknown"))
     return HTTPRequest(
-      method: state.head.method.rawValue, headers: headers, body: data, path: state.head.uri)
+      method: state.head.method.rawValue, headerFields: headers, body: data, path: state.head.uri)
   }
 
   private func write(
@@ -1398,10 +1489,10 @@ private final class GatewayHTTPHandler: ChannelInboundHandler, @unchecked Sendab
     version: HTTPVersion,
     closeAfterWrite: Bool = false
   ) {
-    switch response {
-    case .stream(let stream, let headers):
+    switch response.body {
+    case .stream(let stream):
       var responseHeaders = HTTPHeaders()
-      for (name, value) in headers {
+      for (name, value) in response.headers {
         responseHeaders.add(name: name, value: value)
       }
       responseHeaders.replaceOrAdd(name: "Transfer-Encoding", value: "chunked")
@@ -1432,14 +1523,10 @@ private final class GatewayHTTPHandler: ChannelInboundHandler, @unchecked Sendab
         writer.context.channel.closeFuture.whenComplete { _ in streamTask.cancel() }
       }
 
-    default:
+    case .empty, .data:
       var responseHeaders = HTTPHeaders()
-      var rawHeaders = response.headers
-      let statusCode =
-        rawHeaders.removeValue(forKey: "X-Computer-MCP-Status").flatMap(Int.init)
-        ?? response.statusCode
-      let status = NIOHTTP1.HTTPResponseStatus(statusCode: statusCode)
-      for (name, value) in rawHeaders {
+      let status = NIOHTTP1.HTTPResponseStatus(statusCode: response.statusCode)
+      for (name, value) in response.headers {
         responseHeaders.add(name: name, value: value)
       }
       let body = response.bodyData ?? Data()
@@ -1538,28 +1625,10 @@ private func gatewayHTTPError(
   var headers = extraHeaders
   headers[HTTPHeaderName.contentType] = "application/json"
   headers[HTTPHeaderName.cacheControl] = "no-store"
-  headers["X-Computer-MCP-Status"] = String(statusCode)
-  return .data(data, headers: headers)
+  return .data(data, statusCode: statusCode, headers: headers)
 }
 
 private func json(_ value: [String: Any]) -> HTTPResponse {
   let data = (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data()
   return .data(data, headers: [HTTPHeaderName.contentType: "application/json"])
-}
-
-extension HTTPResponse {
-  fileprivate func replacingHeaders(_ headers: [String: String]) -> HTTPResponse {
-    switch self {
-    case .accepted:
-      return .accepted(headers: headers)
-    case .ok:
-      return .ok(headers: headers)
-    case .data(let data, _):
-      return .data(data, headers: headers)
-    case .stream(let stream, _):
-      return .stream(stream, headers: headers)
-    case .error(let statusCode, let error, let sessionID, _):
-      return .error(statusCode: statusCode, error, sessionID: sessionID, extraHeaders: headers)
-    }
-  }
 }

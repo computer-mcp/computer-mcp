@@ -1137,7 +1137,9 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
       principalID, transportTrace, requiresControlSession, false)
   }
 
-  package func makeControlSession() throws -> GatewayControlSession {
+  package func makeControlSession(allowsPersistentAccess: Bool = true) throws
+    -> GatewayControlSession
+  {
     try publication.requirePublished()
     guard let principalID = context.trustedPrincipalID, !principalID.isEmpty else {
       throw ConfigurationError.invalid("Control sessions require a verified principal.")
@@ -1147,7 +1149,7 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
     let session = GatewayControlSession(
       principalID: principalID, profileID: context.profileID, caller: context.caller,
       database: database, profile: controlProfile(in: try database?.profiles() ?? []),
-      permissionService: permissionRuntime.service)
+      permissionService: permissionRuntime.service, allowsPersistentAccess: allowsPersistentAccess)
     try session.restoreTrustedAccess()
     return session
   }
@@ -2536,6 +2538,11 @@ package final class GatewayRuntime: GatewayToolServing, @unchecked Sendable {
     }
     let outputData = try output.map { try Self.encoder.encode($0) }
     var fields = evidence?.fields ?? [:]
+    if context.caller == .cloudflareTunnel, decision == .allowed, errorCode == nil,
+      permissionFailure == nil, let output, output.objectValue?["isError"]?.boolValue != true
+    {
+      fields["tool_result"] = .string("success")
+    }
     if let refusal { fields["refusal"] = try ControlToolResponse.encodedPayload(refusal) }
     if let permissionFailure { fields.merge(permissionFailure.auditFields) { _, new in new } }
     if let authorization {

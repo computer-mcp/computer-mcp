@@ -162,17 +162,11 @@ final class LiveAppControlPlane: AppControlPlane {
   func fetchReadiness() async throws -> [ProductReadinessSnapshot] {
     let gateway = await gatewayService.snapshot()
     let cliInstallation = try? EmbeddedCLIInstaller().status()
-    var snapshots = [ProductReadinessSnapshot]()
-    for journey in ProductJourney.allCases {
-      snapshots.append(
-        try await controlPlane.readinessSnapshot(
-          journey: journey,
-          gateway: gateway,
-          cliInstallation: cliInstallation
-        )
-      )
+    let input = try await controlPlane.readinessInput(
+      gateway: gateway, cliInstallation: cliInstallation)
+    return ProductJourney.allCases.map {
+      ProductReadinessEvaluator.evaluate(journey: $0, input: input)
     }
-    return snapshots
   }
 
   func fetchProjects() async throws -> [ProjectSummary] {
@@ -230,9 +224,12 @@ final class LiveAppControlPlane: AppControlPlane {
     let sessions = await operations.controlSessions()
     // Mirrors the authorization server's rule for profiles a tunnel client may receive.
     let remoteProfiles = try await controlPlane.oauthApprovalProfiles()
-    let tunnelHosts = Dictionary(
+    var tunnelHosts = Dictionary(
       try await controlPlane.cloudflareTunnelConfigurations().map { ($0.id, $0.publicHostname) },
       uniquingKeysWith: { first, _ in first })
+    if let connection = await controlPlane.cloudflareQuickConnection() {
+      tunnelHosts[connection.id] = connection.publicURL.host
+    }
     return try await ClientAccessSnapshot(
       sessions: sessions, trusts: operations.clientTrusts(),
       oauthRequests: controlPlane.oauthAuthorizations(),

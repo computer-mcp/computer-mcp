@@ -15,13 +15,21 @@ package final class HTTPAccessTokenCredential: @unchecked Sendable {
     lock.withLock { expectedDigest = token.flatMap { $0.isEmpty ? nil : Self.digest($0) } }
   }
 
+  package var currentPrincipalID: String? {
+    lock.withLock { expectedDigest.map(Self.principalID) }
+  }
+
+  private static func principalID(_ digest: [UInt8]) -> String {
+    "credential:sha256:" + digest.map { String(format: "%02x", $0) }.joined()
+  }
+
   func principalID(for token: String?) -> String? {
     let candidate = Self.digest(token ?? "")
     return lock.withLock {
       guard let expectedDigest,
         HTTPBearerAuthenticator.constantTimeEqual(candidate, expectedDigest)
       else { return nil }
-      return "credential:sha256:" + expectedDigest.map { String(format: "%02x", $0) }.joined()
+      return Self.principalID(expectedDigest)
     }
   }
 

@@ -48,14 +48,27 @@ extension AppControlPlaneService {
       store: database, endSessions: { principalID in await sessions.end(principalID: principalID) })
   }
 
+  private func oauthServers(
+    tunnelID: String?, includeDisabled: Bool = false
+  ) throws -> [OAuthAuthorizationServer] {
+    var servers = try cloudflareTunnelConfigurations().filter {
+      (includeDisabled || $0.oauthEnabled) && (tunnelID == nil || $0.id == tunnelID)
+    }.map { oauthServer(for: $0) }
+    if let runtime = quickRuntime, runtime.process.isRunning,
+      tunnelID == nil || tunnelID == runtime.connection.id
+    {
+      servers.append(runtime.server)
+    }
+    return servers
+  }
+
   package func oauthAuthorizations(tunnelID: String? = nil, approver: GatewayCallerKind = .localApp)
     async throws -> [OAuthPendingAuthorization]
   {
     try requireOAuthOwner(approver)
     var requests: [OAuthPendingAuthorization] = []
-    for profile in try cloudflareTunnelConfigurations()
-    where profile.oauthEnabled && (tunnelID == nil || profile.id == tunnelID) {
-      requests += try await oauthServer(for: profile).pendingRequests(approver: approver).map(
+    for server in try oauthServers(tunnelID: tunnelID) {
+      requests += try await server.pendingRequests(approver: approver).map(
         OAuthPendingAuthorization.init)
     }
     return requests.sorted { $0.id < $1.id }
@@ -76,15 +89,13 @@ extension AppControlPlaneService {
     try Task.checkCancellation()
     let inputs = try gatewayInputs()
     guard
-      let tunnel = try cloudflareTunnelConfigurations().first(where: {
-        $0.id == request.tunnelID && $0.oauthEnabled
-      }),
+      let server = try oauthServers(tunnelID: request.tunnelID).first,
       let base = try await baseProfileGrants(inputs: inputs).first(where: {
         $0.id == profileID
       })
     else { throw OAuthError.invalidRequest }
     let willCommit = oauthApprovalWillCommit
-    return try await oauthServer(for: tunnel).approve(
+    return try await server.approve(
       pairingCode: request.pairingCode,
       profile: { transaction in
         guard
@@ -115,9 +126,9 @@ extension AppControlPlaneService {
     let requests = try await oauthAuthorizations(tunnelID: tunnelID, approver: approver)
       .filter { $0.pairingCode == pairingCode.uppercased() }
     guard requests.count == 1, let request = requests.first,
-      let tunnel = try cloudflareTunnelConfigurations().first(where: { $0.id == request.tunnelID })
+      let server = try oauthServers(tunnelID: request.tunnelID).first
     else { throw OAuthError.invalidRequest }
-    try await oauthServer(for: tunnel).deny(pairingCode: request.pairingCode, approver: approver)
+    try await server.deny(pairingCode: request.pairingCode, approver: approver)
   }
 
   package func oauthGrants(tunnelID: String? = nil, approver: GatewayCallerKind = .localApp)
@@ -125,20 +136,21 @@ extension AppControlPlaneService {
   {
     try requireOAuthOwner(approver)
     var grants: [OAuthGrant] = []
-    for profile in try cloudflareTunnelConfigurations()
-    where tunnelID == nil || profile.id == tunnelID {
-      grants += try await oauthServer(for: profile).grants(approver: approver)
+    for server in try oauthServers(tunnelID: tunnelID, includeDisabled: true) {
+      grants += try await server.grants(approver: approver)
     }
     return grants.sorted { $0.id < $1.id }
   }
 
   package func revokeOAuthGrant(id: String, approver: GatewayCallerKind = .localApp) async throws {
     try requireOAuthOwner(approver)
-    let grant = try database.oauthTransaction { try $0.grant(id: id) }
+    let grant =
+      try database.oauthTransaction { try $0.grant(id: id) }
+      ?? quickRuntime?.admission.store.oauthTransaction { try $0.grant(id: id) }
     guard let grant,
-      let tunnel = try cloudflareTunnelConfigurations().first(where: { $0.id == grant.tunnelID })
+      let server = try oauthServers(tunnelID: grant.tunnelID, includeDisabled: true).first
     else { throw OAuthError.invalidRequest }
-    try await oauthServer(for: tunnel).revokeGrant(id: id, approver: approver)
+    try await server.revokeGrant(id: id, approver: approver)
   }
 
   private func requireOAuthOwner(_ caller: GatewayCallerKind) throws {

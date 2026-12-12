@@ -1421,12 +1421,7 @@ private actor MCPProxyConnection {
       confirmedResponse = Self.isResponseError(error)
       throw error
     }
-    let value = try JSONValue.sdkToolResult(
-      content: result.content,
-      structuredContent: result.structuredContent,
-      isError: result.isError,
-      meta: result.meta
-    )
+    let value = try JSONValue.sdkToolResult(result)
     if retainsResult {
       try journal.update(serverID: server.id, requestID: gatewayRequestID) {
         try $0.finish(result: value, failed: result.isError)
@@ -1510,9 +1505,7 @@ private actor MCPProxyConnection {
       do {
         guard let result = try await self?.toolResult(handle, for: active) else { return }
         confirmedResponse = true
-        let value = try JSONValue.sdkToolResult(
-          content: result.content, structuredContent: result.structuredContent,
-          isError: result.isError, meta: result.meta)
+        let value = try JSONValue.sdkToolResult(result)
         await self?.finishStartedRequest(
           gatewayRequestID: gatewayRequestID, downstreamRequestID: handle.id,
           kind: result.isError ? "request.error_result" : "request.completed",

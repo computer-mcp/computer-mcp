@@ -164,7 +164,7 @@ actor MCPBoundHostServices {
       try audit(
         name: name, decision: reply.isError ? .failed : .allowed, errorCode: reply.errorCode,
         start: started, arguments: arguments, result: payload, scope: scope)
-      return try .init(content: [], structuredContent: payload.sdkValue, isError: reply.isError)
+      return .init(content: [], structuredContent: payload.sdkValue, isError: reply.isError)
     } catch {
       let message = SensitiveValueRedactor.redactString(
         (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription,
@@ -187,7 +187,7 @@ actor MCPBoundHostServices {
       name: name, decision: .denied, errorCode: code, start: started, arguments: arguments,
       result: nil, scope: scope)
     return .init(
-      content: [.text(text: code + ": " + message, annotations: nil, _meta: nil)],
+      content: [.text(code + ": " + message)],
       structuredContent: .object([
         "error": .object(["code": .string(code), "message": .string(message)])
       ]), isError: true)

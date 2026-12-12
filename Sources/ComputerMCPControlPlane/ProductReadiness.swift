@@ -765,10 +765,7 @@ extension AppControlPlaneService {
           configuration: configuration,
           status: status,
           dependencyAvailable: status.state == .running
-            || Self.executableAvailable(
-              requestedPath: configuration.cloudflaredPath,
-              names: ["cloudflared"]
-            ),
+            ? true : await resolveCloudflared(configuration.cloudflaredPath) != nil,
           tunnelTokenPresent: credential.tunnelTokenPresent,
           accessTokenPresent: credential.accessTokenPresent,
           credentialProfiles: credentialProfiles

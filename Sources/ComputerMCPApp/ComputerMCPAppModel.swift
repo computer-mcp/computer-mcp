@@ -107,6 +107,7 @@ final class ComputerMCPAppModel: ObservableObject {
   let privacySecurity: PrivacySecurityModel
   let worktreeRecovery: WorktreeRecoveryModel
   let localClients: LocalClientsModel
+  let cloudflare: CloudflareSetupModel
   private let onboardingPreferences: any OnboardingPreferenceStoring
   private let permissionCoach = PermissionCoachWindowController()
   private var didStart = false
@@ -115,6 +116,7 @@ final class ComputerMCPAppModel: ObservableObject {
 
   init(
     controlPlane: any AppControlPlane,
+    cloudflarePreferences: UserDefaults? = nil,
     onboardingPreferences: any OnboardingPreferenceStoring = UserDefaultsOnboardingPreferences()
   ) {
     let privacyService = LivePrivacySecurityService(controlPlane: controlPlane)
@@ -126,9 +128,16 @@ final class ComputerMCPAppModel: ObservableObject {
     self.mcpRegistrations = MCPRegistrationModel(controlPlane: controlPlane)
     self.clientAccess = clientAccess
     self.localClients = LocalClientsModel(controlPlane: controlPlane)
+    self.cloudflare = CloudflareSetupModel(
+      service: controlPlane, preferences: cloudflarePreferences)
     self.onboardingPreferences = onboardingPreferences
     self.isPresentingWelcome =
       onboardingPreferences.completedVersion < UserDefaultsOnboardingPreferences.currentVersion
+    cloudflare.onChange = { [weak self] in
+      self?.refresh(.home)
+      self?.refresh(.tunnels)
+    }
+    cloudflare.onNewCredential = { [weak self] token in self?.generatedAccessToken = token }
     privacyService.requestPermission = { [weak self] permission in
       self?.requestPermission(permission)
     }
@@ -213,6 +222,7 @@ final class ComputerMCPAppModel: ObservableObject {
     maintenanceTask = nil
     task?.cancel()
     await task?.value
+    await cloudflare.shutdown()
     await controlPlane.stopApplication()
   }
 
@@ -237,12 +247,14 @@ final class ComputerMCPAppModel: ObservableObject {
     switch section {
     case .home, .gatewayDetails, .localClients:
       Task {
+        if currentSection == .home && cloudflare.quick != nil { await cloudflare.refresh() }
         await loadStatus()
         await loadReadiness()
         await loadLocalMCPConnection()
       }
     case .chatgpt, .cloudflare:
       Task {
+        if section == .cloudflare && currentSection == .cloudflare { await cloudflare.refresh() }
         await loadReadiness()
         await loadProviders()
         await loadOpenAITunnels()

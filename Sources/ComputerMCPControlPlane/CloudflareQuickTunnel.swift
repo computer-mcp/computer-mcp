@@ -11,6 +11,7 @@ package struct CloudflareQuickConnection: Equatable, Identifiable, Sendable {
   package let publicURL: URL
   package let profileID: GatewayProfileID
   package let startedAt: Date
+  package let oauthClients: [String]
   package var mcpURL: URL { publicURL.appendingPathComponent("mcp") }
 }
 
@@ -168,7 +169,8 @@ extension AppControlPlaneService {
         endSessions: { principal in await oauthSessions.end(principalID: principal) })
       try requireCurrentGatewayInputs(inputs)
       let connection = CloudflareQuickConnection(
-        id: id, publicURL: process.publicURL, profileID: profileID, startedAt: Date())
+        id: id, publicURL: process.publicURL, profileID: profileID, startedAt: Date(),
+        oauthClients: server.configuration.clientAllowlist)
       try await origin.activateTemporaryEndpoint(
         GatewayOAuthHTTP(server: server, sessions: oauthSessions))
       try Task.checkCancellation()

@@ -119,6 +119,12 @@ struct HomeView: View {
   }
 
   private func connectionStatus(_ journey: ProductJourney) -> String {
+    if journey == .cloudflare,
+      let quick = model.cloudflare.endpoints.first(where: { $0.temporary })
+    {
+      return AppLocalization.string(
+        quick.verification == nil ? "Waiting for a tool call" : "Connected", locale: locale)
+    }
     switch model.readiness {
     case .idle, .loading: return AppLocalization.string("Checking…", locale: locale)
     case .failed: return AppLocalization.string("Unavailable", locale: locale)

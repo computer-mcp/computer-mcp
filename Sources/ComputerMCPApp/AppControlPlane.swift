@@ -410,7 +410,8 @@ struct DiagnosticsSnapshot: Sendable {
 
 @MainActor
 protocol AppControlPlane: PluginManaging, MCPRegistrationManaging, ClientAccessManaging,
-  LocalClientRegistering, WorktreeRecoveryServicing, PrivacyPermissionControlling
+  LocalClientRegistering, WorktreeRecoveryServicing, PrivacyPermissionControlling,
+  CloudflareSetupServicing
 {
   func startApplication() async throws
   func maintainApplication() async
@@ -456,7 +457,6 @@ protocol AppControlPlane: PluginManaging, MCPRegistrationManaging, ClientAccessM
   func saveOpenAITunnelConfiguration(_ draft: OpenAITunnelConfigurationDraft) async throws
   func deleteOpenAITunnel(id: String) async throws
 
-  func startCloudflareTunnel(id: String) async throws
   func stopCloudflareTunnel(id: String) async throws
   func doctorCloudflareTunnel(id: String) async throws
   func fetchCloudflareTunnelLogs(id: String) async throws -> CloudflareTunnelLogSnapshot
@@ -632,6 +632,26 @@ final class UnavailableControlPlane: AppControlPlane {
     throw unavailable()
   }
   func deleteOpenAITunnel(id: String) async throws { throw unavailable() }
+  func cloudflareConnections() async throws -> CloudflareConnections { throw unavailable() }
+  func startQuickTunnel(customPath: String?) async throws -> CloudflareQuickConnection {
+    throw unavailable()
+  }
+  func stopQuickTunnel() async {}
+  func quickAccessToken(id: String) async throws -> String { throw unavailable() }
+  func cloudflaredStatus(customPath: String?) async throws -> CloudflaredToolStatus {
+    throw unavailable()
+  }
+  func installCloudflared(customPath: String?) async throws { throw unavailable() }
+  func rollbackCloudflared() async throws { throw unavailable() }
+  func makeProvisioningSession(customPath: String?) async throws -> CloudflareProvisioning {
+    throw unavailable()
+  }
+  func validateDomain(_ preview: CloudflareProvisioningPreview, customPath: String?) async throws {
+    throw unavailable()
+  }
+  func saveDomain(
+    _ preview: CloudflareProvisioningPreview, session: CloudflareProvisioning, customPath: String?
+  ) async throws -> (id: String, token: String?) { throw unavailable() }
   func startCloudflareTunnel(id: String) async throws { throw unavailable() }
   func stopCloudflareTunnel(id: String) async throws { throw unavailable() }
   func doctorCloudflareTunnel(id: String) async throws { throw unavailable() }

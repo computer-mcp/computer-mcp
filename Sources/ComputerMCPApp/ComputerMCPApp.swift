@@ -46,13 +46,15 @@ struct ComputerMCPApp: App {
       )
     }
     _model = StateObject(
-      wrappedValue: ComputerMCPAppModel(controlPlane: controlPlane)
+      wrappedValue: ComputerMCPAppModel(
+        controlPlane: controlPlane, cloudflarePreferences: .standard)
     )
   }
 
   init(controlPlane: any AppControlPlane) {
     _model = StateObject(
-      wrappedValue: ComputerMCPAppModel(controlPlane: controlPlane)
+      wrappedValue: ComputerMCPAppModel(
+        controlPlane: controlPlane, cloudflarePreferences: .standard)
     )
   }
 

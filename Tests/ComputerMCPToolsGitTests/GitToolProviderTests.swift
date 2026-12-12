@@ -15,6 +15,18 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized)
 final class GitToolProviderTests {
+  private func makeProvider(enabled: [String], runner: any CommandRunning) -> GitToolProvider {
+    GitToolProvider(
+      environment: ToolEnvironment(
+        launcher: testExecutionLauncher(),
+        configuration: GatewayConfiguration.fixture(
+          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
+          builtin: BuiltinConfig(enabled: enabled)
+        ),
+        commandRunner: runner
+      ))
+  }
+
   @Test
   func alreadyCancelledCommitDoesNotReachRunner() async {
     let runner = GitCommandRecorder()
@@ -207,15 +219,7 @@ final class GitToolProviderTests {
   @Test
   func testGitRootUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.root"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.root"], runner: runner)
 
     let result = try provider.callTool(
       .init(name: "git.root", arguments: .object([:]), context: .empty))
@@ -256,15 +260,7 @@ final class GitToolProviderTests {
       + "global\0file:/Users/example/.gitconfig\0credential.helper\nosxkeychain\0"
       + "local\0file:.git/config\0remote.origin.url\nhttps://github.com/example/repo.git\0"
       + "local\0file:.git/config\0http.extraheader\nAUTHORIZATION: bearer abc123\0"
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.config"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.config"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -317,15 +313,7 @@ final class GitToolProviderTests {
     runner.stdout =
       "system\0file:/etc/gitconfig\0core.autocrlf\ninput\0"
       + "global\0file:/Users/example/.gitconfig\0user.name\nExample\0"
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.config"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.config"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -369,15 +357,7 @@ final class GitToolProviderTests {
   @Test
   func testGitRemotesUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.remotes"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.remotes"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -393,15 +373,7 @@ final class GitToolProviderTests {
   @Test
   func testGitStashesUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.stashes"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.stashes"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -421,15 +393,7 @@ final class GitToolProviderTests {
     let runner = GitCommandRecorder(resolving: [
       "stash@{2}^{commit}": gitObjectA, "\(gitObjectA)^1^{commit}": gitObjectB,
     ])
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.stash_show"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.stash_show"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -464,15 +428,7 @@ final class GitToolProviderTests {
   @Test
   func testGitStashShowDefaultsToLatestStatAndNameOnlyFallback() throws {
     let runner = GitCommandRecorder(resolving: ["stash@{0}^{commit}": gitObjectA])
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.stash_show"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.stash_show"], runner: runner)
 
     _ = try provider.callTool(
       .init(name: "git.stash_show", arguments: .object([:]), context: .empty))
@@ -497,15 +453,7 @@ final class GitToolProviderTests {
       .init(stdout: "Saved working directory and index state"),
       .init(stdout: ""),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.stash_push"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.stash_push"], runner: runner)
 
     let writeResult = try provider.callTool(
       .init(
@@ -556,15 +504,7 @@ final class GitToolProviderTests {
       .init(stdout: ""),
       .init(stdout: "Saved working directory and index state"),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.stash_push"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.stash_push"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -593,15 +533,7 @@ final class GitToolProviderTests {
   @Test
   func testGitStashPushDryRunWithPathsIncludesUntrackedPreview() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.stash_push"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.stash_push"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -626,15 +558,7 @@ final class GitToolProviderTests {
   @Test
   func testGitTagsUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tags"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tags"], runner: runner)
 
     let result = try provider.callTool(
       .init(name: "git.tags", arguments: .object([:]), context: .empty))
@@ -659,15 +583,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "tag v1.0.0\ncommit abc123\n", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_show"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tag_show"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -710,15 +626,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "commit abc123\n", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_show"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tag_show"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -744,15 +652,7 @@ final class GitToolProviderTests {
   @Test
   func testGitTagShowRejectsUnsafeInputs() throws {
     let unsafeRunner = GitCommandRecorder()
-    let unsafeRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_show"])
-        ),
-        commandRunner: unsafeRunner
-      ))
+    let unsafeRegistry = makeProvider(enabled: ["git.tag_show"], runner: unsafeRunner)
 
     expectThrows(
       try unsafeRegistry.callTool(
@@ -767,15 +667,7 @@ final class GitToolProviderTests {
 
     let missingTagRunner = GitCommandRecorder()
     missingTagRunner.outputs = [RecordingCommandRunner.Output(stdout: "", exitCode: 1)]
-    let missingTagRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_show"])
-        ),
-        commandRunner: missingTagRunner
-      ))
+    let missingTagRegistry = makeProvider(enabled: ["git.tag_show"], runner: missingTagRunner)
 
     expectThrows(
       try missingTagRegistry.callTool(
@@ -799,15 +691,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: String(repeating: "a", count: 40) + "\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_create"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tag_create"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -848,15 +732,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_create"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tag_create"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -889,15 +765,8 @@ final class GitToolProviderTests {
   @Test
   func testGitTagCreateRejectsUnsafeInputs() throws {
     let missingConfirmRunner = GitCommandRecorder()
-    let missingConfirmRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_create"])
-        ),
-        commandRunner: missingConfirmRunner
-      ))
+    let missingConfirmRegistry = makeProvider(
+      enabled: ["git.tag_create"], runner: missingConfirmRunner)
 
     expectThrows(
       try missingConfirmRegistry.callTool(
@@ -930,15 +799,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: String(repeating: "c", count: 40) + "\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
     ]
-    let existingTagRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_create"])
-        ),
-        commandRunner: existingTagRunner
-      ))
+    let existingTagRegistry = makeProvider(enabled: ["git.tag_create"], runner: existingTagRunner)
 
     expectThrows(
       try existingTagRegistry.callTool(
@@ -956,15 +817,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "v1.0.0\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let badTargetRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_create"])
-        ),
-        commandRunner: badTargetRunner
-      ))
+    let badTargetRegistry = makeProvider(enabled: ["git.tag_create"], runner: badTargetRunner)
 
     expectThrows(
       try badTargetRegistry.callTool(
@@ -988,15 +841,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
       RecordingCommandRunner.Output(stdout: String(repeating: "d", count: 40) + "\n"),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_delete"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tag_delete"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1034,15 +879,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: String(repeating: "e", count: 40) + "\n"),
       RecordingCommandRunner.Output(stdout: "Deleted tag 'v1.0.0'\n", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_delete"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tag_delete"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1073,15 +910,8 @@ final class GitToolProviderTests {
   @Test
   func testGitTagDeleteRejectsUnsafeInputs() throws {
     let missingConfirmRunner = GitCommandRecorder()
-    let missingConfirmRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_delete"])
-        ),
-        commandRunner: missingConfirmRunner
-      ))
+    let missingConfirmRegistry = makeProvider(
+      enabled: ["git.tag_delete"], runner: missingConfirmRunner)
 
     expectThrows(
       try missingConfirmRegistry.callTool(
@@ -1110,15 +940,7 @@ final class GitToolProviderTests {
 
     let missingTagRunner = GitCommandRecorder()
     missingTagRunner.outputs = [RecordingCommandRunner.Output(stdout: "", exitCode: 1)]
-    let missingTagRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_delete"])
-        ),
-        commandRunner: missingTagRunner
-      ))
+    let missingTagRegistry = makeProvider(enabled: ["git.tag_delete"], runner: missingTagRunner)
 
     expectThrows(
       try missingTagRegistry.callTool(
@@ -1138,15 +960,8 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let unresolvedTagRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tag_delete"])
-        ),
-        commandRunner: unresolvedTagRunner
-      ))
+    let unresolvedTagRegistry = makeProvider(
+      enabled: ["git.tag_delete"], runner: unresolvedTagRunner)
 
     expectThrows(
       try unresolvedTagRegistry.callTool(
@@ -1163,15 +978,7 @@ final class GitToolProviderTests {
   @Test
   func testGitIgnoredUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.ignored"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.ignored"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1197,15 +1004,7 @@ final class GitToolProviderTests {
   @Test
   func testGitSubmodulesUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.submodules"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.submodules"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1223,15 +1022,7 @@ final class GitToolProviderTests {
   @Test
   func testGitFilesUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.files"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.files"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1263,15 +1054,7 @@ final class GitToolProviderTests {
           "Sources/App.swift\010\0let needle = true\nTests/AppTests.swift\024\0#expect(needle)\n"
       )
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.grep"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.grep"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1310,15 +1093,7 @@ final class GitToolProviderTests {
   @Test
   func testGitBlameUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.blame"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.blame"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1349,15 +1124,7 @@ final class GitToolProviderTests {
     let runner = GitCommandRecorder()
     runner.stdout =
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\taaaaaaa\t2026-07-08T17:16:39+08:00\tAda\tupdate file\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\tbbbbbbb\t2026-07-08T17:15:00+08:00\tBen\tcreate file\n"
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.file_history"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.file_history"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1477,15 +1244,7 @@ final class GitToolProviderTests {
   @Test
   func testGitConflictsUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.conflicts"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.conflicts"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1511,15 +1270,7 @@ final class GitToolProviderTests {
   @Test
   func testGitStatusUsesRegisteredGitProvider() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.status"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.status"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1551,15 +1302,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "## No commits yet on trunk\n"),
       RecordingCommandRunner.Output(stdout: "## topic...origin/topic [gone]\n"),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.tracking_status"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.tracking_status"], runner: runner)
 
     let divergedResult = try provider.callTool(
       .init(
@@ -1609,15 +1352,7 @@ final class GitToolProviderTests {
       Would remove scratch.txt
       Would skip repository vendor/nested/
       """
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.clean_preview"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.clean_preview"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1648,15 +1383,7 @@ final class GitToolProviderTests {
   @Test
   func testGitCleanBuildsDryRunAndWriteArgv() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.clean"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.clean"], runner: runner)
 
     let dryRunResult = try provider.callTool(
       .init(
@@ -1700,15 +1427,7 @@ final class GitToolProviderTests {
     let runner = GitCommandRecorder()
     runner.stdout =
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\taaaaaaa\tHEAD@{2026-07-08T17:16:39+08:00}\tcommit: second\t2026-07-08T17:16:39+08:00\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\tbbbbbbb\tHEAD@{2026-07-08T17:15:00+08:00}\tcheckout: moving from main to topic\t2026-07-08T17:15:00+08:00\n"
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.reflog"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.reflog"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1745,15 +1464,7 @@ final class GitToolProviderTests {
     let runner = GitCommandRecorder()
     runner.stdout =
       "refs/heads/main\tmain\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\taaaaaaa\tcommit\t2026-07-08T17:16:39+08:00\tInitial commit\nrefs/remotes/origin/topic\torigin/topic\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\tbbbbbbb\tcommit\t2026-07-08T17:15:00+08:00\tTopic work\nrefs/tags/v1.0\tv1.0\tcccccccccccccccccccccccccccccccccccccccc\tccccccc\ttag\t2026-07-08T17:14:00+08:00\tRelease v1.0\n"
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.refs"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.refs"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1811,15 +1522,7 @@ final class GitToolProviderTests {
           "<\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\taaaaaaa\t2026-07-08T17:16:39+08:00\tAda\tbase only\n>\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\tbbbbbbb\t2026-07-08T17:15:00+08:00\tBen\thead only\n"
       ),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.compare_refs"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.compare_refs"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1881,15 +1584,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "\(objectID)\n", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "commit\n", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.resolve_ref"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.resolve_ref"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -1927,15 +1622,7 @@ final class GitToolProviderTests {
   @Test
   func testGitResolveRefRejectsInvalidRefsAndCommandFailures() throws {
     let invalidRunner = GitCommandRecorder()
-    let invalidRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.resolve_ref"])
-        ),
-        commandRunner: invalidRunner
-      ))
+    let invalidRegistry = makeProvider(enabled: ["git.resolve_ref"], runner: invalidRunner)
 
     expectThrows(
       try invalidRegistry.callTool(
@@ -1952,15 +1639,8 @@ final class GitToolProviderTests {
     revParseFailureRunner.outputs = [
       RecordingCommandRunner.Output(stdout: "", stderr: "fatal: bad object\n", exitCode: 128)
     ]
-    let revParseFailureRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.resolve_ref"])
-        ),
-        commandRunner: revParseFailureRunner
-      ))
+    let revParseFailureRegistry = makeProvider(
+      enabled: ["git.resolve_ref"], runner: revParseFailureRunner)
 
     expectThrows(
       try revParseFailureRegistry.callTool(
@@ -1978,15 +1658,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: String(repeating: "a", count: 40) + "\n", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "", stderr: "fatal: missing object\n", exitCode: 128),
     ]
-    let typeFailureRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.resolve_ref"])
-        ),
-        commandRunner: typeFailureRunner
-      ))
+    let typeFailureRegistry = makeProvider(enabled: ["git.resolve_ref"], runner: typeFailureRunner)
 
     expectThrows(
       try typeFailureRegistry.callTool(
@@ -2012,15 +1684,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "\(firstBase)\n\(secondBase)\n", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.merge_base"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.merge_base"], runner: runner)
 
     let mergeBaseResult = try provider.callTool(
       .init(
@@ -2068,15 +1732,7 @@ final class GitToolProviderTests {
   @Test
   func testGitMergeBaseRejectsInvalidRefsAndCommandFailures() throws {
     let invalidRunner = GitCommandRecorder()
-    let invalidRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.merge_base"])
-        ),
-        commandRunner: invalidRunner
-      ))
+    let invalidRegistry = makeProvider(enabled: ["git.merge_base"], runner: invalidRunner)
 
     expectThrows(
       try invalidRegistry.callTool(
@@ -2105,15 +1761,7 @@ final class GitToolProviderTests {
     failureRunner.outputs = [
       RecordingCommandRunner.Output(stdout: "", stderr: "fatal: bad object\n", exitCode: 128)
     ]
-    let failureRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.merge_base"])
-        ),
-        commandRunner: failureRunner
-      ))
+    let failureRegistry = makeProvider(enabled: ["git.merge_base"], runner: failureRunner)
 
     expectThrows(
       try failureRegistry.callTool(
@@ -2138,15 +1786,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.is_ancestor"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.is_ancestor"], runner: runner)
 
     let trueResult = try provider.callTool(
       .init(
@@ -2192,15 +1832,7 @@ final class GitToolProviderTests {
   @Test
   func testGitIsAncestorRejectsInvalidRefsAndCommandFailures() throws {
     let invalidRunner = GitCommandRecorder()
-    let invalidRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.is_ancestor"])
-        ),
-        commandRunner: invalidRunner
-      ))
+    let invalidRegistry = makeProvider(enabled: ["git.is_ancestor"], runner: invalidRunner)
 
     expectThrows(
       try invalidRegistry.callTool(
@@ -2220,15 +1852,7 @@ final class GitToolProviderTests {
     failureRunner.outputs = [
       RecordingCommandRunner.Output(stdout: "", stderr: "fatal: bad object\n", exitCode: 128)
     ]
-    let failureRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.is_ancestor"])
-        ),
-        commandRunner: failureRunner
-      ))
+    let failureRegistry = makeProvider(enabled: ["git.is_ancestor"], runner: failureRunner)
 
     expectThrows(
       try failureRegistry.callTool(
@@ -2248,15 +1872,7 @@ final class GitToolProviderTests {
   @Test
   func testGitDiffBuildsReadOnlyArgv() throws {
     let runner = GitCommandRecorder()
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.diff"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.diff"], runner: runner)
 
     _ = try provider.callTool(
       .init(
@@ -2291,15 +1907,7 @@ final class GitToolProviderTests {
           " create mode 100644 Assets/logo.png\n rename Old.swift => New.swift (86%)\n mode change 100644 => 100755 Scripts/build.sh\n"
       ),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.diff_summary"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.diff_summary"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2358,15 +1966,7 @@ final class GitToolProviderTests {
       Sources/App.swift:11: leftover conflict marker
       """
     runner.exitCode = 2
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.diff_check"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.diff_check"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2409,15 +2009,7 @@ final class GitToolProviderTests {
         stdout: "M\0Sources/App.swift\0R100\0Sources/Old.swift\0Sources/New.swift\0"
       ),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.commit_files"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.commit_files"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2465,15 +2057,7 @@ final class GitToolProviderTests {
     let runner = GitCommandRecorder(resolving: [
       "HEAD~1^{object}": gitObjectA, "HEAD^{object}": gitObjectB,
     ])
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch", "git.log", "git.show"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch", "git.log", "git.show"], runner: runner)
 
     _ = try provider.callTool(
       .init(
@@ -2544,15 +2128,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
       RecordingCommandRunner.Output(stdout: String(repeating: "a", count: 40) + "\n"),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_create"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch_create"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2597,15 +2173,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: String(repeating: "b", count: 40) + "\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_create"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch_create"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2646,15 +2214,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
       RecordingCommandRunner.Output(stdout: "main\n"),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_rename"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch_rename"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2706,15 +2266,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "feature/old\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_rename"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch_rename"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2755,15 +2307,8 @@ final class GitToolProviderTests {
   @Test
   func testGitBranchRenameRejectsUnsafeInputs() throws {
     let missingConfirmRunner = GitCommandRecorder()
-    let missingConfirmRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_rename"])
-        ),
-        commandRunner: missingConfirmRunner
-      ))
+    let missingConfirmRegistry = makeProvider(
+      enabled: ["git.branch_rename"], runner: missingConfirmRunner)
 
     expectThrows(
       try missingConfirmRegistry.callTool(
@@ -2814,15 +2359,8 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "feature/new\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let missingBranchRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_rename"])
-        ),
-        commandRunner: missingBranchRunner
-      ))
+    let missingBranchRegistry = makeProvider(
+      enabled: ["git.branch_rename"], runner: missingBranchRunner)
 
     expectThrows(
       try missingBranchRegistry.callTool(
@@ -2847,15 +2385,8 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
     ]
-    let existingTargetRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_rename"])
-        ),
-        commandRunner: existingTargetRunner
-      ))
+    let existingTargetRegistry = makeProvider(
+      enabled: ["git.branch_rename"], runner: existingTargetRunner)
 
     expectThrows(
       try existingTargetRegistry.callTool(
@@ -2881,15 +2412,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "main\n"),
       RecordingCommandRunner.Output(stdout: ""),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch_switch"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2936,15 +2459,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: ""),
       RecordingCommandRunner.Output(stdout: "Switched to branch 'feature/target'\n", exitCode: 0),
     ]
-    let provider = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: runner
-      ))
+    let provider = makeProvider(enabled: ["git.branch_switch"], runner: runner)
 
     let result = try provider.callTool(
       .init(
@@ -2978,15 +2493,8 @@ final class GitToolProviderTests {
   @Test
   func testGitBranchSwitchRejectsUnsafeInputs() throws {
     let missingConfirmRunner = GitCommandRecorder()
-    let missingConfirmRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: missingConfirmRunner
-      ))
+    let missingConfirmRegistry = makeProvider(
+      enabled: ["git.branch_switch"], runner: missingConfirmRunner)
 
     expectThrows(
       try missingConfirmRegistry.callTool(
@@ -3018,15 +2526,8 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "feature/missing\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 1),
     ]
-    let missingBranchRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: missingBranchRunner
-      ))
+    let missingBranchRegistry = makeProvider(
+      enabled: ["git.branch_switch"], runner: missingBranchRunner)
 
     expectThrows(
       try missingBranchRegistry.callTool(
@@ -3048,15 +2549,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "main\n"),
       RecordingCommandRunner.Output(stdout: " M README.md\u{0}"),
     ]
-    let dirtyRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: dirtyRunner
-      ))
+    let dirtyRegistry = makeProvider(enabled: ["git.branch_switch"], runner: dirtyRunner)
 
     expectThrows(
       try dirtyRegistry.callTool(
@@ -3084,15 +2577,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: " M README.md\u{0}?? scratch.txt\u{0}"),
       RecordingCommandRunner.Output(stdout: "Switched to branch 'feature/target'\n", exitCode: 0),
     ]
-    let dirtyRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: dirtyRunner
-      ))
+    let dirtyRegistry = makeProvider(enabled: ["git.branch_switch"], runner: dirtyRunner)
 
     let dirtyResult = try dirtyRegistry.callTool(
       .init(
@@ -3119,15 +2604,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "feature/current\n"),
       RecordingCommandRunner.Output(stdout: ""),
     ]
-    let currentRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_switch"])
-        ),
-        commandRunner: currentRunner
-      ))
+    let currentRegistry = makeProvider(enabled: ["git.branch_switch"], runner: currentRunner)
 
     let currentResult = try currentRegistry.callTool(
       .init(
@@ -3149,15 +2626,8 @@ final class GitToolProviderTests {
   @Test
   func testGitBranchCreateRejectsUnsafeInputs() throws {
     let missingConfirmRunner = GitCommandRecorder()
-    let missingConfirmRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_create"])
-        ),
-        commandRunner: missingConfirmRunner
-      ))
+    let missingConfirmRegistry = makeProvider(
+      enabled: ["git.branch_create"], runner: missingConfirmRunner)
 
     expectThrows(
       try missingConfirmRegistry.callTool(
@@ -3214,15 +2684,7 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(stdout: "feature/existing\n"),
       RecordingCommandRunner.Output(stdout: "", exitCode: 0),
     ]
-    let existingRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_create"])
-        ),
-        commandRunner: existingRunner
-      ))
+    let existingRegistry = makeProvider(enabled: ["git.branch_create"], runner: existingRunner)
 
     expectThrows(
       try existingRegistry.callTool(
@@ -3241,15 +2703,8 @@ final class GitToolProviderTests {
       RecordingCommandRunner.Output(
         stdout: "", stderr: "fatal: not a git repository\n", exitCode: 128),
     ]
-    let failedExistsRegistry = GitToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration.fixture(
-          cli: CLISectionConfig(commands: [CLICommandConfig(id: "git", executable: "/bin/echo")]),
-          builtin: BuiltinConfig(enabled: ["git.branch_create"])
-        ),
-        commandRunner: failedExistsRunner
-      ))
+    let failedExistsRegistry = makeProvider(
+      enabled: ["git.branch_create"], runner: failedExistsRunner)
 
     expectThrows(
       try failedExistsRegistry.callTool(

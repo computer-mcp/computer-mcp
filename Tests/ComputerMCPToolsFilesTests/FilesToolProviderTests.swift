@@ -14,6 +14,16 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized)
 final class FilesToolProviderTests {
+  private func makeProvider(enabled: [String], directory: URL) -> FilesToolProvider {
+    FilesToolProvider(
+      environment: ToolEnvironment(
+        launcher: testExecutionLauncher(),
+        configuration: GatewayConfiguration(
+          builtin: BuiltinConfig(enabled: enabled),
+          projectDirectory: directory
+        ), builtinExecutables: builtinExecutables))
+  }
+
   private let builtinExecutables = Dictionary(
     uniqueKeysWithValues: [
       "file", "wc", "du", "mdls", "diff", "curl", "zipinfo", "tar", "bsdtar", "unzip", "zip",
@@ -43,13 +53,8 @@ final class FilesToolProviderTests {
   @Test
   func testEnabledFileBuiltinsReadWriteProjectFiles() throws {
     let directory = try temporaryDirectory()
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read", "file.read_files", "file.write"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(
+      enabled: ["file.read", "file.read_files", "file.write"], directory: directory)
 
     let names = try provider.definitions().map(\.tool.name)
     #expect(names.contains("file.read"))
@@ -106,13 +111,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let binaryURL = directory.appendingPathComponent("blob.bin")
     try Data([0xff, 0xfe, 0xfd, 0xfc]).write(to: binaryURL)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_files"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -148,13 +147,7 @@ final class FilesToolProviderTests {
   func testFileWriteDryRunDoesNotCreateDirectoriesOrWriteFile() throws {
     let directory = try temporaryDirectory()
     let target = directory.appendingPathComponent("notes/debug.txt")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.write"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.write"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -193,13 +186,7 @@ final class FilesToolProviderTests {
       withDestinationURL: outside
     )
     let outsideTarget = outside.appendingPathComponent("written.txt")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.write"]),
-          projectDirectory: project
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.write"], directory: project)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -229,13 +216,7 @@ final class FilesToolProviderTests {
       withDestinationURL: outside
     )
     let link = project.appendingPathComponent("new-link")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.symlink"]),
-          projectDirectory: project
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.symlink"], directory: project)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -257,13 +238,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let first = directory.appendingPathComponent("notes/one.txt")
     let second = directory.appendingPathComponent("notes/two.txt")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.write_files"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.write_files"], directory: directory)
 
     let dryRunResult = try provider.callToolAsFixtureOwner(
       .init(
@@ -360,13 +335,7 @@ final class FilesToolProviderTests {
       at: directory.appendingPathComponent("logs"),
       withIntermediateDirectories: true
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.exists"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.exists"], directory: directory)
 
     let fileResult = try provider.callTool(
       .init(
@@ -424,13 +393,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "first".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.append"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.append"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -454,13 +417,7 @@ final class FilesToolProviderTests {
   func testFileAppendCanCreateMissingFileWithNewline() throws {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("logs/session.txt")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.append"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.append"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -485,13 +442,7 @@ final class FilesToolProviderTests {
   func testFileAppendDryRunDoesNotCreateOrAppend() throws {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("logs/session.txt")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.append"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.append"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -574,13 +525,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "alpha beta beta".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -605,13 +550,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one two two two".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -638,13 +577,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one two two".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -679,13 +612,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "abcdef abcdef".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -717,13 +644,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one two two".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_text"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -749,13 +670,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "abcdef".write(
       to: directory.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_text"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -792,13 +707,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -825,13 +734,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -856,13 +759,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     _ = try provider.callToolAsFixtureOwner(
       .init(
@@ -885,13 +782,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -923,13 +814,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "abcdef\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -962,13 +847,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -993,13 +872,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "one\ntwo\n".write(
       to: directory.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.insert_text"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.insert_text"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -1065,13 +938,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\nfour\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_lines"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -1101,13 +968,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_lines"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -1134,13 +995,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_lines"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -1172,13 +1027,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "abcdef\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_lines"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -1212,13 +1061,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.replace_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.replace_lines"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -1290,13 +1133,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\nfour\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_lines"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1323,13 +1160,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\nfour\nfive\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_context"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_context"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1382,13 +1213,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_context"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_context"], directory: directory)
 
     let truncatedResult = try provider.callTool(
       .init(
@@ -1453,13 +1278,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "zero\none\ntwo\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_window"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_window"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1513,13 +1332,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("unicode.txt")
     try Data("aé\n".utf8).write(to: file)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_window"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_window"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1541,13 +1354,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "1234567890\nnext\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.read_lines"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.read_lines"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1568,13 +1375,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\nfour\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.head"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.head"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1605,13 +1406,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "1234567890\nnext\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.head"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.head"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1667,13 +1462,7 @@ final class FilesToolProviderTests {
     const value = 1
     """.write(to: script, atomically: true, encoding: .utf8)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.outline"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.outline"], directory: directory)
 
     let markdownResult = try provider.callTool(
       .init(
@@ -1740,13 +1529,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\nfour\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.tail"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.tail"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1775,13 +1558,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "one\ntwo\nthree\nfour\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.tail"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.tail"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1813,13 +1590,7 @@ final class FilesToolProviderTests {
       0x47, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d,
     ])
     try bytes.write(to: file)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.hexdump"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.hexdump"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1856,13 +1627,7 @@ final class FilesToolProviderTests {
   func testFileHexdumpCanReadEmptyWindowAtEOF() throws {
     let directory = try temporaryDirectory()
     try Data([0x01, 0x02]).write(to: directory.appendingPathComponent("blob.bin"))
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.hexdump"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.hexdump"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1888,13 +1653,7 @@ final class FilesToolProviderTests {
       at: directory.appendingPathComponent("folder"),
       withIntermediateDirectories: true
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.hexdump"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.hexdump"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2074,13 +1833,7 @@ final class FilesToolProviderTests {
       atPath: outsideLink.path,
       withDestinationPath: "/tmp/computer-mcp-outside-target"
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.readlink"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.readlink"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2125,13 +1878,7 @@ final class FilesToolProviderTests {
       atPath: parentLink.path,
       withDestinationPath: outsideDirectory.path
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.readlink"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.readlink"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2171,13 +1918,7 @@ final class FilesToolProviderTests {
     let link = directory.appendingPathComponent("target-link")
     try "target".write(to: target, atomically: true, encoding: .utf8)
     try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "target.txt")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.resolve"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.resolve"], directory: directory)
 
     let fileResult = try provider.callTool(
       .init(
@@ -2232,13 +1973,7 @@ final class FilesToolProviderTests {
       atPath: parentLink.path,
       withDestinationPath: outsideDirectory.path
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.resolve"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.resolve"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2266,13 +2001,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("notes.txt")
     try "abc".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.hash"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.hash"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2293,13 +2022,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "abc".write(
       to: directory.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.hash"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.hash"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2454,13 +2177,7 @@ final class FilesToolProviderTests {
   @Test
   func testFileVolumeInfoRejectsProjectEscapeAndMissingPath() throws {
     let directory = try temporaryDirectory()
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.volume_info"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.volume_info"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2488,13 +2205,7 @@ final class FilesToolProviderTests {
       at: directory.appendingPathComponent("folder"),
       withIntermediateDirectories: true
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.type", "file.count"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.type", "file.count"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2533,13 +2244,7 @@ final class FilesToolProviderTests {
   @Test
   func testFileDiskUsageRejectsProjectEscapeMissingPathAndBadBounds() throws {
     let directory = try temporaryDirectory()
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.disk_usage"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.disk_usage"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2629,13 +2334,7 @@ final class FilesToolProviderTests {
       at: directory.appendingPathComponent("folder"),
       withIntermediateDirectories: true
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.diff"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.diff"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2769,13 +2468,7 @@ final class FilesToolProviderTests {
       to: left.appendingPathComponent("same-size.txt"), atomically: true, encoding: .utf8)
     try "cd".write(
       to: right.appendingPathComponent("same-size.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.compare_trees"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.compare_trees"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2808,13 +2501,7 @@ final class FilesToolProviderTests {
     )
     try "file".write(
       to: directory.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.compare_trees"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.compare_trees"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -2935,13 +2622,7 @@ final class FilesToolProviderTests {
       to: directory.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
     try "same".write(
       to: directory.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.duplicates"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.duplicates"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2964,13 +2645,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "file".write(
       to: directory.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.duplicates"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.duplicates"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -3766,13 +3441,7 @@ final class FilesToolProviderTests {
 
     let existingArchive = directory.appendingPathComponent("bundle.zip")
     try Data("old".utf8).write(to: existingArchive)
-    let existingRegistry = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["archive.create"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let existingRegistry = makeProvider(enabled: ["archive.create"], directory: directory)
     expectThrows(
       try existingRegistry.callToolAsFixtureOwner(
         .init(
@@ -3786,13 +3455,7 @@ final class FilesToolProviderTests {
       #expect(error.localizedDescription.contains("already exists"))
     }
 
-    let insideSourceRegistry = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["archive.create"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let insideSourceRegistry = makeProvider(enabled: ["archive.create"], directory: directory)
     expectThrows(
       try insideSourceRegistry.callToolAsFixtureOwner(
         .init(
@@ -3808,13 +3471,7 @@ final class FilesToolProviderTests {
 
     let symlink = sourceDirectory.appendingPathComponent("link.swift")
     try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: sourceFile)
-    let symlinkRegistry = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["archive.create"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let symlinkRegistry = makeProvider(enabled: ["archive.create"], directory: directory)
     expectThrows(
       try symlinkRegistry.callToolAsFixtureOwner(
         .init(
@@ -3847,13 +3504,8 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "source".write(
       to: directory.appendingPathComponent("source.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.mkdir", "file.copy", "file.move"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(
+      enabled: ["file.mkdir", "file.copy", "file.move"], directory: directory)
 
     let mkdirResult = try provider.callToolAsFixtureOwner(
       .init(
@@ -3911,13 +3563,7 @@ final class FilesToolProviderTests {
       to: directory.appendingPathComponent("source.txt"), atomically: true, encoding: .utf8)
     try "old".write(
       to: directory.appendingPathComponent("target.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.copy"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.copy"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -4104,13 +3750,7 @@ final class FilesToolProviderTests {
   @Test
   func testFileTouchCreatesAndUpdatesProjectFile() throws {
     let directory = try temporaryDirectory()
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.touch"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.touch"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -4157,13 +3797,7 @@ final class FilesToolProviderTests {
       at: directory.appendingPathComponent("folder"),
       withIntermediateDirectories: true
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.touch"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.touch"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -4214,13 +3848,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let target = directory.appendingPathComponent("target.txt")
     try "target".write(to: target, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.symlink"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.symlink"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -4250,13 +3878,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let link = directory.appendingPathComponent("external-link")
     try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "missing")
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.symlink"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.symlink"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -4299,13 +3921,7 @@ final class FilesToolProviderTests {
       atPath: directory.appendingPathComponent("outside-parent").path,
       withDestinationPath: outsideDirectory.path
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.symlink"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.symlink"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -4586,13 +4202,7 @@ final class FilesToolProviderTests {
     try "nested".write(
       to: directory.appendingPathComponent("notes/nested.txt"), atomically: true, encoding: .utf8)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.list"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.list"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -4656,13 +4266,7 @@ final class FilesToolProviderTests {
       encoding: .utf8
     )
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.tree"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.tree"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -4702,13 +4306,7 @@ final class FilesToolProviderTests {
     try "file".write(
       to: directory.appendingPathComponent("z.txt"), atomically: true, encoding: .utf8)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.tree"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.tree"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -4735,13 +4333,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "file".write(
       to: directory.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.tree"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.tree"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -4770,13 +4362,7 @@ final class FilesToolProviderTests {
     let file = directory.appendingPathComponent("Package.swift")
     try "swift".write(to: file, atomically: true, encoding: .utf8)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.stat"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.stat"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -4801,13 +4387,7 @@ final class FilesToolProviderTests {
       [.posixPermissions: 0o754],
       ofItemAtPath: file.path
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.permissions"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.permissions"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -4850,13 +4430,7 @@ final class FilesToolProviderTests {
   @Test
   func testFilePermissionsRejectsProjectEscapeAndMissingPath() throws {
     let directory = try temporaryDirectory()
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.permissions"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.permissions"], directory: directory)
 
     expectThrows(
       try provider.callTool(
@@ -4888,13 +4462,7 @@ final class FilesToolProviderTests {
       [.posixPermissions: 0o644],
       ofItemAtPath: file.path
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.chmod"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.chmod"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -4940,13 +4508,7 @@ final class FilesToolProviderTests {
       [.posixPermissions: 0o644],
       ofItemAtPath: file.path
     )
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.chmod"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.chmod"], directory: directory)
 
     let result = try provider.callToolAsFixtureOwner(
       .init(
@@ -4978,13 +4540,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     let file = directory.appendingPathComponent("script.sh")
     try "#!/bin/sh\n".write(to: file, atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.chmod"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.chmod"], directory: directory)
 
     expectThrows(
       try provider.callToolAsFixtureOwner(
@@ -5048,13 +4604,7 @@ final class FilesToolProviderTests {
       encoding: .utf8
     )
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.find"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.find"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -5096,13 +4646,7 @@ final class FilesToolProviderTests {
       try "match".write(
         to: directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.find"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.find"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -5134,13 +4678,7 @@ final class FilesToolProviderTests {
     try "other".write(
       to: directory.appendingPathComponent("Notes.txt"), atomically: true, encoding: .utf8)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.search"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.search"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -5167,13 +4705,7 @@ final class FilesToolProviderTests {
     try "needle".write(
       to: directory.appendingPathComponent(".secret.txt"), atomically: true, encoding: .utf8)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.search"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.search"], directory: directory)
 
     let hiddenDisabled = try provider.callTool(
       .init(
@@ -5214,13 +4746,7 @@ final class FilesToolProviderTests {
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSince1970: 3_000)], ofItemAtPath: hiddenFile.path)
 
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.timeline"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.timeline"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -5268,13 +4794,7 @@ final class FilesToolProviderTests {
     let directory = try temporaryDirectory()
     try "file".write(
       to: directory.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
-    let provider = FilesToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["file.timeline"]),
-          projectDirectory: directory
-        ), builtinExecutables: builtinExecutables))
+    let provider = makeProvider(enabled: ["file.timeline"], directory: directory)
 
     expectThrows(
       try provider.callTool(

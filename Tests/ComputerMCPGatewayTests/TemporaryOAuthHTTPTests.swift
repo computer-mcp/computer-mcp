@@ -75,14 +75,29 @@ struct TemporaryOAuthHTTPTests {
           "code_verifier": verifier,
           "resource": configuration.resource,
         ], address: "fixture")
-      // Failed initialize requests must not consume the single session slot.
-      for _ in 0..<3 {
-        let invalid = try await send(
-          port, token: issued.accessToken,
-          body: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#)
-        #expect(invalid.response.statusCode != 200)
+      // Invalid typed parameters must not consume the single session slot.
+      let invalidInitializations = [
+        #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":42}}"#,
+        #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":"invalid"}}"#,
+        #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":42}}"#,
+      ]
+      for body in invalidInitializations {
+        let invalid = try await send(port, token: issued.accessToken, body: body)
+        #expect(invalid.response.statusCode == 400)
         #expect(invalid.response.value(forHTTPHeaderField: "MCP-Session-Id") == nil)
       }
+      #expect(await runtime.activeSessionCount() == 0)
+      let defaulted = try await send(
+        port, token: issued.accessToken,
+        body: #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#)
+      #expect(defaulted.response.statusCode == 200)
+      let defaultedSession = try #require(
+        defaulted.response.value(forHTTPHeaderField: "MCP-Session-Id"))
+      let defaultedDelete = try await send(
+        port, method: "DELETE", token: issued.accessToken, session: defaultedSession)
+      #expect(
+        defaultedDelete.response.statusCode == 200 || defaultedDelete.response.statusCode == 204)
+      #expect(await runtime.activeSessionCount() == 0)
       let initialized = try await send(
         port, token: issued.accessToken,
         body:

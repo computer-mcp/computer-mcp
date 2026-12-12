@@ -39,6 +39,8 @@ struct CloudflareQuickControlPlaneTests {
       #expect(first.mcpURL.absoluteString == "https://fixture.trycloudflare.com/mcp")
       #expect(await fixture.service.cloudflareQuickConnection() == first)
       let firstRuntime = try #require(await fixture.service.quickRuntime)
+      #expect(
+        firstRuntime.server.configuration.clientAllowlist == OAuthServerConfiguration.guidedClients)
       #expect(await firstRuntime.origin.boundPort() != nil)
       #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
       let principal = try #require(

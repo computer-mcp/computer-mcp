@@ -103,6 +103,27 @@ main-thread dispatch before entering macOS AX/AppKit behavior.
 
 ## Adapter coverage
 
+The Cloudflare page uses `AppControlPlaneService` for Quick Tunnel lifecycle,
+private tool installation and guided named setup. The owner CLI and App
+manage named tunnels and handle OAuth decisions for both kinds of connection.
+The App offers client setup actions based on the selected endpoint's OAuth
+settings. Opening a client link grants no access.
+
+Quick and guided setup can install a private `cloudflared` when none is
+available. Guided sign-in also uses private copies of `cf` and Node.js.
+The installer checks pinned archive digests, extracted files, executable
+architecture and versions before switching the active copy. Updates and
+rollback leave user-supplied executables untouched.
+
+Guided setup uses a separate `cf` device sign-in profile. The owner selects
+an account, zone, hostname and loopback port. `CloudflareProvisioning` checks
+for conflicts, requires confirmation of the current preview and repeats
+the checks before creating a remotely managed tunnel, ingress and proxied
+CNAME. A private receipt records the route, phase and returned resource IDs
+without credentials. Resume checks the receipt against the account and live
+resources. Conflicts stop setup. Canceling setup or removing a local profile
+leaves remote resources under the account owner's control.
+
 The App's Client access page presents connected socket/HTTP sessions separately
 from saved client approvals. Its ObservableObject feature model captures the
 reviewed session and trust revisions; refresh cannot rebase an open confirmation.
@@ -176,29 +197,28 @@ identity and persistence revision are excluded. `profile.list` and
 `profile.show` include the digest, and the App's Client access snapshot carries
 it alongside each profile.
 
-`AtomicManifestStore.publicationLock` serializes active-configuration reads
-through publication across the control-plane and gateway actors. Writers read
-their merge base under this lock and pass its admitted manifest digest to
-preparation; file admission and database comparisons remain second guards.
-Permission writers may prepare catalogs before acquiring the lock, then reread
-and compare all configuration inputs under it before publishing.
+`AtomicManifestStore.publicationLock` serializes publication across the
+control-plane and gateway actors. Writers supply the admitted manifest
+digest of their merge base. File admission and database comparisons also
+guard publication. Permission writers may prepare catalogs before acquiring
+the lock, then reread and compare all configuration inputs under it before
+publishing.
 The lock covers manifest activation, import, rollback, external reload,
 OpenAI and Cloudflare tunnel saves and deletion, profile permission edits,
-project changes and plugin publication. Secret I/O before a Cloudflare save
-can suspend independently; omitted OAuth fields are resolved again from the
-current configuration under the publication lock.
+project changes and plugin publication. A named tunnel save preserves omitted
+OAuth settings from the saved profile. Publication checks the manifest digest
+after secret I/O and rejects a conflicting edit.
 
 When both are needed, acquire the tunnel mutation slot before the configuration
-publication lock. Approval holds both while resolving the effective profile,
-checking the reviewed digest and committing the grant. Configuration publication
-never acquires a tunnel slot. Gateway publications acquire their listener
-lifecycle admission before entering the publication lock, and tunnel deletion
-stops and joins the listener before acquiring the publication lock. This avoids
-waiting for a listener publication while holding the lock it needs.
+publication lock. Approval holds both while rechecking the endpoint, client
+allowlist, effective profile and any supplied digest before committing the grant.
+Configuration publication never acquires a tunnel slot. Gateway publications
+acquire listener lifecycle admission before entering the publication lock.
+Named tunnel deletion stops and joins the listener before acquiring that
+lock to avoid waiting for a publication while holding the lock it needs.
 
-Deletion holds the tunnel slot while one OAuth store transaction revokes every
-grant and removes every pairing request and unexchanged authorization code for
-the tunnel. Revoked grants remain as audit-owned records. Session cleanup and
-manifest removal follow that transaction, so a failed removal leaves the
-configured tunnel with its authorizations ended. Recreating an ID and hostname
-cannot resume any of those pairings or codes.
+The configuration transaction revokes grants and removes pairing requests
+and authorization codes for removed tunnel IDs. Revoked grants remain as
+audit records. After publication, the delete operation removes the profile's
+two Keychain credentials. Recreating the ID and hostname cannot resume
+earlier pairings or codes.

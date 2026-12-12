@@ -16,8 +16,7 @@ services. Together they provide:
 - bounded Builtin, Skill, CLI, Shell, process, downstream MCP, and Computer Use
   execution planes;
 - Codex execution through an independent standard MCP adapter plugin;
-- independent App-managed OpenAI and Cloudflare transport profiles and Keychain
-  credentials;
+- independent App-managed OpenAI and Cloudflare transports and
 - standalone stdio and HTTP development modes.
 
 The runtime does not plan, select tools, infer grants, or rewrite provider
@@ -57,9 +56,15 @@ cleaning up surviving recorded processes, retaining the last output checkpoint.
 ### MCP and OpenAI Secure MCP Tunnel
 
 `ComputerMCPTunnels` owns tunnel launch planning, supervision, transport values
-and the `HTTPOriginLifecycle` contract. `ComputerMCPControlPlane` constructs the
-Cloudflare HTTP origin and audits gateway profiles. `DownstreamMCPClient` belongs
-to `ComputerMCPDownstream`; its gateway implementation is ``MCPProxyClient``.
+and the `HTTPOriginLifecycle` contract. `ComputerMCPControlPlane` constructs
+each Cloudflare origin and audits gateway profiles. `GatewayHTTPRuntime`
+binds each Cloudflare session to its authenticated principal. Named tunnels
+and standalone HTTP use the SDK's default SSE mode. For Quick Tunnel the
+gateway selects stateful JSON and disables the tool-change subscription
+in ``MCPRuntimeAdapter``. Clients refresh with `tools/list`.
+
+`DownstreamMCPClient` belongs to `ComputerMCPDownstream`. Its gateway
+implementation is ``MCPProxyClient``.
 `ChatGPTProfileAuditor` belongs to `ComputerMCPControlPlane`.
 
 The following types belong to `ComputerMCPTunnels`:

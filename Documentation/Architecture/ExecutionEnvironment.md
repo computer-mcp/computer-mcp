@@ -193,11 +193,16 @@ context; they do not classify every supervised process as host infrastructure.
   and only fixed `PATH`, `LANG` and job-owned `TMPDIR`. Capture limits are inclusive;
   overflow cancels the worker immediately. Timeout and cancellation wait for
   confirmed termination before releasing descriptors or discarding the job root.
-- Cloudflare uses `ManagedServiceProcess` with the host infrastructure environment,
-  null stdin and the existing stdout/stderr log files. The launcher owns startup,
-  exit observation and termination. Stop confirms cleanup before the origin,
-  token file and log handles are released, and unexpected exit still updates the
-  control-plane lifecycle and audit.
+- Named Cloudflare tunnels use `ManagedServiceProcess` with the host
+  infrastructure environment, null stdin and stdout/stderr log files.
+  The launcher owns startup, exit observation and termination. Stop confirms
+  cleanup before releasing the origin, token file and log handles. Unexpected
+  exit updates the control-plane lifecycle and audit.
+- Quick runs `cloudflared` through the same launcher with a private working
+  directory, explicit empty configuration, loopback metrics and only `HOME`,
+  `XDG_CONFIG_HOME`, `TMPDIR` and a fixed `PATH`. A bounded parser reads the
+  combined output pipe until discovery completes. The reader then drains
+  output without keeping logs.
 
 Explicit inherited descriptors select the POSIX backend. It copies all sources
 above the destination range before applying mappings, closes parent copies after

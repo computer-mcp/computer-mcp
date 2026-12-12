@@ -40,7 +40,7 @@ owns dependency verification and the combinations exercised by release checks.
 
 | Package | Requirement | Role |
 | --- | --- | --- |
-| `swift-library/swift-mcp-sdk` compatibility fork | Full revision in `Package.swift` | MCP server/client protocol, exact integer wire values, decoding errors answered under the request they belong to, stdio framing with complete POSIX frame writes, and HTTP server session semantics |
+| `swift-library/swift-mcp-sdk` compatibility fork | Pinned in `Package.swift` | MCP server/client protocol, exact integer wire values, request-scoped decoding errors, complete POSIX stdio frame writes and stateful HTTP with default SSE or opt-in JSON responses |
 | ArgumentParser | `from: "1.8.2"` | CLI parsing |
 | swift-toml | `from: "2.0.0"` | TOML config |
 | Yams | `from: "6.2.2"` | Skill YAML frontmatter |
@@ -83,7 +83,7 @@ package product and does not install or bundle vendor binaries.
 | `Sources/ComputerMCPProcess/` | Platform-neutral bounded process execution, managed processes, shell sessions and executable discovery |
 | `Sources/ComputerMCPTransport/` | Platform-neutral Unix-socket transport, inherited sockets, stdio bridging, HTTP response streams, SSE decoding and MCP framing and initialization normalization |
 | `Sources/ComputerMCPDownstream/` | Platform-neutral downstream client contracts and authorization, child-process transport, catalog loading, value bridging, host launch metadata and session interfaces, and process ownership receipts |
-| `Sources/ComputerMCPTunnels/` | Platform-neutral OpenAI tunnel launch planning and supervision, Cloudflare runtime values, the HTTP origin lifecycle contract and system proxy settings parsing |
+| `Sources/ComputerMCPTunnels/` | Platform-neutral OpenAI tunnel launch planning and supervision, Cloudflare runtime values, Quick Tunnel process supervision, tool release pins, the HTTP origin lifecycle contract and system proxy settings parsing |
 | `Sources/ComputerMCPToolsCLI/` | Platform-neutral CLI provider, CLI tree catalogs, validation, parameter mapping and executable compatibility checks |
 | `Sources/ComputerMCPToolsShell/` | Platform-neutral shell and managed-process providers with explicit definitions, annotations, descriptors and project runtime dispatch |
 | `Sources/ComputerMCPToolsSkills/` | Platform-neutral skill package provider with explicit definitions, bounded inventory and reads, and Markdown/structured parsing through the Structured domain |
@@ -128,8 +128,10 @@ read capabilities and asynchronous dispatch. `GatewayClientControlProvider` supp
 local HTTP client-control contracts and validated calls for the admitted generation.
 The control plane implements these with `GatewayRemoteManagement` and
 `GatewayHTTPClientControl`, which dispatches through `GatewayClientControl.http`.
-OAuth administration is exposed by the App control socket. Gateway implements
-Authorization's store on GRDB; the `remote-oauth` migration follows
+OAuth administration is exposed by the App control socket. Authorization's
+`EphemeralOAuthStore` keeps Quick records in memory and delegates profile,
+project and audit operations to the backing transaction. Gateway implements
+the durable store on GRDB. The `remote-oauth` migration follows
 `gateway-initial` and creates `oauthAuthorizationRequests`, `oauthGrants`,
 `oauthAuthorizationCodes` and `oauthTokens`. The existing Crypto
 dependency supplies SHA-256; the existing NIO dependency pins public CIMD

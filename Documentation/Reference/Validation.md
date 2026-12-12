@@ -352,10 +352,17 @@ Local Control Socket and Gateway Socket calls can produce observations through
 `probe app call --observations ...`. An authenticated full-catalog runtime probe
 may use the OpenAI Secure MCP Tunnel identity only when the audit-derived Tunnel
 instance, Tunnel profile, and Gateway Socket connection are all present; it
-remains runtime evidence and cannot claim a ChatGPT consumer result. Named and
-development-only Cloudflare HTTP calls can use `probe http call --observations
-...`; the selected outer transport remains distinct from the inner loopback
-`streamable_http` audit. `evidence correlate` queries the unique terminal and any
+remains runtime evidence and cannot claim a ChatGPT consumer result.
+
+`probe http call --observations ...` requires a consumer kind and tunnel
+profile ID for named Cloudflare observations. The isolated
+`cloudflare_quick_tunnel` probe records runtime evidence with an ephemeral
+instance ID, no consumer or release profile, and a `local-app` caller on the
+inner `streamable_http` audit. The App's authenticated Quick Tunnel uses
+`cloudflare-tunnel` and records its own tunnel instance and name on
+`cloudflare_tunnel` audit events. Verify each named deployment separately.
+
+`evidence correlate` queries the unique terminal and any
 required matching admission for every Gateway request, then seals both snapshots
 in the canonical Evidence Bundle.
 

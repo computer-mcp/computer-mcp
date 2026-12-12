@@ -348,6 +348,7 @@ message bounds and cleanup requirements.
 
 The initialize response advertises tools support, the configured server name
 and title, and bounded server instructions for using the gateway tools.
+Send `notifications/initialized` after negotiation and before listing tools.
 
 ## Tool Discovery
 
@@ -378,12 +379,14 @@ across all pages. These catalog limits are additional to transport limits.
 The server's exposure and tool authorization rules apply to tools on every
 page.
 
-The gateway advertises `tools.listChanged`. A downstream tool-list notification
-triggers complete discovery and validation before definitions, capabilities,
-and routing ownership are atomically replaced. Each initialized upstream
-session has its own bounded change subscription. It receives
-`notifications/tools/list_changed` when its visible tool definitions change;
-reordering and changes outside its allowed surface do not generate a notice.
+The gateway advertises `tools.listChanged` on stdio, socket and SSE sessions.
+Quick Tunnel uses [stateful JSON](#http-transport) and sets this flag to false.
+A downstream tool-list notification triggers complete discovery and
+validation before the gateway atomically replaces definitions, capabilities
+and routing ownership. Each initialized upstream session
+with notifications enabled has its own bounded change subscription. It receives
+`notifications/tools/list_changed` when its visible tool definitions change.
+Reordering and changes outside its allowed surface do not generate a notice.
 Names, descriptions, input/output schemas, annotations, and metadata participate
 in the comparison. Caller authorization is checked again at dispatch.
 
@@ -423,14 +426,13 @@ proof that the vendor stopped its action. Calls admitted with
 `wait_for_result = false` keep their independent request IDs and use
 `mcp.requests.cancel` for explicit cancellation.
 
-HTTP clients receive server-initiated notifications over their session's GET
-SSE stream. A catalog invalidation before the first GET subscription is retained
+In SSE mode, HTTP clients receive notifications over their session's GET
+stream. A catalog invalidation before the first GET subscription is retained
 as one pending notice and delivered when that subscription opens. Headers and
 each event are flushed while the stream remains open,
 and disconnecting cancels the stream reader. Clients must consume these
-notifications and fetch the updated catalog. A client that does not support
-live catalog updates needs to reconnect; server support does not imply that
-every client refreshes automatically.
+notifications and fetch the updated catalog. Clients can also send `tools/list`
+on the same session to refresh explicitly.
 
 Tool results preserve the SDK-supported content types: text, image, audio,
 resource links, and embedded text or binary resources. Their supported
@@ -450,7 +452,7 @@ A disconnected request has an unknown outcome unless independently verified;
 neither the gateway nor the client should replay a write merely because its
 response was lost.
 
-Computer MCP's managed HTTP connections use the MCP SDK for JSON-RPC and
+Computer MCP's downstream HTTP connections use the MCP SDK for JSON-RPC and
 a host-owned HTTP transport for streaming. Each POST response and the standalone
 GET event channel retain independent cursors. A truncated response with a cursor
 is resumed through GET, never by repeating its POST. A truncated response with
@@ -475,7 +477,7 @@ All HTTP redirects are rejected, and endpoint changes require a matching
 host-owned binding. See [HTTP credentials](Config.md#http-credentials) for
 configuration and the distinction from OAuth sign-in/refresh.
 
-External clients must also keep stream cursors independent. The stock Swift MCP
+External SSE clients must also keep stream cursors independent. The stock Swift MCP
 SDK 0.12.1 HTTP transport shares a cursor between POST and GET and can miss
 catalog notices by resuming a request stream instead of subscribing to the event
 channel. Server notification support does not correct that client behavior.
@@ -520,26 +522,40 @@ session; the bridge does not parse or reinterpret tool payloads.
 
 ## HTTP Transport
 
-`computer-mcp serve http` exposes the same MCP server through the official MCP
-Swift SDK HTTP server transport. The default endpoint is:
+The gateway uses the SDK's `StatefulHTTPServerTransport`. POST JSON-RPC
+messages with `Content-Type: application/json` and
+`Accept: application/json, text/event-stream` in both modes. After
+`initialize`, send the returned `Mcp-Session-Id` and negotiated
+`MCP-Protocol-Version` on subsequent requests. Sessions bind to the
+initiating principal. A different principal receives 403. Accepted
+notifications and client responses return 202. DELETE ends the session.
+
+- Named Cloudflare tunnels and standalone HTTP use the default SSE mode.
+  POST requests receive event streams. GET with `Accept: text/event-stream`
+  opens the session's event channel or resumes a stream with `Last-Event-ID`.
+- The App selects JSON mode only for a Cloudflare Quick Tunnel. Each request
+  receives its own JSON result or error on the originating POST. A GET on
+  `/mcp` that passes authentication, session and header checks returns 405
+  with `Allow: POST, DELETE`. Quick provides no SSE or event replay. The
+  server cannot send requests or push notifications. Refresh with `tools/list`.
+  A lost HTTP response does not cancel the operation. Send
+  `notifications/cancelled` with the original request ID to request cancellation.
+
+Both Cloudflare modes require a Bearer credential for MCP calls. Use the
+connection's static token or an access token from
+[OAuth pairing](CloudflareRunbook.md#oauth-client-pairing) when enabled.
+ChatGPT uses OpenAI Secure MCP Tunnel and the App's stdio bridge.
+
+For standalone development, `computer-mcp serve http` listens by default at
 
 ```text
 http://127.0.0.1:8765/mcp
 ```
 
-For ChatGPT Web and a private local gateway, use OpenAI Secure MCP Tunnel with
-the stdio server. The HTTP transport is intended for loopback inspection,
-temporary no-auth transport probes, and compatible clients that can provide the
-configured fixed bearer token.
-
-For a public HTTP probe, put an HTTPS forwarding service in front of the
-endpoint and configure `[server.http].public_base_url` with that HTTPS origin.
-The gateway does not serve OAuth discovery, authorization, registration, or
-token endpoints. An authenticated public ChatGPT deployment must use an
-established OAuth 2.1 identity provider in front of the MCP server; ChatGPT does
-not accept the gateway's fixed bearer-token mode as app authentication.
-
-Health check:
+Standalone HTTP supports a [fixed bearer token](Config.md#standalone-http)
+and has no OAuth endpoints. Keep anonymous probes on isolated loopback.
+For an authenticated HTTPS forwarding probe, set `[server.http].public_base_url`
+to the public origin and configure `access_token_env`. Check local health with
 
 ```sh
 curl http://127.0.0.1:8765/health
@@ -550,6 +566,7 @@ curl http://127.0.0.1:8765/health
 The worktree lifecycle uses ordinary `tools/call`. `git.worktree_add` returns a
 new `project_id` that is available to the next call on that session; it creates no
 permission grant. Source permissions and limits are re-evaluated for each call.
-Tool-list change notifications continue across runtime generations. Background
-execution IDs retain their original owners; reconnect does not authorize another
-principal to read them. See [Worktrees](Worktrees.md).
+On sessions with push enabled, tool-list notifications continue across runtime
+generations. Background execution IDs retain their original owners.
+Reconnecting cannot authorize another principal to read them.
+See [Worktrees](Worktrees.md).

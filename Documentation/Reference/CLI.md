@@ -143,7 +143,8 @@ Use `--help` on any command for the authoritative options and exit behavior.
 
 ## Client access
 
-OAuth pairing and grants use the local App control socket:
+The local App control socket handles OAuth pairing and grants for configured
+named tunnels and the current Quick Tunnel.
 
 ```sh
 computer-mcp clients authorizations
@@ -168,10 +169,10 @@ trying again. The argument is optional for CLI approvals.
 Grant revocation immediately invalidates its tokens. OAuth approval retains
 the separate local Full access consent requirement.
 
-Enable OAuth per connection with `tunnel cloudflare save … --oauth-enabled`;
-use `--no-oauth-enabled` to disable it. Repeat `--oauth-client-host <host>` to
-replace its exact CIMD host allowlist. Omission preserves current settings on
-save; new connections default off with hosts `claude.ai` and `claude.com`.
+Enable OAuth on a named tunnel with `tunnel cloudflare save … --oauth-enabled`.
+Use `--no-oauth-enabled` to disable it. Repeat `--oauth-client-host <host>` to
+replace its exact CIMD host allowlist. Omitting these options preserves saved
+OAuth settings. New CLI entries default off with hosts `claude.ai` and `claude.com`.
 See [Cloudflare OAuth setup](CloudflareRunbook.md#oauth-client-pairing).
 
 `clients list` returns `sessions` sorted by ID and a `next_after_id` cursor.
@@ -192,8 +193,9 @@ computer-mcp clients revoke <trust-id>
 `allow --full-access` selects Full access execution mode for a profile already
 configured with `full_access = true`. It does not grant Project, Screen or any
 other permission, change `policy.shell_enabled`, or supply an unavailable
-execution backend. The default is **This Session**. Add `--always-allow-client`
-deliberately to save consent for the same authenticated principal, caller and
+execution backend. The default is **This Session**. Quick Tunnel rejects
+`--always-allow-client`. On eligible connections this flag saves consent
+for the same authenticated principal, caller and
 unchanged profile and permission environment. Reconnecting reuses valid saved
 consent and its standing work. Profile edits, permission-environment changes and
 saved-trust revocation invalidate that consent, including when no connection is
@@ -241,6 +243,12 @@ export are TOML.
 `doctor` reads the App-owned readiness engine. The default journey is `local`.
 It exits 0 only when the selected journey is `ready` or `verified`; all other
 states exit 1.
+
+`doctor --journey cloudflare` selects the first running named tunnel or,
+if none is running, the first configured one. Verification requires a
+successful tool call on that connection since startup. If the saved hostname
+differs from the running address, stop and start the tunnel and verify again.
+Check Quick Tunnel separately on the App's **Cloudflare** page.
 
 Use `--control-socket <path>` to check an isolated App control plane. Without
 this option, `doctor` connects to the installed App's default control socket.
@@ -404,9 +412,8 @@ Use the embedded CLI at
 `/Applications/Computer MCP.app/Contents/Resources/computer-mcp`, or its installed
 symlink. `--server-executable` selects a different executable. `--socket` with
 `--app` selects a particular App instance; the default is the production App's
-Gateway Socket. The App's Home connects, updates and removes each client with
-its own embedded CLI and socket; it retains the reviewed plan and applies that
-exact plan.
+Gateway Socket. The App's **Local Clients** page connects, updates and removes
+clients with the embedded CLI and socket. It applies the exact plan reviewed.
 
 Standalone mode validates the manifest before planning and registers
 `serve stdio --config <absolute-path>`:
@@ -723,6 +730,12 @@ New OpenAI API keys and Cloudflare named-tunnel tokens are accepted only from
 standard input through `--api-key-stdin` or `--tunnel-token-stdin`; the CLI has
 no option that places either credential in argv. Updating a configuration
 without either flag preserves its existing Keychain secret.
+
+`tunnel cloudflare` manages local profiles for remotely managed named tunnels.
+Supply `--local-port`, `--metrics-port` and `--cloudflared-path` on each save
+to retain nondefault values. Use `--regenerate-access-token` to rotate the
+client credential. Protect the save result, which includes any newly generated
+token. Removing a local profile leaves the Cloudflare tunnel and DNS in place.
 
 ## `bridge`
 

@@ -17,7 +17,8 @@ and that socket.
 | `MCPRuntimeAdapter` | Construct MCP SDK servers for App and standalone modes |
 | `GatewayStdioSocketBridge` | Bridge MCP stdio to the Gateway Socket |
 | `ControlSocketService` | Adapt owner-only CLI calls to shared App control operations without creating another control plane |
-| `CloudflareTunnelManager` | Own loopback HTTP, named-tunnel token file, cloudflared, metrics, and cleanup |
+| `GatewayHTTPRuntime` | Own each loopback HTTP origin and its principal-bound MCP sessions |
+| `CloudflareQuickProcess` | Discover the temporary public URL and supervise the Quick Tunnel process |
 | `AppFileLogger` | Bounded, rotated, redacted lifecycle JSONL |
 
 Fresh installation is a valid fail-closed server with no project. It supports
@@ -94,7 +95,16 @@ does not immediately interrupt startup. Once a tool has been dispatched, its
 result and audit remain governed by the tool-call lifecycle rather than being
 discarded and automatically retried when configuration changes.
 
-Cloudflare startup has one owned task per profile. Stop cancels and joins a
+The App can run one Quick Tunnel alongside named tunnels. It binds an
+ephemeral port on `127.0.0.1` before starting `cloudflared`.
+`TemporaryHTTPEndpoint` rejects requests until the process reports a valid
+HTTPS subdomain of `trycloudflare.com` and a registered connection. Activation
+binds the exact public Host, issuer and credentials to one run. A loopback
+Host is refused. Stop and process exit close admission and the run's OAuth
+store before asynchronous cleanup. Failed startup releases the listener and
+child process. The App never restores Quick as desired state.
+
+Named tunnel startup has one owned task per profile. Stop cancels and joins a
 pending start before closing any published origin and process; concurrent stops
 join the same task, and replacement starts are refused during either transition.
 The process starts through `ExecutionLauncher` under
@@ -106,6 +116,11 @@ around origin creation and process publication. Its downstream MCP client uses
 the host's credential provider. Version probes use the bounded command runner on
 the provider-probe queue, with the inherited launch environment captured
 explicitly; truncated, timed-out or failed probes cannot authorize startup.
+
+Saving a different public hostname leaves the running origin at its previous
+address. The App excludes that connection from the address picker and
+verification until the running and saved URLs agree. Stop and start the
+tunnel to use the new address.
 
 MCP connection diagnostics resolve a single registration and a registered project
 through the App control plane. An ephemeral GatewayRuntime retains the selected
@@ -207,10 +222,11 @@ configuration is current and the requesting task is not cancelled. Cancellation
 discards publication; an already-running synchronous probe still has its bounded
 execution and cleanup deadline.
 
-Codex MCP registration planning and explicit Tunnel client paths use the same
-non-executing file/interpreter inspection. Automatic Tunnel discovery requires a
-successful version probe before returning a launch path. Neither check installs
-an interpreter or proves runtime protocol/authentication readiness.
+Codex MCP registration planning and explicit OpenAI Tunnel client paths use
+the same non-executing file/interpreter inspection. Automatic OpenAI Tunnel
+discovery requires a successful version probe before returning a launch path.
+Neither check installs an interpreter or verifies protocol or authentication
+readiness.
 
 Plugin dependency discovery and package diagnostics share a resolver. Host
 bindings take precedence over PATH and declared macOS application locators.
@@ -437,12 +453,14 @@ replace them. Failed refreshes preserve the validated snapshot and record an err
 that changed after authorization. Shutdown cancels and drains refresh work before
 releasing providers and downstream connections.
 
-Downstream tool-list notifications invalidate the catalog. Each initialized
-upstream SDK server independently compares its caller-visible tool definitions
-before sending a list-change notification. Subscriptions are bounded invalidation
-signals, not partial catalog deltas. HTTP holds one pending catalog invalidation
-until the first GET event subscription exists, then flushes SSE events as they
-arrive. See [MCP Protocol](../Reference/MCPProtocol.md) for refresh intervals,
+Downstream tool-list notifications invalidate the catalog. Each subscribed
+upstream SDK server compares its caller-visible tool definitions before
+sending a list-change notification. Subscriptions carry bounded invalidation
+signals. In SSE mode, HTTP holds one pending invalidation until the first
+GET subscription opens, then flushes events as they arrive. Quick uses
+stateful JSON with no subscription or event replay. Every `tools/list`
+refreshes the catalog.
+See [MCP Protocol](../Reference/MCPProtocol.md) for refresh intervals,
 manual refresh behavior, and client update requirements.
 
 ## Downstream process ownership
@@ -516,11 +534,10 @@ Remote transports are separate App-owned lifecycles:
 
 - OpenAI Secure MCP Tunnel owns a credentialed stdio bridge to the gateway
   socket and binds `secure-tunnel`.
-- Cloudflare owns a loopback authenticated Streamable HTTP origin plus a
-  remotely-managed named tunnel and binds `cloudflare-tunnel`.
+- Each Cloudflare Quick or named tunnel owns an authenticated loopback
+  Streamable HTTP origin and binds `cloudflare-tunnel`.
 
-They may run concurrently and have independent profile, health, log, restart,
-and audit provenance.
+They may run concurrently. Each has its own lifecycle and audit provenance.
 
 ## Worktree publication
 

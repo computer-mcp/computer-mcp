@@ -67,7 +67,7 @@ final class HTTPBearerAuthenticatorTests {
       for: HTTPRequest(method: "POST", path: "/mcp")
     )
 
-    #expect((response?.headers["X-Computer-MCP-Status"]) == ("401"))
+    #expect((response?.statusCode) == (401))
     #expect((response?.headers[HTTPHeaderName.wwwAuthenticate]) == ("Bearer"))
   }
 
@@ -95,7 +95,7 @@ final class HTTPBearerAuthenticatorTests {
           headers: [HTTPHeaderName.authorization: "Bearer wrong-token"],
           path: "/mcp"
         )
-      )?.headers["X-Computer-MCP-Status"]) == ("401"))
+      )?.statusCode) == (401))
   }
 
   @Test

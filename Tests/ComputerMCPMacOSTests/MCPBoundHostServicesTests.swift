@@ -2153,8 +2153,7 @@ private enum ProjectServiceCaller {
     }
   }
 
-  /// Raw MCP initialization over the inherited endpoint; the SDK does not surface
-  /// experimental capabilities.
+  /// Raw MCP initialization over the inherited endpoint.
   static func initialize(_ handle: FileHandle) async throws -> [String: JSONValue] {
     let request =
       #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}"#
@@ -2663,7 +2662,12 @@ private struct PluginWorktreeConsumerHostBridge: Sendable {
     let socket = try MCPInheritedSocketTransport(
       takingOwnershipOf: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
     let server = MCP.Server(
-      name: "consumer-host-bridge", version: "1", capabilities: .init(tools: .init()),
+      name: "consumer-host-bridge", version: "1",
+      capabilities: .init(
+        tools: .init(),
+        experimental: [
+          MCPHostServiceContract.capabilityKey: .string(MCPHostServiceContract.identifier)
+        ]),
       configuration: .handshake)
     let seen = PluginWorktreeConsumerCallbacks()
     await server.setHandler(for: MCP.CallTool.self) { [service, dropping] params, _ in
@@ -2679,11 +2683,7 @@ private struct PluginWorktreeConsumerHostBridge: Sendable {
       return result
     }
     do {
-      if service == nil {
-        try await server.start(transport: socket)
-      } else {
-        try await server.start(transport: await MCPHostContractTransport(base: socket))
-      }
+      try await server.start(transport: socket)
       let deadline = ContinuousClock.now + .seconds(PluginConsumerTiming.protocolSeconds)
       while process.isRunning && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(20))

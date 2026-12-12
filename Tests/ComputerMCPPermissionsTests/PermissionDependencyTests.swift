@@ -88,13 +88,7 @@ struct ComputerMCPPermissionsDependencyTests {
           try ledger.setPermission(
             .granted(.read), for: grant, principal: client, expectedRevision: ledger.revision)
         }
-        do {
-          var updatedEnvironment = ledger.environment
-          updatedEnvironment.paths = (resolver).environment.snapshot(
-            preserving: updatedEnvironment.paths)
-          try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-        }
+        try reconcilePaths(&ledger, using: resolver)
         let allowed = try authorization(
           from: ledger.authorize(
             invocation: invocation(),
@@ -104,13 +98,7 @@ struct ComputerMCPPermissionsDependencyTests {
                 pathOperation: operation)
             ],
             now: instant))
-        do {
-          var updatedEnvironment = ledger.environment
-          updatedEnvironment.paths = (resolver).environment.snapshot(
-            preserving: updatedEnvironment.paths)
-          try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-        }
+        try reconcilePaths(&ledger, using: resolver)
         let execution = try ledger.startExecution(
           owner: client,
           authorizationIDs: [allowed.id])
@@ -124,13 +112,7 @@ struct ComputerMCPPermissionsDependencyTests {
               principal: client, permission: grant, expectedRevision: ledger.revision
             ).executionsToTerminate.isEmpty)
         }
-        do {
-          var updatedEnvironment = ledger.environment
-          updatedEnvironment.paths = (resolver).environment.snapshot(
-            preserving: updatedEnvironment.paths)
-          try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-        }
+        try reconcilePaths(&ledger, using: resolver)
         #expect(
           ledger.executionAccess(
             execution.id,
@@ -172,25 +154,13 @@ struct ComputerMCPPermissionsDependencyTests {
     let traversal = PermissionAction(
       requirement: requirement(.filesAndFolders(.downloads), .read),
       scope: .path(path("/people/me/Downloads")), pathOperation: .listDirectory)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [traversal],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let execution = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -200,13 +170,7 @@ struct ComputerMCPPermissionsDependencyTests {
         principal: client, permission: .project("project"), expectedRevision: ledger.revision
       ).executionsToTerminate
         .isEmpty)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         execution.id,
@@ -231,25 +195,13 @@ struct ComputerMCPPermissionsDependencyTests {
     let traversal = PermissionAction(
       requirement: requirement(.filesAndFolders(.downloads), .read),
       scope: .path(path("/people/me/Downloads")), pathOperation: .listDirectory)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [traversal],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let execution = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -261,26 +213,14 @@ struct ComputerMCPPermissionsDependencyTests {
         principal: client, permission: .project("project"), expectedRevision: ledger.revision
       ).executionsToTerminate
         == [execution.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         execution.id,
         principal: client,
         operation: .readResult,
         now: instant) == .denied(.authorizationRevoked))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     _ = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
@@ -301,47 +241,23 @@ struct ComputerMCPPermissionsDependencyTests {
     let read = PermissionAction(
       requirement: requirement(.project("project"), .read),
       scope: write.scope, pathOperation: operation)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [write],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let writer = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let readable = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [read],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let reader = try ledger.startExecution(
       owner: client,
       authorizationIDs: [readable.id])
@@ -352,13 +268,7 @@ struct ComputerMCPPermissionsDependencyTests {
         expectedRevision: ledger.revision
       )
       .executionsToTerminate == [writer.id, reader.id])
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         reader.id,
@@ -370,13 +280,7 @@ struct ComputerMCPPermissionsDependencyTests {
       .granted(.write), for: .project("project"), principal: client,
       expectedRevision: ledger.revision)
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         writer.id,
@@ -401,13 +305,7 @@ struct ComputerMCPPermissionsDependencyTests {
           environment: updatedEnvironment, expectedRevision: ledger.revision)
       }().executionsToTerminate.isEmpty)
     #expect(throws: PermissionModelError.invalidAuthorization) {
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       _ = try ledger.startExecution(
         owner: client,
         authorizationIDs: [allowed.id])
@@ -427,25 +325,13 @@ struct ComputerMCPPermissionsDependencyTests {
     let traversal = PermissionAction(
       requirement: requirement(.mcpServer("server"), .all),
       scope: .path(path("/people/me/tasks")), pathOperation: .listDirectory)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [traversal],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -461,13 +347,7 @@ struct ComputerMCPPermissionsDependencyTests {
     try ledger.setPermission(
       .granted(changeAction ? .all : .read), for: changed, principal: client,
       expectedRevision: ledger.revision)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -484,25 +364,13 @@ struct ComputerMCPPermissionsDependencyTests {
       .granted(.write), for: .project("*"), principal: client, expectedRevision: ledger.revision)
     let write = action(
       .project("project"), .write, scope: .path(path("/people/me/tasks/job/file")))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [write],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -523,13 +391,7 @@ struct ComputerMCPPermissionsDependencyTests {
     if restored { ledger = try roundTrip(ledger) }
     try ledger.setPermission(
       .granted(.write), for: .project("*"), principal: client, expectedRevision: ledger.revision)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -596,13 +458,7 @@ struct ComputerMCPPermissionsDependencyTests {
       try ledger.setPermission(
         .granted(.read), for: revoked, principal: client, expectedRevision: ledger.revision)
       if restored { ledger = try roundTrip(ledger) }
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       #expect(
         ledger.executionAccess(
           running.id,
@@ -622,39 +478,21 @@ struct ComputerMCPPermissionsDependencyTests {
     let traversal = PermissionAction(
       requirement: requirement(.mcpServer("server"), .all),
       scope: .path(path("/people/me/tasks")), pathOperation: .listDirectory)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let pending = try request(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [traversal],
         now: instant))
     try ledger.answer(pending.id, with: .onlyThisTime, now: instant)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [traversal],
         retryIDs: [pending.id],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
@@ -665,13 +503,7 @@ struct ComputerMCPPermissionsDependencyTests {
         expectedRevision: ledger.revision
       )
       .executionsToTerminate.isEmpty)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -688,13 +520,7 @@ struct ComputerMCPPermissionsDependencyTests {
     try ledger.setPermission(
       .granted(revokePath ? .read : .all), for: revoked, principal: client,
       expectedRevision: ledger.revision)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -709,50 +535,26 @@ struct ComputerMCPPermissionsDependencyTests {
     let resolver = PathPermissions(environment: TestPathEnvironment())
     let read = action(
       .project("project"), .read, scope: .path(path("/people/me/tasks/job/file")))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let pending = try request(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [read],
         now: instant))
     try ledger.answer(pending.id, with: .onlyThisTime, now: instant)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let allowed = try authorization(
       from: ledger.authorize(
         invocation: invocation(),
         actions: [read],
         retryIDs: [pending.id],
         now: instant))
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     let running = try ledger.startExecution(
       owner: client,
       authorizationIDs: [allowed.id])
     if restored { ledger = try roundTrip(ledger) }
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -765,13 +567,7 @@ struct ComputerMCPPermissionsDependencyTests {
           state, for: .project("project"), principal: client, expectedRevision: ledger.revision
         )
         .executionsToTerminate.isEmpty)
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       #expect(
         ledger.executionAccess(
           running.id,
@@ -788,13 +584,7 @@ struct ComputerMCPPermissionsDependencyTests {
     try ledger.setPermission(
       .granted(.read), for: .project("project"), principal: client,
       expectedRevision: ledger.revision)
-    do {
-      var updatedEnvironment = ledger.environment
-      updatedEnvironment.paths = (resolver).environment.snapshot(
-        preserving: updatedEnvironment.paths)
-      try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-    }
+    try reconcilePaths(&ledger, using: resolver)
     #expect(
       ledger.executionAccess(
         running.id,
@@ -868,13 +658,7 @@ struct ComputerMCPPermissionsDependencyTests {
         : ledger.setPermission(
           .notGranted, for: grant, principal: client, expectedRevision: ledger.revision)
       #expect(effect.executionsToTerminate == [execution.id])
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       #expect(
         ledger.executionAccess(
           execution.id,
@@ -886,13 +670,7 @@ struct ComputerMCPPermissionsDependencyTests {
       if restored {
         ledger = try JSONDecoder().decode(PermissionLedger.self, from: JSONEncoder().encode(ledger))
       }
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       #expect(
         ledger.executionAccess(
           execution.id,
@@ -900,13 +678,7 @@ struct ComputerMCPPermissionsDependencyTests {
           operation: .readResult,
           now: instant) == .denied(.authorizationRevoked))
       #expect(throws: PermissionModelError.invalidAuthorization) {
-        do {
-          var updatedEnvironment = ledger.environment
-          updatedEnvironment.paths = (resolver).environment.snapshot(
-            preserving: updatedEnvironment.paths)
-          try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-        }
+        try reconcilePaths(&ledger, using: resolver)
         _ = try ledger.startExecution(
           owner: client,
           authorizationIDs: [allowed.id])
@@ -929,23 +701,11 @@ struct ComputerMCPPermissionsDependencyTests {
           invocation: invocation(),
           actions: [action],
           now: instant))
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       let restarted = try ledger.startExecution(
         owner: client,
         authorizationIDs: [fresh.id])
-      do {
-        var updatedEnvironment = ledger.environment
-        updatedEnvironment.paths = (resolver).environment.snapshot(
-          preserving: updatedEnvironment.paths)
-        try ledger.reconcile(environment: updatedEnvironment, expectedRevision: ledger.revision)
-
-      }
+      try reconcilePaths(&ledger, using: resolver)
       #expect(
         ledger.executionAccess(
           restarted.id,

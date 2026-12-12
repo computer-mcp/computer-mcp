@@ -929,6 +929,91 @@ struct OAuthControlPlaneTests {
       }
     }
 
+    @Test func namedVerificationTracksTheRunningEndpointAcrossActivationAndRollback() async throws {
+      let fixture = try ControlFixture()
+      defer { fixture.remove() }
+      do {
+        let profile = try #require(try await fixture.service.cloudflareTunnelConfigurations().first)
+        let token = try #require(
+          try await fixture.service.saveCloudflareTunnelConfiguration(
+            profile, tunnelToken: "synthetic-tunnel", regenerateAccessToken: true
+          ).generatedAccessToken)
+        let original = try await fixture.service.activeConfiguration()
+        let originalManifest = try original.exportedTOML()
+        let revision = ConfigurationRevision(
+          digest: try AtomicManifestStore.digest(of: Data(originalManifest.utf8)),
+          manifest: originalManifest)
+        try fixture.database.saveConfigurationRevision(revision)
+        let started = try await fixture.service.startCloudflareTunnel(
+          profileID: profile.id, gatewayService: fixture.gatewayService)
+        let initialStatus = try #require(
+          await fixture.service.cloudflareTunnelStatuses().first { $0.profileID == profile.id })
+        #expect(started.publicURL == "https://gateway.example/mcp")
+        #expect(try await fixture.post(port: profile.localPort, token: token) == 400)
+        let principalID = try #require(
+          await fixture.service.cloudflareAccessCredentials[profile.id]?.currentPrincipalID)
+        let principal = try #require(AuditEvent.verifiedPrincipalDigest(principalID))
+        try fixture.database.recordAudit(
+          AuditEvent(
+            occurredAt: Date(), requestID: "successful-tool", caller: .cloudflareTunnel,
+            principalDigest: principal, tunnelInstanceID: profile.id,
+            tunnelProfileID: profile.tunnelName, profileID: profile.gatewayProfile,
+            capabilityID: "system.time", decision: .allowed,
+            errorDetails: .object(["tool_result": .string("success")])))
+        #expect(
+          try await fixture.service.cloudflareVerifications()[profile.id]?.request.requestID
+            == "successful-tool")
+
+        var changed = original
+        changed.transports.cloudflare[0].publicHostname = "replacement.example"
+        _ = try await fixture.operations.activateManifest(
+          try changed.exportedTOML(),
+          expectedDigest: try await fixture.service.configurationDigest())
+        let active = try #require(
+          await fixture.service.cloudflareTunnelStatuses().first { $0.profileID == profile.id })
+        #expect(active.state == .running)
+        #expect(active.processID == initialStatus.processID)
+        #expect(active.originURL == initialStatus.originURL)
+        #expect(active.publicURL == initialStatus.publicURL)
+        #expect(try await fixture.post(port: profile.localPort, token: token) == 400)
+        #expect(try await fixture.service.cloudflareVerifications()[profile.id] == nil)
+
+        _ = try await fixture.operations.rollbackManifest(to: revision.id)
+        let rolledBack = try #require(
+          await fixture.service.cloudflareTunnelStatuses().first { $0.profileID == profile.id })
+        #expect(rolledBack.processID == initialStatus.processID)
+        #expect(rolledBack.publicURL == initialStatus.publicURL)
+        #expect(
+          try await fixture.service.cloudflareVerifications()[profile.id]?.request.requestID
+            == "successful-tool")
+
+        _ = try await fixture.operations.activateManifest(
+          try changed.exportedTOML(),
+          expectedDigest: try await fixture.service.configurationDigest())
+        _ = try await fixture.service.stopCloudflareTunnel(profileID: profile.id)
+        let restarted = try await fixture.service.startCloudflareTunnel(
+          profileID: profile.id, gatewayService: fixture.gatewayService)
+        #expect(restarted.publicURL == "https://replacement.example/mcp")
+        #expect(try await fixture.service.cloudflareVerifications()[profile.id] == nil)
+        try fixture.database.recordAudit(
+          AuditEvent(
+            occurredAt: Date(), requestID: "new-successful-tool", caller: .cloudflareTunnel,
+            principalDigest: principal, tunnelInstanceID: profile.id,
+            tunnelProfileID: profile.tunnelName, profileID: profile.gatewayProfile,
+            capabilityID: "system.time", decision: .allowed,
+            errorDetails: .object(["tool_result": .string("success")])))
+        #expect(
+          try await fixture.service.cloudflareVerifications()[profile.id]?.request.requestID
+            == "new-successful-tool")
+        try await fixture.service.stop()
+        await fixture.gatewayService.stop()
+      } catch {
+        try? await fixture.service.stop()
+        await fixture.gatewayService.stop()
+        throw error
+      }
+    }
+
     @Test func startWaitsForDeletionToRevokeGrantsAndInvalidateTheListenerCredential() async throws
     {
       let fixture = try ControlFixture()

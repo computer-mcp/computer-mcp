@@ -116,6 +116,37 @@ final class ProductReadinessTests {
     #expect(revoked.verifiedRequest == nil)
   }
 
+  @Test func cloudflareReadinessRequiresTheRunningPublicEndpoint() throws {
+    var input = baseInput()
+    var tunnel = try readyCloudflareTunnel(accessTokenPresent: true)
+    input.auditEvents = [
+      AuditEvent(
+        occurredAt: startedAt.addingTimeInterval(1), requestID: "successful-tool",
+        caller: .cloudflareTunnel, principalDigest: "current-credential",
+        tunnelInstanceID: "cloudflare", tunnelProfileID: "production",
+        profileID: .cloudflareObserve, capabilityID: "system.time", decision: .allowed,
+        errorDetails: .object(["tool_result": .string("success")]))
+    ]
+    input.cloudflareTunnels = [tunnel]
+    #expect(
+      ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input).status == .verified)
+
+    tunnel.configuration.publicHostname = "replacement.example.com"
+    input.cloudflareTunnels = [tunnel]
+    let changed = ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input)
+    let check = try #require(changed.checks.first { $0.id == "cloudflare.tunnel_running" })
+    #expect(check.status == .fail)
+    #expect(check.nextAction?.redactedTarget == "cloudflare")
+    #expect(changed.status != .ready && changed.status != .verified)
+    #expect(changed.verifiedRequest == nil)
+
+    tunnel.configuration.publicHostname = "mcp.example.com"
+    input.cloudflareTunnels = [tunnel]
+    let rolledBack = ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input)
+    #expect(rolledBack.status == .verified)
+    #expect(rolledBack.verifiedRequest?.requestID == "successful-tool")
+  }
+
   @Test
   func testNotConfiguredAndJSONSchemaRemainStableAndRedacted() throws {
     let snapshot = ProductReadinessEvaluator.evaluate(

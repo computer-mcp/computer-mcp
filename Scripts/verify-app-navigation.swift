@@ -77,10 +77,18 @@ let sidebarSearches = descendants(root).flatMap { split -> [AXUIElement] in
   }
 }
 guard sidebarSearches.count == 1 else { fail("Could not uniquely locate sidebar search") }
-guard
-  AXUIElementSetAttributeValue(sidebarSearches[0], kAXValueAttribute as CFString, "" as CFString)
-    == .success
-else { fail("Could not clear sidebar search") }
+guard let searchValue = attribute(sidebarSearches[0], kAXValueAttribute) as? String else {
+  fail("Could not read sidebar search")
+}
+if !searchValue.isEmpty {
+  guard let clearButton = attribute(sidebarSearches[0], "AXClearButton"),
+    CFGetTypeID(clearButton) == AXUIElementGetTypeID()
+  else { fail("Missing sidebar search clear button") }
+  let button = unsafeBitCast(clearButton, to: AXUIElement.self)
+  guard attribute(button, kAXRoleAttribute) as? String == kAXButtonRole,
+    AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+  else { fail("Could not clear sidebar search") }
+}
 
 func selectPage(_ page: String) {
   guard let item = waitFor("navigation." + page) else { fail("Missing navigation item: " + page) }

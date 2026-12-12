@@ -21,20 +21,27 @@ struct GatewayPermissionRuntimeOwnershipTests {
     secondPlatform.permissionPolicyReader = secondReader
 
     var database: GatewayDatabase? = try GatewayDatabase(path: path)
-    _ = try #require(database).permissionStore(counter: counter)
+    _ = database!.permissionStore(counter: counter)
     let observed = try await exerciseSharedLookups(
-      database: #require(database), firstPlatform: firstPlatform, secondPlatform: secondPlatform,
+      database: database!, firstPlatform: firstPlatform, secondPlatform: secondPlatform,
       firstReader: firstReader)
 
     #expect(await eventually { observed.wrapper == nil })
-    #expect(observed.database != nil)
-    #expect(observed.service != nil)
-    #expect(observed.coordinator != nil)
+    let databaseStillOwnsState =
+      observed.database != nil && observed.service != nil && observed.coordinator != nil
+    #expect(databaseStillOwnsState)
     var retainedAuthority: GatewayPermissionRuntime? = try await exerciseRecreatedWrapper(
-      database: #require(database), platform: secondPlatform, firstReader: firstReader,
+      database: database!, platform: secondPlatform, firstReader: firstReader,
       observed: observed)
 
     database = nil
+    let authorityKeepsDatabaseAlive = withExtendedLifetime(retainedAuthority) {
+      retainedAuthority != nil && observed.database != nil
+        && retainedAuthority?.service === observed.service
+        && retainedAuthority?.coordinator === observed.coordinator
+    }
+    #expect(authorityKeepsDatabaseAlive)
+    retainedAuthority = nil
     #expect(
       await eventually {
         observed.database == nil && observed.service == nil && observed.coordinator == nil

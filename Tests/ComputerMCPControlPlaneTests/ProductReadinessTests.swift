@@ -102,7 +102,8 @@ final class ProductReadinessTests {
         tunnelProfileID: "production",
         profileID: .cloudflareObserve,
         capabilityID: "system.time",
-        decision: .allowed
+        decision: .allowed,
+        errorDetails: .object(["tool_result": .string("success")])
       )
     ]
 
@@ -149,7 +150,8 @@ final class ProductReadinessTests {
         caller: .cloudflareTunnel,
         principalDigest: principal, tunnelInstanceID: "cloudflare", tunnelProfileID: "production",
         profileID: profile,
-        capabilityID: capability, decision: .allowed)
+        capabilityID: capability, decision: .allowed,
+        errorDetails: .object(["tool_result": .string("success")]))
     }
     for principal in [nil, "old-token", "revoked-grant"] as [String?] {
       input.auditEvents = [event(principal)]
@@ -176,6 +178,47 @@ final class ProductReadinessTests {
     input.auditEvents = [event("live-grant", profile: .cloudflareOperate)]
     #expect(
       ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input).verifiedRequest == nil)
+  }
+
+  @Test func cloudflareVerificationRequiresSuccessfulCurrentToolExecution() throws {
+    var input = baseInput()
+    input.cloudflareTunnels = [try readyCloudflareTunnel(accessTokenPresent: true)]
+    func event(
+      caller: GatewayCallerKind = .cloudflareTunnel, principal: String = "current-credential",
+      tunnel: String = "cloudflare", name: String = "production",
+      profile: GatewayProfileID = .cloudflareObserve, time: Date,
+      capability: String = "system.time", decision: AuditDecision = .allowed,
+      details: JSONValue? = .object(["tool_result": .string("success")])
+    ) -> AuditEvent {
+      AuditEvent(
+        occurredAt: time, requestID: "request", caller: caller, principalDigest: principal,
+        tunnelInstanceID: tunnel, tunnelProfileID: name, profileID: profile,
+        capabilityID: capability, decision: decision, errorDetails: details)
+    }
+    let current = startedAt.addingTimeInterval(1)
+    let unrelated = [
+      event(caller: .secureTunnel, time: current),
+      event(principal: "old-credential", time: current),
+      event(tunnel: "other", time: current),
+      event(name: "other", time: current),
+      event(profile: .cloudflareOperate, time: current),
+      event(time: startedAt.addingTimeInterval(-1)),
+      event(time: current, capability: "oauth.tokens_issued"),
+      event(time: current, decision: .denied),
+      event(time: current, decision: .failed),
+      event(time: current, details: nil),
+      event(time: current, details: .object([:])),
+      event(time: current, details: .object(["tool_result": .string("failure")])),
+    ]
+    for candidate in unrelated {
+      input.auditEvents = [candidate]
+      #expect(
+        ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input).verifiedRequest
+          == nil)
+    }
+    input.auditEvents = [event(time: current)]
+    #expect(
+      ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input).status == .verified)
   }
 
   private func baseInput() -> ProductReadinessInput {

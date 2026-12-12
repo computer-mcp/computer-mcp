@@ -1,0 +1,225 @@
+import ComputerMCPConfiguration
+import ComputerMCPCore
+import ComputerMCPDownstream
+import ComputerMCPPersistence
+import ComputerMCPPlatform
+import ComputerMCPProcess
+import ComputerMCPTestSupport
+import ComputerMCPTunnels
+import Foundation
+import Testing
+
+@testable import ComputerMCPControlPlane
+@testable import ComputerMCPGateway
+
+#if os(macOS)
+  import ComputerMCPDarwinTestSupport
+#endif
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#elseif canImport(Musl)
+  import Musl
+#endif
+
+@Suite(.nativeIntegration, .serialized, .timeLimit(.minutes(1)))
+struct CloudflareQuickControlPlaneTests {
+  @Test func startStopRestartInvalidatesOldAuthorityAndNeverPersistsDesiredState() async throws {
+    let fixture = try QuickControlFixture()
+    defer { fixture.remove() }
+    do {
+      let first = try await fixture.service.startCloudflareQuickTunnel(
+        gatewayService: fixture.gateway, customPath: fixture.executable.path)
+      let firstToken = try await fixture.service.cloudflareQuickAccessToken(id: first.id)
+      #expect(!firstToken.isEmpty)
+      #expect(first.profileID == .cloudflareObserve)
+      #expect(first.publicURL.absoluteString == "https://fixture.trycloudflare.com")
+      #expect(first.mcpURL.absoluteString == "https://fixture.trycloudflare.com/mcp")
+      #expect(await fixture.service.cloudflareQuickConnection() == first)
+      #expect(await fixture.service.quickRuntime?.origin.boundPort() != nil)
+      #expect(try await fixture.service.desiredCloudflareProfileIDs().isEmpty)
+      await #expect(throws: (any Error).self) {
+        try await fixture.service.startCloudflareQuickTunnel(
+          gatewayService: fixture.gateway, customPath: fixture.executable.path)
+      }
+      await fixture.service.stopCloudflareQuickTunnel()
+      #expect(await fixture.service.cloudflareQuickConnection() == nil)
+      #expect(await fixture.service.quickRuntime?.origin.boundPort() == nil)
+      await #expect(throws: (any Error).self) {
+        try await fixture.service.cloudflareQuickAccessToken(id: first.id)
+      }
+      #expect(try await fixture.service.desiredCloudflareProfileIDs().isEmpty)
+      let second = try await fixture.service.startCloudflareQuickTunnel(
+        gatewayService: fixture.gateway, customPath: fixture.executable.path)
+      #expect(second.id != first.id)
+      #expect(try await fixture.service.cloudflareQuickAccessToken(id: second.id) != firstToken)
+      await #expect(throws: (any Error).self) {
+        try await fixture.service.cloudflareQuickAccessToken(id: first.id)
+      }
+      await fixture.service.stopCloudflareQuickTunnel()
+      await fixture.service.stopCloudflareQuickTunnel()
+      #expect(await fixture.service.cloudflareQuickConnection() == nil)
+      #expect(await fixture.service.quickRuntime?.origin.boundPort() == nil)
+      #expect(try await fixture.service.desiredCloudflareProfileIDs().isEmpty)
+    } catch {
+      await fixture.service.stopCloudflareQuickTunnel()
+      throw error
+    }
+  }
+
+  @Test func rejectsLocalAuthorityAndFailedProcessWithoutPublishing() async throws {
+    let fixture = try QuickControlFixture()
+    defer { fixture.remove() }
+    await #expect(throws: (any Error).self) {
+      try await fixture.service.startCloudflareQuickTunnel(
+        gatewayService: fixture.gateway, profileID: .localAdmin, customPath: fixture.executable.path
+      )
+    }
+    await #expect(throws: (any Error).self) {
+      try await fixture.service.startCloudflareQuickTunnel(
+        gatewayService: fixture.gateway, profileID: .chatGPTObserve,
+        customPath: fixture.executable.path)
+    }
+    let failed = fixture.root.appendingPathComponent("failed-cloudflared")
+    try fixture.writeExecutable(
+      "if [ \"$1\" = version ]; then echo 'cloudflared version 2026.12.0'; exit 0; fi\nexit 9",
+      at: failed)
+    await #expect(throws: (any Error).self) {
+      try await fixture.service.startCloudflareQuickTunnel(
+        gatewayService: fixture.gateway, customPath: failed.path)
+    }
+    #expect(await fixture.service.cloudflareQuickConnection() == nil)
+    #expect(await fixture.service.quickRuntime?.origin.boundPort() == nil)
+    #expect(try await fixture.service.desiredCloudflareProfileIDs().isEmpty)
+    await fixture.service.stopCloudflareQuickTunnel()
+  }
+}
+
+private final class QuickControlFixture {
+  let root: URL
+  let executable: URL
+  let service: AppControlPlaneService
+  let gateway: AppGatewayService
+
+  init() throws {
+    root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+      .appendingPathComponent(".build/q-" + String(UUID().uuidString.prefix(8)))
+    executable = root.appendingPathComponent("cloudflared")
+    let directories = AppControlPlaneServiceDirectories(
+      applicationSupport: root.appendingPathComponent("support"),
+      logs: root.appendingPathComponent("logs"))
+    try directories.prepare()
+    try Self.writeExecutable(
+      """
+      if [ "$1" = version ]; then echo 'cloudflared version 2026.12.0'; exit 0; fi
+      echo '| https://fixture.trycloudflare.com |'
+      echo 'INF Registered tunnel connection connIndex=0'
+      trap 'exit 0' TERM INT
+      while :; do sleep 1; done
+      """, at: executable)
+    let database = try GatewayDatabase(path: directories.database.path)
+    let manifest = GatewayConfiguration()
+    try Data(manifest.exportedTOML().utf8).write(to: directories.manifest)
+    let platform = PlatformServices(
+      launcher: testExecutionLauncher(), projectGrants: QuickUnusedPlatform(),
+      pluginDirectories: QuickUnusedPlatform(), applications: TestApplicationBundleLocator(),
+      toolProviders: QuickUnusedPlatform(), managementToolNames: [],
+      executableSearchDirectories: [],
+      gitExecutable: "git", fileChanges: { _ in QuickMonitor() },
+      permissionPolicyReader: TestManagedPolicyReader())
+    try database.bootstrapPermissionProfiles(
+      GatewayProfileID.builtIns.map { manifest.profileGrant(for: $0) },
+      declarations: manifest.profiles.map(\.grant))
+    let runtime = try database.permissionRuntime(platform: platform)
+    let owner = try GatewayPermissionOwner(
+      context: .init(
+        caller: .localApp, profileID: .localAdmin, trustedPrincipalID: "fixture-owner"),
+      validate: {})
+    let permissions = PermissionControlService(service: runtime.service, owner: { owner })
+    let loader = GatewayManifestConfigurationLoader(
+      database: database, applications: TestApplicationBundleLocator())
+    let store = try AtomicManifestStore(
+      manifestURL: directories.manifest, database: database, loader: loader)
+    let secrets = QuickSecrets()
+    service = AppControlPlaneService(
+      directories: directories, database: database, permissionControl: permissions,
+      manifestStore: store, defaultManifest: try manifest.exportedTOML(), secretStore: secrets,
+      openAITunnelSupervisor: OpenAITunnelSupervisor(
+        launcher: testExecutionLauncher(), secretStore: secrets, executableSearchDirectories: [],
+        proxyResolver: FixedOpenAITunnelHTTPProxyResolver()),
+      launchAtLoginController: QuickUnusedPlatform(),
+      computerUsePermissionReader: FixedComputerUsePermissionReader(), platform: platform)
+    gateway = AppGatewayService(
+      controlPlane: service,
+      socketConfiguration: .init(socketURL: root.appendingPathComponent("g.sock")))
+  }
+
+  static func writeExecutable(_ script: String, at url: URL) throws {
+    try Data("#!/bin/sh\n\(script)\n".utf8).write(to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+  }
+  func writeExecutable(_ script: String, at url: URL) throws {
+    try Self.writeExecutable(script, at: url)
+  }
+  func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+private enum QuickFixtureFailure: Error { case unused }
+private actor QuickSecrets: SecretStore {
+  private var values: [String: String] = [:]
+  func setAsynchronously(_ secret: String, for reference: SecretReference) {
+    values[reference.account] = secret
+  }
+  func valueAsynchronously(
+    for reference: SecretReference, authenticationUI: KeychainAuthenticationUI
+  ) -> String? { values[reference.account] }
+  func containsAsynchronously(
+    _ reference: SecretReference, authenticationUI: KeychainAuthenticationUI
+  ) -> Bool { values[reference.account] != nil }
+  func deleteAsynchronously(_ reference: SecretReference) {
+    values.removeValue(forKey: reference.account)
+  }
+}
+private final class QuickMonitor: FileChangeMonitor, Sendable {
+  let changes: AsyncStream<Void>
+  private let continuation: AsyncStream<Void>.Continuation
+  init() { (changes, continuation) = AsyncStream.makeStream() }
+  func close() async { continuation.finish() }
+}
+
+private struct QuickUnusedPlatform: ProjectBookmarkServicing, PluginArchiveDirectoryFactory,
+  GatewayToolProviderFactory, LaunchAtLoginControlling
+{
+  func registerFolder(at url: URL, displayName: String?) throws -> ComputerMCPCore.RegisteredProject
+  {
+    throw QuickFixtureFailure.unused
+  }
+  func resolve(_ project: ComputerMCPCore.RegisteredProject) throws -> ResolvedProjectAccess {
+    throw ProjectBookmarkError.bookmarkResolutionFailed(projectID: project.id)
+  }
+  func create(at url: URL) throws -> any PluginArchiveStagingDirectory {
+    throw QuickFixtureFailure.unused
+  }
+  func recover(_ identity: PluginDirectoryIdentity) throws -> any PluginArchiveStagingDirectory {
+    throw QuickFixtureFailure.unused
+  }
+  func identity(url: URL, status: stat, descriptor: Int32) throws -> PluginDirectoryIdentity {
+    throw QuickFixtureFailure.unused
+  }
+  func matches(_ identity: PluginDirectoryIdentity, status: stat, descriptor: Int32) throws -> Bool
+  { throw QuickFixtureFailure.unused }
+  func renameExclusively(
+    from source: String, in sourceDirectory: Int32, to destination: String,
+    in destinationDirectory: Int32
+  ) throws { throw QuickFixtureFailure.unused }
+  func makeProviders(
+    configuration: GatewayConfiguration, commandRunner: any CommandRunning,
+    processManager: any ProcessManaging, shellManager: any ShellManaging,
+    mcpClient: any DownstreamMCPClient, hostContext: MCPHostContext
+  ) -> GatewayToolRegistry {
+    .init(providers: { [] }, downstreamPolicy: { _, _ in throw QuickFixtureFailure.unused })
+  }
+  func state() -> LaunchAtLoginState { .unavailable }
+  func setEnabled(_ enabled: Bool) throws { throw QuickFixtureFailure.unused }
+}

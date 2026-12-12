@@ -223,17 +223,13 @@ extension ProjectToolProvider {
     ])
   }
 
-  internal func projectRecentFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxResults = optionalInt("max_results", in: object) ?? 25
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 10_000
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 500)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 100_000)
-
-    let root = configuration.projectDirectory.standardizedFileURL
-    let keys: [URLResourceKey] = [
-      .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey,
-    ]
+  private func enumerateProjectEntries(
+    at root: URL,
+    keys: [URLResourceKey],
+    includeHidden: Bool,
+    maxScanEntries: Int,
+    visit: (URL, URLResourceValues?) throws -> Void
+  ) rethrows -> (scannedCount: Int, scanTruncated: Bool, scanError: String?) {
     var options: FileManager.DirectoryEnumerationOptions = []
     if !includeHidden {
       options.insert(.skipsHiddenFiles)
@@ -242,7 +238,6 @@ extension ProjectToolProvider {
     var scannedCount = 0
     var scanTruncated = false
     var scanError: String?
-    var files: [FileInfo] = []
 
     if let enumerator = FileManager.default.enumerator(
       at: root,
@@ -263,15 +258,32 @@ extension ProjectToolProvider {
 
         scannedCount += 1
         let values = try? url.resourceValues(forKeys: Set(keys))
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
-          continue
-        }
+        try visit(url, values)
+      }
+    }
+    return (scannedCount, scanTruncated, scanError)
+  }
 
-        let resolved = try projectScope.resolvedProjectURL(url.path)
-        let info = try projectScope.fileInfo(url: resolved)
-        if info.type == "file" {
-          files.append(info)
-        }
+  internal func projectRecentFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
+    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
+    let maxResults = optionalInt("max_results", in: object) ?? 25
+    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 10_000
+    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 500)
+    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 100_000)
+
+    let root = configuration.projectDirectory.standardizedFileURL
+    let keys: [URLResourceKey] = [
+      .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey,
+    ]
+    var files: [FileInfo] = []
+    let (scannedCount, scanTruncated, scanError) = try enumerateProjectEntries(
+      at: root, keys: keys, includeHidden: includeHidden, maxScanEntries: maxScanEntries
+    ) { url, values in
+      guard values?.isRegularFile == true, values?.isSymbolicLink != true else { return }
+      let resolved = try projectScope.resolvedProjectURL(url.path)
+      let info = try projectScope.fileInfo(url: resolved)
+      if info.type == "file" {
+        files.append(info)
       }
     }
 
@@ -679,58 +691,29 @@ extension ProjectToolProvider {
 
     let root = configuration.projectDirectory.standardizedFileURL
     let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
-    var options: FileManager.DirectoryEnumerationOptions = []
-    if !includeHidden {
-      options.insert(.skipsHiddenFiles)
-    }
-
-    var scannedCount = 0
     var regularFileCount = 0
     var totalSizeBytes: Int64 = 0
-    var scanTruncated = false
-    var scanError: String?
     var groups: [String: ProjectFileTypeSummary] = [:]
+    let (scannedCount, scanTruncated, scanError) = enumerateProjectEntries(
+      at: root, keys: keys, includeHidden: includeHidden, maxScanEntries: maxScanEntries
+    ) { url, values in
+      guard values?.isRegularFile == true, values?.isSymbolicLink != true else { return }
+      let extensionName = url.pathExtension.lowercased()
+      let sizeBytes = Int64(values?.fileSize ?? 0)
+      totalSizeBytes += sizeBytes
+      regularFileCount += 1
 
-    if let enumerator = FileManager.default.enumerator(
-      at: root,
-      includingPropertiesForKeys: keys,
-      options: options,
-      errorHandler: { url, error in
-        if scanError == nil {
-          scanError = "\(url.path): \(error.localizedDescription)"
-        }
-        return true
-      }
-    ) {
-      for case let url as URL in enumerator {
-        if scannedCount >= maxScanEntries {
-          scanTruncated = true
-          break
-        }
-
-        scannedCount += 1
-        let values = try? url.resourceValues(forKeys: Set(keys))
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
-          continue
-        }
-
-        let extensionName = url.pathExtension.lowercased()
-        let sizeBytes = Int64(values?.fileSize ?? 0)
-        totalSizeBytes += sizeBytes
-        regularFileCount += 1
-
-        var summary =
-          groups[extensionName]
-          ?? ProjectFileTypeSummary(
-            extensionName: extensionName,
-            displayName: extensionName.isEmpty ? "[none]" : ".\(extensionName)",
-            fileCount: 0,
-            sizeBytes: 0
-          )
-        summary.fileCount += 1
-        summary.sizeBytes += sizeBytes
-        groups[extensionName] = summary
-      }
+      var summary =
+        groups[extensionName]
+        ?? ProjectFileTypeSummary(
+          extensionName: extensionName,
+          displayName: extensionName.isEmpty ? "[none]" : ".\(extensionName)",
+          fileCount: 0,
+          sizeBytes: 0
+        )
+      summary.fileCount += 1
+      summary.sizeBytes += sizeBytes
+      groups[extensionName] = summary
     }
 
     let summaries = groups.values.sorted { lhs, rhs in
@@ -777,48 +760,19 @@ extension ProjectToolProvider {
     let keys: [URLResourceKey] = [
       .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
     ]
-    var options: FileManager.DirectoryEnumerationOptions = []
-    if !includeHidden {
-      options.insert(.skipsHiddenFiles)
-    }
-
-    var scannedCount = 0
     var regularFileCount = 0
     var totalSizeBytes: Int64 = 0
-    var scanTruncated = false
-    var scanError: String?
     var files: [FileInfo] = []
-
-    if let enumerator = FileManager.default.enumerator(
-      at: root,
-      includingPropertiesForKeys: keys,
-      options: options,
-      errorHandler: { url, error in
-        if scanError == nil {
-          scanError = "\(url.path): \(error.localizedDescription)"
-        }
-        return true
-      }
-    ) {
-      for case let url as URL in enumerator {
-        if scannedCount >= maxScanEntries {
-          scanTruncated = true
-          break
-        }
-
-        scannedCount += 1
-        let values = try? url.resourceValues(forKeys: Set(keys))
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
-          continue
-        }
-
-        let resolved = try projectScope.resolvedProjectURL(url.path)
-        let info = try projectScope.fileInfo(url: resolved)
-        if info.type == "file" {
-          regularFileCount += 1
-          totalSizeBytes += info.size ?? 0
-          files.append(info)
-        }
+    let (scannedCount, scanTruncated, scanError) = try enumerateProjectEntries(
+      at: root, keys: keys, includeHidden: includeHidden, maxScanEntries: maxScanEntries
+    ) { url, values in
+      guard values?.isRegularFile == true, values?.isSymbolicLink != true else { return }
+      let resolved = try projectScope.resolvedProjectURL(url.path)
+      let info = try projectScope.fileInfo(url: resolved)
+      if info.type == "file" {
+        regularFileCount += 1
+        totalSizeBytes += info.size ?? 0
+        files.append(info)
       }
     }
 
@@ -864,63 +818,34 @@ extension ProjectToolProvider {
 
     let root = configuration.projectDirectory.standardizedFileURL
     let keys: [URLResourceKey] = [.isSymbolicLinkKey]
-    var options: FileManager.DirectoryEnumerationOptions = []
-    if !includeHidden {
-      options.insert(.skipsHiddenFiles)
-    }
-
-    var scannedCount = 0
-    var scanTruncated = false
-    var scanError: String?
     var symlinks: [ProjectSymlinkInfo] = []
+    let (scannedCount, scanTruncated, scanError) = try enumerateProjectEntries(
+      at: root, keys: keys, includeHidden: includeHidden, maxScanEntries: maxScanEntries
+    ) { url, values in
+      guard values?.isSymbolicLink == true else { return }
+      let linkURL = try projectScope.resolvedProjectURLPreservingFinalSymlink(url.path)
+      let destination =
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: linkURL.path)) ?? ""
+      let targetURL =
+        destination.hasPrefix("/")
+        ? URL(fileURLWithPath: destination)
+        : linkURL.deletingLastPathComponent().appendingPathComponent(destination)
+      var targetIsDirectory = ObjCBool(false)
+      let targetExists = FileManager.default.fileExists(
+        atPath: targetURL.path,
+        isDirectory: &targetIsDirectory
+      )
 
-    if let enumerator = FileManager.default.enumerator(
-      at: root,
-      includingPropertiesForKeys: keys,
-      options: options,
-      errorHandler: { url, error in
-        if scanError == nil {
-          scanError = "\(url.path): \(error.localizedDescription)"
-        }
-        return true
-      }
-    ) {
-      for case let url as URL in enumerator {
-        if scannedCount >= maxScanEntries {
-          scanTruncated = true
-          break
-        }
-
-        scannedCount += 1
-        let values = try? url.resourceValues(forKeys: Set(keys))
-        guard values?.isSymbolicLink == true else {
-          continue
-        }
-
-        let linkURL = try projectScope.resolvedProjectURLPreservingFinalSymlink(url.path)
-        let destination =
-          (try? FileManager.default.destinationOfSymbolicLink(atPath: linkURL.path)) ?? ""
-        let targetURL =
-          destination.hasPrefix("/")
-          ? URL(fileURLWithPath: destination)
-          : linkURL.deletingLastPathComponent().appendingPathComponent(destination)
-        var targetIsDirectory = ObjCBool(false)
-        let targetExists = FileManager.default.fileExists(
-          atPath: targetURL.path,
-          isDirectory: &targetIsDirectory
-        )
-
-        symlinks.append(
-          ProjectSymlinkInfo(
-            path: linkURL.path,
-            projectRelativePath: projectScope.projectRelativePathPreservingSymlinks(linkURL),
-            destination: destination,
-            targetAbsolutePath: targetURL.standardizedFileURL.path,
-            targetExists: targetExists,
-            targetIsDirectory: targetExists && targetIsDirectory.boolValue,
-            targetProjectContained: projectScope.isProjectContained(targetURL)
-          ))
-      }
+      symlinks.append(
+        ProjectSymlinkInfo(
+          path: linkURL.path,
+          projectRelativePath: projectScope.projectRelativePathPreservingSymlinks(linkURL),
+          destination: destination,
+          targetAbsolutePath: targetURL.standardizedFileURL.path,
+          targetExists: targetExists,
+          targetIsDirectory: targetExists && targetIsDirectory.boolValue,
+          targetProjectContained: projectScope.isProjectContained(targetURL)
+        ))
     }
 
     symlinks.sort {
@@ -961,44 +886,15 @@ extension ProjectToolProvider {
     let keys: [URLResourceKey] = [
       .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
     ]
-    var options: FileManager.DirectoryEnumerationOptions = []
-    if !includeHidden {
-      options.insert(.skipsHiddenFiles)
-    }
-
-    var scannedCount = 0
     var executableFiles: [FileInfo] = []
-    var scanTruncated = false
-    var scanError: String?
-
-    if let enumerator = FileManager.default.enumerator(
-      at: root,
-      includingPropertiesForKeys: keys,
-      options: options,
-      errorHandler: { url, error in
-        if scanError == nil {
-          scanError = "\(url.path): \(error.localizedDescription)"
-        }
-        return true
-      }
-    ) {
-      for case let url as URL in enumerator {
-        if scannedCount >= maxScanEntries {
-          scanTruncated = true
-          break
-        }
-
-        scannedCount += 1
-        let values = try? url.resourceValues(forKeys: Set(keys))
-        guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
-          continue
-        }
-
-        let resolved = try projectScope.resolvedProjectURL(url.path)
-        let info = try projectScope.fileInfo(url: resolved)
-        if info.type == "file" && info.isExecutable {
-          executableFiles.append(info)
-        }
+    let (scannedCount, scanTruncated, scanError) = try enumerateProjectEntries(
+      at: root, keys: keys, includeHidden: includeHidden, maxScanEntries: maxScanEntries
+    ) { url, values in
+      guard values?.isRegularFile == true, values?.isSymbolicLink != true else { return }
+      let resolved = try projectScope.resolvedProjectURL(url.path)
+      let info = try projectScope.fileInfo(url: resolved)
+      if info.type == "file" && info.isExecutable {
+        executableFiles.append(info)
       }
     }
 
@@ -1187,128 +1083,108 @@ extension ProjectToolProvider {
     ])
   }
 
-  internal func projectDependencyFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
+  private func projectFileScan(
+    _ object: [String: JSONValue],
+    defaultIncludeHidden: Bool = false,
+    defaultMaxDepth: Int = 8,
+    resultLimits: (defaultValue: Int, upperBound: Int) = (200, 5_000)
+  ) throws -> ProjectFileScan {
     let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 6
-    let maxResults = optionalInt("max_results", in: object) ?? 200
+    let includeHidden = try optionalBool("include_hidden", in: object) ?? defaultIncludeHidden
+    return try validatedProjectFileScan(
+      object, path: path, includeHidden: includeHidden, defaultMaxDepth: defaultMaxDepth,
+      resultLimits: resultLimits
+    )
+  }
+
+  private func validatedProjectFileScan(
+    _ object: [String: JSONValue],
+    path: String,
+    includeHidden: Bool,
+    defaultMaxDepth: Int,
+    resultLimits: (defaultValue: Int, upperBound: Int)
+  ) throws -> ProjectFileScan {
+    let maxDepth = optionalInt("max_depth", in: object) ?? defaultMaxDepth
+    let maxResults = optionalInt("max_results", in: object) ?? resultLimits.defaultValue
     let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
     try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
+    try validateBoundedPositive(
+      maxResults, name: "max_results", upperBound: resultLimits.upperBound)
     try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
 
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var dependencyFiles: [ProjectDependencyFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
+    return ProjectFileScan(
+      root: try projectScope.resolvedProjectURL(path),
+      includeHidden: includeHidden,
+      maxDepth: maxDepth,
+      maxResults: maxResults,
+      maxScanEntries: maxScanEntries
+    )
+  }
 
-    if rootInfo.type == "directory" {
-      try collectProjectDependencyFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        dependencyFiles: &dependencyFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if let descriptor = dependencyFileDescriptor(for: root.lastPathComponent) {
-      dependencyFiles.append(
-        ProjectDependencyFileInfo(
-          info: rootInfo,
-          ecosystem: descriptor.ecosystem,
-          role: descriptor.role
-        ))
-    }
-
-    dependencyFiles.sort {
+  private func projectFileResult<File: ProjectInventoryFile>(
+    _ inventory: ProjectFileInventory<File>,
+    operation: String,
+    countKey: String,
+    metadata: [String: JSONValue] = [:],
+    sortedBy: (File, File) -> Bool = {
       $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
         == .orderedAscending
     }
+  ) -> JSONValue {
+    let scan = inventory.scan
+    let files = inventory.files.sorted(by: sortedBy)
+    var result: [String: JSONValue] = [
+      "operation": .string(operation),
+      "path": .string(scan.root.path),
+      "project_relative_path": .string(projectScope.projectRelativePath(scan.root)),
+      "include_hidden": .bool(scan.includeHidden),
+      "max_depth": .integer(Int64(scan.maxDepth)),
+      "max_results": .integer(Int64(scan.maxResults)),
+      "max_scan_entries": .integer(Int64(scan.maxScanEntries)),
+      "scanned_entry_count": .integer(Int64(inventory.scannedEntries)),
+      countKey: .integer(Int64(files.count)),
+      "returned_count": .integer(Int64(files.count)),
+      "scan_truncated": .bool(inventory.scanTruncated),
+      "result_truncated": .bool(inventory.resultTruncated),
+      "truncated": .bool(inventory.scanTruncated || inventory.resultTruncated),
+      "files": .array(files.map(\.json)),
+    ]
+    result.merge(metadata) { current, _ in current }
+    return .object(result)
+  }
 
-    return .object([
-      "operation": .string("project.dependency_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "dependency_file_count": .integer(Int64(dependencyFiles.count)),
-      "returned_count": .integer(Int64(dependencyFiles.count)),
-      "catalog_count": .integer(Int64(Self.dependencyFileDescriptors.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(dependencyFiles.map(\.json)),
-    ])
+  internal func projectDependencyFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
+    let scan = try projectFileScan(object, defaultMaxDepth: 6)
+    let inventory = try collectProjectDependencyFiles(scan, forProjectRoots: false)
+    return projectFileResult(
+      inventory, operation: "project.dependency_files", countKey: "dependency_file_count",
+      metadata: ["catalog_count": .integer(Int64(Self.dependencyFileDescriptors.count))]
+    )
   }
 
   internal func projectRoots(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 6
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var dependencyFiles: [ProjectDependencyFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var dependencyResultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectRootDependencyFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults * 10,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        dependencyFiles: &dependencyFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &dependencyResultTruncated
-      )
-    } else if let descriptor = dependencyFileDescriptor(for: root.lastPathComponent) {
-      dependencyFiles.append(
-        ProjectDependencyFileInfo(
-          info: rootInfo,
-          ecosystem: descriptor.ecosystem,
-          role: descriptor.role
-        ))
-    }
-
-    let projectRoots = groupedProjectRoots(from: dependencyFiles)
-    let resultTruncated = projectRoots.count > maxResults
-    let returnedRoots = resultTruncated ? Array(projectRoots.prefix(maxResults)) : projectRoots
+    let scan = try projectFileScan(object, defaultMaxDepth: 6)
+    let inventory = try collectProjectDependencyFiles(scan, forProjectRoots: true)
+    let projectRoots = groupedProjectRoots(from: inventory.files)
+    let resultTruncated = projectRoots.count > scan.maxResults
+    let returnedRoots = resultTruncated ? Array(projectRoots.prefix(scan.maxResults)) : projectRoots
 
     return .object([
       "operation": .string("project.project_roots"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "dependency_file_count": .integer(Int64(dependencyFiles.count)),
+      "path": .string(scan.root.path),
+      "project_relative_path": .string(projectScope.projectRelativePath(scan.root)),
+      "include_hidden": .bool(scan.includeHidden),
+      "max_depth": .integer(Int64(scan.maxDepth)),
+      "max_results": .integer(Int64(scan.maxResults)),
+      "max_scan_entries": .integer(Int64(scan.maxScanEntries)),
+      "scanned_entry_count": .integer(Int64(inventory.scannedEntries)),
+      "dependency_file_count": .integer(Int64(inventory.files.count)),
       "project_root_count": .integer(Int64(projectRoots.count)),
       "returned_count": .integer(Int64(returnedRoots.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "dependency_result_truncated": .bool(dependencyResultTruncated),
+      "scan_truncated": .bool(inventory.scanTruncated),
+      "dependency_result_truncated": .bool(inventory.resultTruncated),
       "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || dependencyResultTruncated || resultTruncated),
+      "truncated": .bool(inventory.scanTruncated || inventory.resultTruncated || resultTruncated),
       "project_roots": .array(returnedRoots.map(\.json)),
     ])
   }
@@ -1316,107 +1192,18 @@ extension ProjectToolProvider {
   internal func projectDocumentationFiles(arguments object: [String: JSONValue]) throws
     -> JSONValue
   {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 6
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var documentationFiles: [ProjectDocumentationFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectDocumentationFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        documentationFiles: &documentationFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if let descriptor = documentationDescriptor(for: rootInfo.projectRelativePath) {
-      documentationFiles.append(
-        ProjectDocumentationFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          source: descriptor.source
-        ))
-    }
-
-    documentationFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.documentation_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "documentation_file_count": .integer(Int64(documentationFiles.count)),
-      "returned_count": .integer(Int64(documentationFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(documentationFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, defaultMaxDepth: 6)
+    return try projectFileResult(
+      collectProjectDocumentationFiles(scan),
+      operation: "project.documentation_files", countKey: "documentation_file_count"
+    )
   }
 
   internal func projectAgentFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? true
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 100
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var agentFiles: [ProjectAgentFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectAgentFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        agentFiles: &agentFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if let descriptor = agentFileDescriptor(for: rootInfo.projectRelativePath) {
-      agentFiles.append(
-        ProjectAgentFileInfo(
-          info: rootInfo,
-          kind: descriptor.kind,
-          source: descriptor.source
-        ))
-    }
-
-    agentFiles.sort {
+    let scan = try projectFileScan(object, defaultIncludeHidden: true, resultLimits: (100, 5_000))
+    return try projectFileResult(
+      collectProjectAgentFiles(scan), operation: "project.agent_files", countKey: "agent_file_count"
+    ) {
       if $0.scopeProjectRelativePath != $1.scopeProjectRelativePath {
         return $0.scopeProjectRelativePath.localizedStandardCompare($1.scopeProjectRelativePath)
           == .orderedAscending
@@ -1424,23 +1211,6 @@ extension ProjectToolProvider {
       return $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
         == .orderedAscending
     }
-
-    return .object([
-      "operation": .string("project.agent_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "agent_file_count": .integer(Int64(agentFiles.count)),
-      "returned_count": .integer(Int64(agentFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(agentFiles.map(\.json)),
-    ])
   }
 
   internal func projectInstructions(arguments object: [String: JSONValue]) throws -> JSONValue {
@@ -1504,736 +1274,92 @@ extension ProjectToolProvider {
   }
 
   internal func projectTestFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var testFiles: [ProjectTestFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectTestFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        testFiles: &testFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = testFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      testFiles.append(
-        ProjectTestFileInfo(
-          info: rootInfo,
-          language: descriptor.language,
-          matchSource: descriptor.matchSource,
-          style: descriptor.style
-        ))
-    }
-
-    testFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.test_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "test_file_count": .integer(Int64(testFiles.count)),
-      "returned_count": .integer(Int64(testFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(testFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object)
+    return try projectFileResult(
+      collectProjectTestFiles(scan), operation: "project.test_files", countKey: "test_file_count"
+    )
   }
 
   internal func projectCIFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? true
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var ciFiles: [ProjectCIFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectCIFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        ciFiles: &ciFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = ciFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      ciFiles.append(
-        ProjectCIFileInfo(
-          info: rootInfo,
-          provider: descriptor.provider,
-          category: descriptor.category,
-          matchSource: descriptor.matchSource
-        ))
-    }
-
-    ciFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.ci_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "ci_file_count": .integer(Int64(ciFiles.count)),
-      "returned_count": .integer(Int64(ciFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(ciFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, defaultIncludeHidden: true)
+    return try projectFileResult(
+      collectProjectCIFiles(scan), operation: "project.ci_files", countKey: "ci_file_count"
+    )
   }
 
   internal func projectInfraFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var infraFiles: [ProjectInfraFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectInfraFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        infraFiles: &infraFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = infraFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      infraFiles.append(
-        ProjectInfraFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          provider: descriptor.provider,
-          kind: descriptor.kind,
-          format: descriptor.format,
-          matchSource: descriptor.matchSource,
-          jsonReadable: descriptor.jsonReadable,
-          tomlReadable: descriptor.tomlReadable,
-          fileExtension: descriptor.fileExtension
-        ))
-    }
-
-    infraFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.infra_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "infra_file_count": .integer(Int64(infraFiles.count)),
-      "returned_count": .integer(Int64(infraFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(infraFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object)
+    return try projectFileResult(
+      collectProjectInfraFiles(scan), operation: "project.infra_files", countKey: "infra_file_count"
+    )
   }
 
   internal func projectConfigFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? true
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var configFiles: [ProjectConfigFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectConfigFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        configFiles: &configFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = configFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      configFiles.append(
-        ProjectConfigFileInfo(
-          info: rootInfo,
-          tool: descriptor.tool,
-          category: descriptor.category,
-          matchSource: descriptor.matchSource
-        ))
-    }
-
-    configFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.config_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "config_file_count": .integer(Int64(configFiles.count)),
-      "returned_count": .integer(Int64(configFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(configFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, defaultIncludeHidden: true)
+    return try projectFileResult(
+      collectProjectConfigFiles(scan), operation: "project.config_files",
+      countKey: "config_file_count"
+    )
   }
 
   internal func projectIgnoreFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? true
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 200
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 5_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var ignoreFiles: [ProjectIgnoreFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectIgnoreFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        ignoreFiles: &ignoreFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = ignoreFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      ignoreFiles.append(
-        ProjectIgnoreFileInfo(
-          info: rootInfo,
-          provider: descriptor.provider,
-          category: descriptor.category,
-          matchSource: descriptor.matchSource
-        ))
-    }
-
-    ignoreFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.ignore_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "ignore_file_count": .integer(Int64(ignoreFiles.count)),
-      "returned_count": .integer(Int64(ignoreFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(ignoreFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, defaultIncludeHidden: true)
+    return try projectFileResult(
+      collectProjectIgnoreFiles(scan), operation: "project.ignore_files",
+      countKey: "ignore_file_count"
+    )
   }
 
   internal func projectAssetFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 500
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 10_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var assetFiles: [ProjectAssetFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectAssetFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        assetFiles: &assetFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = assetFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      assetFiles.append(
-        ProjectAssetFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          subtype: descriptor.subtype,
-          fileExtension: descriptor.fileExtension
-        ))
-    }
-
-    assetFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.asset_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "asset_file_count": .integer(Int64(assetFiles.count)),
-      "returned_count": .integer(Int64(assetFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(assetFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, resultLimits: (500, 10_000))
+    return try projectFileResult(
+      collectProjectAssetFiles(scan), operation: "project.asset_files", countKey: "asset_file_count"
+    )
   }
 
   internal func projectArchiveFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 500
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 10_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var archiveFiles: [ProjectArchiveFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectArchiveFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        archiveFiles: &archiveFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = archiveFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      archiveFiles.append(
-        ProjectArchiveFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          format: descriptor.format,
-          fileExtension: descriptor.fileExtension,
-          listSupported: descriptor.listSupported
-        ))
-    }
-
-    archiveFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.archive_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "archive_file_count": .integer(Int64(archiveFiles.count)),
-      "returned_count": .integer(Int64(archiveFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(archiveFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, resultLimits: (500, 10_000))
+    return try projectFileResult(
+      collectProjectArchiveFiles(scan), operation: "project.archive_files",
+      countKey: "archive_file_count"
+    )
   }
 
   internal func projectLogFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 500
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 10_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var logFiles: [ProjectLogFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectLogFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        logFiles: &logFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = logFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      logFiles.append(
-        ProjectLogFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          kind: descriptor.kind,
-          matchSource: descriptor.matchSource,
-          fileExtension: descriptor.fileExtension
-        ))
-    }
-
-    logFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.log_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "log_file_count": .integer(Int64(logFiles.count)),
-      "returned_count": .integer(Int64(logFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(logFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, resultLimits: (500, 10_000))
+    return try projectFileResult(
+      collectProjectLogFiles(scan), operation: "project.log_files", countKey: "log_file_count"
+    )
   }
 
   internal func projectDataFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 500
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 10_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var dataFiles: [ProjectDataFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectDataFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        dataFiles: &dataFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = dataFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      dataFiles.append(
-        ProjectDataFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          format: descriptor.format,
-          matchSource: descriptor.matchSource,
-          textReadable: descriptor.textReadable,
-          jsonReadable: descriptor.jsonReadable,
-          jsonLinesReadable: descriptor.jsonLinesReadable,
-          fileExtension: descriptor.fileExtension
-        ))
-    }
-
-    dataFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.data_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "data_file_count": .integer(Int64(dataFiles.count)),
-      "returned_count": .integer(Int64(dataFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(dataFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, resultLimits: (500, 10_000))
+    return try projectFileResult(
+      collectProjectDataFiles(scan), operation: "project.data_files", countKey: "data_file_count"
+    )
   }
 
   internal func projectSchemaFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
-    let path = try optionalString("path", in: object) ?? "."
-    let includeHidden = try optionalBool("include_hidden", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 500
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 10_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var schemaFiles: [ProjectSchemaFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectSchemaFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        schemaFiles: &schemaFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = schemaFileDescriptor(for: rootInfo.projectRelativePath)
-    {
-      schemaFiles.append(
-        ProjectSchemaFileInfo(
-          info: rootInfo,
-          category: descriptor.category,
-          schemaKind: descriptor.schemaKind,
-          format: descriptor.format,
-          matchSource: descriptor.matchSource,
-          jsonReadable: descriptor.jsonReadable,
-          fileExtension: descriptor.fileExtension
-        ))
-    }
-
-    schemaFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.schema_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "schema_file_count": .integer(Int64(schemaFiles.count)),
-      "returned_count": .integer(Int64(schemaFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(schemaFiles.map(\.json)),
-    ])
+    let scan = try projectFileScan(object, resultLimits: (500, 10_000))
+    return try projectFileResult(
+      collectProjectSchemaFiles(scan), operation: "project.schema_files",
+      countKey: "schema_file_count"
+    )
   }
 
   internal func projectSourceFiles(arguments object: [String: JSONValue]) throws -> JSONValue {
     let path = try optionalString("path", in: object) ?? "."
     let includeHidden = try optionalBool("include_hidden", in: object) ?? false
     let includeTests = try optionalBool("include_tests", in: object) ?? false
-    let maxDepth = optionalInt("max_depth", in: object) ?? 8
-    let maxResults = optionalInt("max_results", in: object) ?? 500
-    let maxScanEntries = optionalInt("max_scan_entries", in: object) ?? 20_000
-    try validateNonNegative(maxDepth, name: "max_depth")
-    try validateBoundedPositive(maxResults, name: "max_results", upperBound: 10_000)
-    try validateBoundedPositive(maxScanEntries, name: "max_scan_entries", upperBound: 200_000)
-
-    let root = try projectScope.resolvedProjectURL(path)
-    let rootInfo = try projectScope.fileInfo(url: root)
-    var sourceFiles: [ProjectSourceFileInfo] = []
-    var scannedEntries = 0
-    var scanTruncated = false
-    var resultTruncated = false
-
-    if rootInfo.type == "directory" {
-      try collectProjectSourceFiles(
-        directory: root,
-        currentDepth: 0,
-        maxDepth: maxDepth,
-        includeHidden: includeHidden,
-        includeTests: includeTests,
-        maxResults: maxResults,
-        maxScanEntries: maxScanEntries,
-        scannedEntries: &scannedEntries,
-        sourceFiles: &sourceFiles,
-        scanTruncated: &scanTruncated,
-        resultTruncated: &resultTruncated
-      )
-    } else if rootInfo.type == "file",
-      let descriptor = sourceFileDescriptor(for: rootInfo.projectRelativePath),
-      includeTests || testFileDescriptor(for: rootInfo.projectRelativePath) == nil
-    {
-      sourceFiles.append(
-        ProjectSourceFileInfo(
-          info: rootInfo,
-          language: descriptor.language,
-          kind: descriptor.kind,
-          matchSource: descriptor.matchSource
-        ))
-    }
-
-    sourceFiles.sort {
-      $0.info.projectRelativePath.localizedStandardCompare($1.info.projectRelativePath)
-        == .orderedAscending
-    }
-
-    return .object([
-      "operation": .string("project.source_files"),
-      "path": .string(root.path),
-      "project_relative_path": .string(projectScope.projectRelativePath(root)),
-      "include_hidden": .bool(includeHidden),
-      "include_tests": .bool(includeTests),
-      "max_depth": .integer(Int64(maxDepth)),
-      "max_results": .integer(Int64(maxResults)),
-      "max_scan_entries": .integer(Int64(maxScanEntries)),
-      "scanned_entry_count": .integer(Int64(scannedEntries)),
-      "source_file_count": .integer(Int64(sourceFiles.count)),
-      "returned_count": .integer(Int64(sourceFiles.count)),
-      "scan_truncated": .bool(scanTruncated),
-      "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(scanTruncated || resultTruncated),
-      "files": .array(sourceFiles.map(\.json)),
-    ])
+    let scan = try validatedProjectFileScan(
+      object, path: path, includeHidden: includeHidden, defaultMaxDepth: 8,
+      resultLimits: (500, 10_000)
+    )
+    return try projectFileResult(
+      collectProjectSourceFiles(scan, includeTests: includeTests),
+      operation: "project.source_files", countKey: "source_file_count",
+      metadata: ["include_tests": .bool(includeTests)]
+    )
   }
 
   internal func projectOutline(arguments object: [String: JSONValue]) throws -> JSONValue {

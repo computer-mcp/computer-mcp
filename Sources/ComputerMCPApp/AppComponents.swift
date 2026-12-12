@@ -23,6 +23,12 @@ struct SettingsPage<Content: View>: View {
   }
 }
 
+extension AppLocalization {
+  static func text(_ key: String) -> Text {
+    .init(LocalizedStringKey(key), bundle: resourceBundle)
+  }
+}
+
 struct SettingsGroup<Content: View>: View {
   let title: String?
   let footer: String?
@@ -39,12 +45,12 @@ struct SettingsGroup<Content: View>: View {
       content
     } header: {
       if let title {
-        Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle)
+        AppLocalization.text(title)
           .font(.headline)
       }
     } footer: {
       if let footer {
-        Text(LocalizedStringKey(footer), bundle: AppLocalization.resourceBundle)
+        AppLocalization.text(footer)
           .font(.callout)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
@@ -106,7 +112,7 @@ struct SettingsHero<Icon: View, Detail: View>: View {
   var body: some View {
     VStack(spacing: 8) {
       icon
-      Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle)
+      AppLocalization.text(title)
         .font(.title2.weight(.bold))
         .accessibilityAddTraits(.isHeader)
       detail
@@ -150,9 +156,9 @@ struct SettingsRow<Trailing: View>: View {
     HStack(spacing: 11) {
       icon
       VStack(alignment: .leading, spacing: 2) {
-        Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle)
+        AppLocalization.text(title)
         if let detail {
-          Text(LocalizedStringKey(detail), bundle: AppLocalization.resourceBundle)
+          AppLocalization.text(detail)
             .font(.callout)
             .foregroundStyle(.secondary)
         }
@@ -216,12 +222,12 @@ struct ProjectHeader<Actions: View>: View {
   }
 
   var body: some View {
-    Text(LocalizedStringKey(subtitle), bundle: AppLocalization.resourceBundle)
+    AppLocalization.text(subtitle)
       .foregroundStyle(.secondary)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, 20)
       .padding(.vertical, 12)
-      .navigationTitle(Text(LocalizedStringKey(title), bundle: AppLocalization.resourceBundle))
+      .navigationTitle(AppLocalization.text(title))
       .toolbar {
         ToolbarItemGroup(placement: .primaryAction) {
           actions

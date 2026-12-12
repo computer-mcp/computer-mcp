@@ -60,8 +60,8 @@ struct HomeView: View {
         .fill(model.currentServiceState?.color ?? .secondary)
         .frame(width: 7, height: 7)
         .accessibilityHidden(true)
-      Text(
-        verbatim: AppLocalization.formatted(
+      AppLocalization.verbatimText(
+        AppLocalization.formatted(
           "Gateway %@", locale: locale,
           AppLocalization.string(model.menuBarStatusText, locale: locale))
       )
@@ -73,7 +73,7 @@ struct HomeView: View {
   private func launchAtLogin(_ state: LoginItemState) -> some View {
     SettingsRow("Launch at login", icon: SettingsIcon(systemImage: "power", color: .green)) {
       if state == .requiresApproval || state == .unavailable {
-        Text(verbatim: AppLocalization.string(state.label, locale: locale))
+        AppLocalization.verbatimText(AppLocalization.string(state.label, locale: locale))
           .font(.callout)
           .foregroundStyle(state == .requiresApproval ? Color.orange : Color.secondary)
       }

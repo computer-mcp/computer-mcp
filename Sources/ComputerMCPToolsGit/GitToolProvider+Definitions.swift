@@ -2,127 +2,90 @@ import ComputerMCPCore
 
 extension GitToolProvider {
   static func toolDefinitions(toolMeta: JSONValue?) -> [ToolDefinition] {
-    lifecycleDefinitions(toolMeta: toolMeta) + [
+    func readOnlyTool(
+      name: String, description: String, inputSchema: JSONValue, paths: [ToolRequirement.Path]
+    ) -> ToolDefinition {
       ToolDefinition(
         tool: MCPTool(
-          name: "git.root",
-          description:
-            "Return read-only git repository root and git-dir identity through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "timeout_ms": integerSchema("Optional timeout in milliseconds.")
-            ]
-          ),
+          name: name,
+          description: description,
+          inputSchema: inputSchema,
           annotations: MCPToolAnnotations(
             readOnlyHint: true, destructiveHint: false, openWorldHint: false),
           meta: toolMeta
         ),
         capability: CapabilityDescriptor(
-          id: "git.root", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
+          id: name, risk: .readOnly,
+          requirement: .init(access: .read, paths: paths),
           projectRequirement: .required,
           localOnly: false, usesNetwork: false, hostOperation: .git
         )
+      )
+    }
+
+    let timeout = integerSchema("Optional timeout in milliseconds.")
+    let literalPaths = stringArraySchema("Optional literal project-relative paths passed after --.")
+    let timeoutOnlySchema = objectSchema(properties: ["timeout_ms": timeout])
+    let pathsAndTimeoutSchema = objectSchema(
+      properties: ["paths": literalPaths, "timeout_ms": timeout])
+
+    return lifecycleDefinitions(toolMeta: toolMeta) + [
+      readOnlyTool(
+        name: "git.root",
+        description:
+          "Return read-only git repository root and git-dir identity through the fixed host Git helper.",
+        inputSchema: timeoutOnlySchema,
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.config",
-          description:
-            "Return structured read-only Git configuration entries through the fixed host Git helper using fixed git config --list --show-origin --show-scope --null argv. Values are redacted by default, sensitive-looking values stay redacted even when include_values is true, and raw stdout is not returned.",
-          inputSchema: objectSchema(
-            properties: [
-              "include_values": boolSchema(
-                "Whether to include non-sensitive config values. Defaults to false."),
-              "scope": stringSchema(
-                "Optional scope filter: all, system, global, local, worktree, or command. Defaults to all."
-              ),
-              "max_results": integerSchema(
-                "Maximum config entries to return. Defaults to 200."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.config",
+        description:
+          "Return structured read-only Git configuration entries through the fixed host Git helper using fixed git config --list --show-origin --show-scope --null argv. Values are redacted by default, sensitive-looking values stay redacted even when include_values is true, and raw stdout is not returned.",
+        inputSchema: objectSchema(
+          properties: [
+            "include_values": boolSchema(
+              "Whether to include non-sensitive config values. Defaults to false."),
+            "scope": stringSchema(
+              "Optional scope filter: all, system, global, local, worktree, or command. Defaults to all."
+            ),
+            "max_results": integerSchema(
+              "Maximum config entries to return. Defaults to 200."),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.config", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.remotes",
-          description:
-            "Return read-only git remote URLs through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "timeout_ms": integerSchema("Optional timeout in milliseconds.")
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.remotes", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.remotes",
+        description:
+          "Return read-only git remote URLs through the fixed host Git helper.",
+        inputSchema: timeoutOnlySchema,
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.stashes",
-          description:
-            "Return read-only git stash list through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "timeout_ms": integerSchema("Optional timeout in milliseconds.")
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.stashes", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.stashes",
+        description:
+          "Return read-only git stash list through the fixed host Git helper.",
+        inputSchema: timeoutOnlySchema,
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.stash_show",
-          description:
-            "Return read-only details for one git stash through the fixed host Git helper. The stash ref is constrained to stash@{N}. When paths are supplied, the gateway uses fixed git diff argv so path filters are passed literally after --.",
-          inputSchema: objectSchema(
-            properties: [
-              "stash": stringSchema(
-                "Constrained stash ref in stash@{N} form. Defaults to stash@{0}."),
-              "stat": boolSchema("Whether to include --stat output. Defaults to true."),
-              "patch": boolSchema("Whether to include patch output."),
-              "context_lines": integerSchema(
-                "Optional patch context lines when patch is true, 0 through 100."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.stash_show",
+        description:
+          "Return read-only details for one git stash through the fixed host Git helper. The stash ref is constrained to stash@{N}. When paths are supplied, the gateway uses fixed git diff argv so path filters are passed literally after --.",
+        inputSchema: objectSchema(
+          properties: [
+            "stash": stringSchema(
+              "Constrained stash ref in stash@{N} form. Defaults to stash@{0}."),
+            "stat": boolSchema("Whether to include --stat output. Defaults to true."),
+            "patch": boolSchema("Whether to include patch output."),
+            "context_lines": integerSchema(
+              "Optional patch context lines when patch is true, 0 through 100."),
+            "paths": literalPaths,
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.stash_show", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
       ToolDefinition(
         tool: MCPTool(
@@ -164,52 +127,28 @@ extension GitToolProvider {
           localOnly: false, usesNetwork: false, hostOperation: .git
         )
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.tags",
-          description:
-            "Return read-only git tag list through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "timeout_ms": integerSchema("Optional timeout in milliseconds.")
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.tags", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.tags",
+        description:
+          "Return read-only git tag list through the fixed host Git helper.",
+        inputSchema: timeoutOnlySchema,
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.tag_show",
-          description:
-            "Return read-only details for one local Git tag through the fixed host Git helper using fixed refs/tags/<name>. This does not accept arbitrary revisions, contact remotes, or change the index or working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "name": stringSchema("Required local tag name to inspect."),
-              "stat": boolSchema(
-                "Whether to include --stat output. Defaults to true; false uses --no-patch."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["name"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.tag_show",
+        description:
+          "Return read-only details for one local Git tag through the fixed host Git helper using fixed refs/tags/<name>. This does not accept arbitrary revisions, contact remotes, or change the index or working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "name": stringSchema("Required local tag name to inspect."),
+            "stat": boolSchema(
+              "Whether to include --stat output. Defaults to true; false uses --no-patch."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["name"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.tag_show", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
       ToolDefinition(
         tool: MCPTool(
@@ -274,324 +213,171 @@ extension GitToolProvider {
           localOnly: false, usesNetwork: false, hostOperation: .git
         )
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.ignored",
-          description:
-            "Return read-only git check-ignore output for explicit project-relative paths through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "paths": stringArraySchema(
-                "Required literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["paths"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.ignored",
+        description:
+          "Return read-only git check-ignore output for explicit project-relative paths through the fixed host Git helper.",
+        inputSchema: objectSchema(
+          properties: [
+            "paths": stringArraySchema(
+              "Required literal project-relative paths passed after --."),
+            "timeout_ms": timeout,
+          ],
+          required: ["paths"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.ignored", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.init("paths[]", .read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.submodules",
-          description:
-            "Return read-only git submodule status through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "timeout_ms": integerSchema("Optional timeout in milliseconds.")
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.submodules", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.submodules",
+        description:
+          "Return read-only git submodule status through the fixed host Git helper.",
+        inputSchema: timeoutOnlySchema,
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.files",
-          description:
-            "Return read-only git tracked file index metadata through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.files", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.files",
+        description:
+          "Return read-only git tracked file index metadata through the fixed host Git helper.",
+        inputSchema: pathsAndTimeoutSchema,
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.grep",
-          description:
-            "Search Git-tracked project content with fixed-string git grep through the fixed host Git helper. This is read-only, uses fixed argv, does not run shell commands, and returns file.read_lines context for selected matches.",
-          inputSchema: objectSchema(
-            properties: [
-              "query": stringSchema("Required literal fixed string to search for."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "case_sensitive": boolSchema(
-                "Whether matching is case-sensitive. Defaults to true."),
-              "max_results": integerSchema(
-                "Maximum parsed matches to return. Defaults to 200."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["query"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.grep",
+        description:
+          "Search Git-tracked project content with fixed-string git grep through the fixed host Git helper. This is read-only, uses fixed argv, does not run shell commands, and returns file.read_lines context for selected matches.",
+        inputSchema: objectSchema(
+          properties: [
+            "query": stringSchema("Required literal fixed string to search for."),
+            "paths": literalPaths,
+            "case_sensitive": boolSchema(
+              "Whether matching is case-sensitive. Defaults to true."),
+            "max_results": integerSchema(
+              "Maximum parsed matches to return. Defaults to 200."),
+            "timeout_ms": timeout,
+          ],
+          required: ["query"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.grep", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.blame",
-          description:
-            "Return bounded read-only git blame output for one project-relative file through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "path": stringSchema(
-                "Required literal project-relative file path passed after --."),
-              "start_line": integerSchema("Optional one-based start line. Defaults to 1."),
-              "max_lines": integerSchema(
-                "Optional maximum line count, 1 through 1000. Defaults to 200."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["path"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.blame",
+        description:
+          "Return bounded read-only git blame output for one project-relative file through the fixed host Git helper.",
+        inputSchema: objectSchema(
+          properties: [
+            "path": stringSchema(
+              "Required literal project-relative file path passed after --."),
+            "start_line": integerSchema("Optional one-based start line. Defaults to 1."),
+            "max_lines": integerSchema(
+              "Optional maximum line count, 1 through 1000. Defaults to 200."),
+            "timeout_ms": timeout,
+          ],
+          required: ["path"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.blame", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.init("path", .read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("path", .read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.file_history",
-          description:
-            "Return bounded read-only commit history for one project-relative file through the fixed host Git helper. Defaults to --follow and returns structured commit rows without changing refs or the working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "path": stringSchema(
-                "Required literal project-relative file path passed after --."),
-              "limit": integerSchema(
-                "Maximum history entries to ask Git for, 1 through 200. Defaults to 50."),
-              "max_results": integerSchema(
-                "Maximum parsed entries and raw lines to return, 1 through 200. Defaults to limit."
-              ),
-              "follow": boolSchema(
-                "Whether to pass --follow to continue history across renames. Defaults to true."
-              ),
-              "include_merges": boolSchema(
-                "Whether to include merge commits. Defaults to true."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["path"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.file_history",
+        description:
+          "Return bounded read-only commit history for one project-relative file through the fixed host Git helper. Defaults to --follow and returns structured commit rows without changing refs or the working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "path": stringSchema(
+              "Required literal project-relative file path passed after --."),
+            "limit": integerSchema(
+              "Maximum history entries to ask Git for, 1 through 200. Defaults to 50."),
+            "max_results": integerSchema(
+              "Maximum parsed entries and raw lines to return, 1 through 200. Defaults to limit."
+            ),
+            "follow": boolSchema(
+              "Whether to pass --follow to continue history across renames. Defaults to true."
+            ),
+            "include_merges": boolSchema(
+              "Whether to include merge commits. Defaults to true."),
+            "timeout_ms": timeout,
+          ],
+          required: ["path"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.file_history", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.init("path", .read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("path", .read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.file_at_revision",
-          description:
-            "Return bounded UTF-8 content for one project-relative file at a constrained Git revision through the fixed host Git helper. This uses fixed git show <revision>:<path> argv and does not change refs or the working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "revision": stringSchema(
-                "Required constrained Git revision token such as HEAD, a branch or tag name, a remote branch, or a commit hash."
-              ),
-              "path": stringSchema(
-                "Required literal project-relative file path read from that revision."),
-              "max_bytes": integerSchema(
-                "Maximum UTF-8 bytes of file content to return. Defaults to 65536 or policy.max_output_bytes if lower."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["revision", "path"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.file_at_revision",
+        description:
+          "Return bounded UTF-8 content for one project-relative file at a constrained Git revision through the fixed host Git helper. This uses fixed git show <revision>:<path> argv and does not change refs or the working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "revision": stringSchema(
+              "Required constrained Git revision token such as HEAD, a branch or tag name, a remote branch, or a commit hash."
+            ),
+            "path": stringSchema(
+              "Required literal project-relative file path read from that revision."),
+            "max_bytes": integerSchema(
+              "Maximum UTF-8 bytes of file content to return. Defaults to 65536 or policy.max_output_bytes if lower."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["revision", "path"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.file_at_revision", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.init("path", .read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("path", .read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.staged_file",
-          description:
-            "Return bounded UTF-8 content for one project-relative file from the Git index through the fixed host Git helper. This uses fixed git show :<path> argv and does not change refs, the index, or the working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "path": stringSchema(
-                "Required literal project-relative file path read from the staged Git index."
-              ),
-              "max_bytes": integerSchema(
-                "Maximum UTF-8 bytes of staged file content to return. Defaults to 65536 or policy.max_output_bytes if lower."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["path"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.staged_file",
+        description:
+          "Return bounded UTF-8 content for one project-relative file from the Git index through the fixed host Git helper. This uses fixed git show :<path> argv and does not change refs, the index, or the working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "path": stringSchema(
+              "Required literal project-relative file path read from the staged Git index."
+            ),
+            "max_bytes": integerSchema(
+              "Maximum UTF-8 bytes of staged file content to return. Defaults to 65536 or policy.max_output_bytes if lower."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["path"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.staged_file", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.init("path", .read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("path", .read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.conflicts",
-          description:
-            "Return read-only git unmerged index entries through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.conflicts", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.conflicts",
+        description:
+          "Return read-only git unmerged index entries through the fixed host Git helper.",
+        inputSchema: pathsAndTimeoutSchema,
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.status",
-          description:
-            "Return read-only git status through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.status", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.status",
+        description:
+          "Return read-only git status through the fixed host Git helper.",
+        inputSchema: pathsAndTimeoutSchema,
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.tracking_status",
-          description:
-            "Return structured read-only current Git branch/upstream tracking status by parsing git status --branch --porcelain=v1. This does not fetch, pull, or push.",
-          inputSchema: objectSchema(
-            properties: [
-              "timeout_ms": integerSchema("Optional timeout in milliseconds.")
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
-        ),
-        capability: CapabilityDescriptor(
-          id: "git.tracking_status", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+      readOnlyTool(
+        name: "git.tracking_status",
+        description:
+          "Return structured read-only current Git branch/upstream tracking status by parsing git status --branch --porcelain=v1. This does not fetch, pull, or push.",
+        inputSchema: timeoutOnlySchema,
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.clean_preview",
-          description:
-            "Preview untracked files/directories Git would remove by running git clean --dry-run -d through the fixed host Git helper. This does not delete files.",
-          inputSchema: objectSchema(
-            properties: [
-              "include_ignored": boolSchema(
-                "Whether to include ignored files using -x. Defaults to false."),
-              "ignored_only": boolSchema(
-                "Whether to preview only ignored files using -X. Cannot be combined with include_ignored."
-              ),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "max_results": integerSchema(
-                "Maximum parsed preview rows and raw lines to return, 1 through 5000. Defaults to 200."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.clean_preview",
+        description:
+          "Preview untracked files/directories Git would remove by running git clean --dry-run -d through the fixed host Git helper. This does not delete files.",
+        inputSchema: objectSchema(
+          properties: [
+            "include_ignored": boolSchema(
+              "Whether to include ignored files using -x. Defaults to false."),
+            "ignored_only": boolSchema(
+              "Whether to preview only ignored files using -X. Cannot be combined with include_ignored."
+            ),
+            "paths": literalPaths,
+            "max_results": integerSchema(
+              "Maximum parsed preview rows and raw lines to return, 1 through 5000. Defaults to 200."
+            ),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.clean_preview", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
       ToolDefinition(
         tool: MCPTool(
@@ -632,284 +418,178 @@ extension GitToolProvider {
           localOnly: false, usesNetwork: false, hostOperation: .git
         )
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.reflog",
-          description:
-            "Return bounded read-only local Git reflog entries for HEAD through the fixed host Git helper. This does not change refs or the working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "limit": integerSchema(
-                "Maximum reflog entries to ask Git for, 1 through 200. Defaults to 50."),
-              "max_results": integerSchema(
-                "Maximum parsed entries and raw lines to return, 1 through 200. Defaults to limit."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.reflog",
+        description:
+          "Return bounded read-only local Git reflog entries for HEAD through the fixed host Git helper. This does not change refs or the working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "limit": integerSchema(
+              "Maximum reflog entries to ask Git for, 1 through 200. Defaults to 50."),
+            "max_results": integerSchema(
+              "Maximum parsed entries and raw lines to return, 1 through 200. Defaults to limit."
+            ),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.reflog", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.refs",
-          description:
-            "Return a bounded read-only inventory of local Git branch, remote branch, and tag refs through the fixed host Git helper. This does not change refs or the working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "include_branches": boolSchema(
-                "Whether to include refs/heads local branches. Defaults to true."),
-              "include_remotes": boolSchema(
-                "Whether to include refs/remotes remote-tracking branches. Defaults to true."),
-              "include_tags": boolSchema("Whether to include refs/tags. Defaults to false."),
-              "limit": integerSchema(
-                "Maximum refs to ask Git for, 1 through 1000. Defaults to 200."),
-              "max_results": integerSchema(
-                "Maximum parsed refs and raw lines to return, 1 through 1000. Defaults to limit."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.refs",
+        description:
+          "Return a bounded read-only inventory of local Git branch, remote branch, and tag refs through the fixed host Git helper. This does not change refs or the working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "include_branches": boolSchema(
+              "Whether to include refs/heads local branches. Defaults to true."),
+            "include_remotes": boolSchema(
+              "Whether to include refs/remotes remote-tracking branches. Defaults to true."),
+            "include_tags": boolSchema("Whether to include refs/tags. Defaults to false."),
+            "limit": integerSchema(
+              "Maximum refs to ask Git for, 1 through 1000. Defaults to 200."),
+            "max_results": integerSchema(
+              "Maximum parsed refs and raw lines to return, 1 through 1000. Defaults to limit."
+            ),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.refs", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.compare_refs",
-          description:
-            "Return bounded read-only topology for two Git refs through the fixed host Git helper: base/head ahead-behind counts, merge base, and limited left-right commit rows. This does not fetch, push, merge, or change refs.",
-          inputSchema: objectSchema(
-            properties: [
-              "base": stringSchema(
-                "Required base ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
-              ),
-              "head": stringSchema(
-                "Required head ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
-              ),
-              "limit": integerSchema(
-                "Maximum left-right commit rows to ask Git for, 1 through 200. Defaults to 20."
-              ),
-              "max_results": integerSchema(
-                "Maximum parsed commit rows and raw lines to return, 1 through 200. Defaults to limit."
-              ),
-              "cherry_pick": boolSchema(
-                "Whether to pass --cherry-pick to suppress equivalent patch changes. Defaults to false."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["base", "head"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.compare_refs",
+        description:
+          "Return bounded read-only topology for two Git refs through the fixed host Git helper: base/head ahead-behind counts, merge base, and limited left-right commit rows. This does not fetch, push, merge, or change refs.",
+        inputSchema: objectSchema(
+          properties: [
+            "base": stringSchema(
+              "Required base ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
+            ),
+            "head": stringSchema(
+              "Required head ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
+            ),
+            "limit": integerSchema(
+              "Maximum left-right commit rows to ask Git for, 1 through 200. Defaults to 20."
+            ),
+            "max_results": integerSchema(
+              "Maximum parsed commit rows and raw lines to return, 1 through 200. Defaults to limit."
+            ),
+            "cherry_pick": boolSchema(
+              "Whether to pass --cherry-pick to suppress equivalent patch changes. Defaults to false."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["base", "head"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.compare_refs", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.resolve_ref",
-          description:
-            "Resolve one constrained Git ref, branch, tag, HEAD, or commit hash to an object id and object type through the fixed host Git helper using fixed git rev-parse and git cat-file argv. This does not fetch, push, merge, or change refs.",
-          inputSchema: objectSchema(
-            properties: [
-              "ref": stringSchema(
-                "Required ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["ref"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.resolve_ref",
+        description:
+          "Resolve one constrained Git ref, branch, tag, HEAD, or commit hash to an object id and object type through the fixed host Git helper using fixed git rev-parse and git cat-file argv. This does not fetch, push, merge, or change refs.",
+        inputSchema: objectSchema(
+          properties: [
+            "ref": stringSchema(
+              "Required ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["ref"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.resolve_ref", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.merge_base",
-          description:
-            "Return read-only Git merge base object ids for 2 to 16 constrained refs through the fixed host Git helper using fixed git merge-base argv. Exit code 1 is reported as has_merge_base=false. This does not fetch, push, merge, or change refs.",
-          inputSchema: objectSchema(
-            properties: [
-              "refs": stringArraySchema(
-                "Required constrained Git refs, branches, tags, HEAD, or commit hashes. Must contain 2 to 16 values."
-              ),
-              "all": boolSchema("Whether to pass --all and return all best merge bases."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["refs"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.merge_base",
+        description:
+          "Return read-only Git merge base object ids for 2 to 16 constrained refs through the fixed host Git helper using fixed git merge-base argv. Exit code 1 is reported as has_merge_base=false. This does not fetch, push, merge, or change refs.",
+        inputSchema: objectSchema(
+          properties: [
+            "refs": stringArraySchema(
+              "Required constrained Git refs, branches, tags, HEAD, or commit hashes. Must contain 2 to 16 values."
+            ),
+            "all": boolSchema("Whether to pass --all and return all best merge bases."),
+            "timeout_ms": timeout,
+          ],
+          required: ["refs"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.merge_base", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.is_ancestor",
-          description:
-            "Return whether one constrained Git ref is an ancestor of another through the fixed host Git helper using fixed git merge-base --is-ancestor argv. This does not fetch, push, merge, or change refs.",
-          inputSchema: objectSchema(
-            properties: [
-              "ancestor": stringSchema(
-                "Required ancestor candidate ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
-              ),
-              "descendant": stringSchema(
-                "Required descendant candidate ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["ancestor", "descendant"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.is_ancestor",
+        description:
+          "Return whether one constrained Git ref is an ancestor of another through the fixed host Git helper using fixed git merge-base --is-ancestor argv. This does not fetch, push, merge, or change refs.",
+        inputSchema: objectSchema(
+          properties: [
+            "ancestor": stringSchema(
+              "Required ancestor candidate ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
+            ),
+            "descendant": stringSchema(
+              "Required descendant candidate ref, branch, tag, HEAD, or commit hash. Passed as a constrained Git revision token."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["ancestor", "descendant"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.is_ancestor", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.diff",
-          description:
-            "Return read-only git diff through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "staged": boolSchema("Whether to diff staged changes with --cached."),
-              "stat": boolSchema("Whether to return --stat output."),
-              "context_lines": integerSchema(
-                "Optional unified diff context lines, 0 through 100."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.diff",
+        description:
+          "Return read-only git diff through the fixed host Git helper.",
+        inputSchema: objectSchema(
+          properties: [
+            "staged": boolSchema("Whether to diff staged changes with --cached."),
+            "stat": boolSchema("Whether to return --stat output."),
+            "context_lines": integerSchema(
+              "Optional unified diff context lines, 0 through 100."),
+            "paths": literalPaths,
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.diff", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.diff_summary",
-          description:
-            "Return structured read-only git diff file-level numstat and summary metadata through the fixed host Git helper. Use git.diff for raw patch text.",
-          inputSchema: objectSchema(
-            properties: [
-              "staged": boolSchema("Whether to summarize staged changes with --cached."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "max_results": integerSchema(
-                "Maximum file and summary rows to return, 1 through 5000. Defaults to 200."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.diff_summary",
+        description:
+          "Return structured read-only git diff file-level numstat and summary metadata through the fixed host Git helper. Use git.diff for raw patch text.",
+        inputSchema: objectSchema(
+          properties: [
+            "staged": boolSchema("Whether to summarize staged changes with --cached."),
+            "paths": literalPaths,
+            "max_results": integerSchema(
+              "Maximum file and summary rows to return, 1 through 5000. Defaults to 200."),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.diff_summary", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.diff_check",
-          description:
-            "Run read-only git diff --check through the fixed host Git helper and return structured whitespace/conflict-marker issue lines plus bounded raw output.",
-          inputSchema: objectSchema(
-            properties: [
-              "staged": boolSchema("Whether to check staged changes with --cached."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "max_results": integerSchema(
-                "Maximum parsed issue rows and raw lines to return, 1 through 5000. Defaults to 200."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.diff_check",
+        description:
+          "Run read-only git diff --check through the fixed host Git helper and return structured whitespace/conflict-marker issue lines plus bounded raw output.",
+        inputSchema: objectSchema(
+          properties: [
+            "staged": boolSchema("Whether to check staged changes with --cached."),
+            "paths": literalPaths,
+            "max_results": integerSchema(
+              "Maximum parsed issue rows and raw lines to return, 1 through 5000. Defaults to 200."
+            ),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.diff_check", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.branch",
-          description:
-            "Return read-only git branch information through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "all": boolSchema("Whether to include all branches."),
-              "verbose": boolSchema("Whether to include verbose branch details."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.branch",
+        description:
+          "Return read-only git branch information through the fixed host Git helper.",
+        inputSchema: objectSchema(
+          properties: [
+            "all": boolSchema("Whether to include all branches."),
+            "verbose": boolSchema("Whether to include verbose branch details."),
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.branch", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
       ToolDefinition(
         tool: MCPTool(
@@ -1042,87 +722,53 @@ extension GitToolProvider {
           localOnly: false, usesNetwork: false, hostOperation: .git
         )
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.log",
-          description:
-            "Return bounded read-only git history through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "limit": integerSchema("Maximum commits to return, 1 through 200."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.log",
+        description:
+          "Return bounded read-only git history through the fixed host Git helper.",
+        inputSchema: objectSchema(
+          properties: [
+            "limit": integerSchema("Maximum commits to return, 1 through 200."),
+            "paths": literalPaths,
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.log", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.commit_files",
-          description:
-            "Return bounded read-only file change metadata for one constrained Git revision through the fixed host Git helper. This uses fixed git show -s and git diff-tree --name-status -M argv and does not change refs, the index, or the working tree.",
-          inputSchema: objectSchema(
-            properties: [
-              "revision": stringSchema(
-                "Required constrained Git revision token such as HEAD, a branch or tag name, a remote branch, or a commit hash."
-              ),
-              "max_results": integerSchema(
-                "Maximum parsed file change rows and raw records to return, 1 through 5000. Defaults to 200."
-              ),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ],
-            required: ["revision"]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.commit_files",
+        description:
+          "Return bounded read-only file change metadata for one constrained Git revision through the fixed host Git helper. This uses fixed git show -s and git diff-tree --name-status -M argv and does not change refs, the index, or the working tree.",
+        inputSchema: objectSchema(
+          properties: [
+            "revision": stringSchema(
+              "Required constrained Git revision token such as HEAD, a branch or tag name, a remote branch, or a commit hash."
+            ),
+            "max_results": integerSchema(
+              "Maximum parsed file change rows and raw records to return, 1 through 5000. Defaults to 200."
+            ),
+            "timeout_ms": timeout,
+          ],
+          required: ["revision"]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.commit_files", risk: .readOnly,
-          requirement: .init(access: .read, paths: [.project(.read)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.project(.read)]
       ),
-      ToolDefinition(
-        tool: MCPTool(
-          name: "git.show",
-          description:
-            "Return bounded read-only git object details through the fixed host Git helper.",
-          inputSchema: objectSchema(
-            properties: [
-              "revision": stringSchema("Revision or object name. Defaults to HEAD."),
-              "stat": boolSchema("Whether to include --stat output when patch is false."),
-              "patch": boolSchema("Whether to include patch output."),
-              "context_lines": integerSchema(
-                "Optional patch context lines when patch is true, 0 through 100."),
-              "paths": stringArraySchema(
-                "Optional literal project-relative paths passed after --."),
-              "timeout_ms": integerSchema("Optional timeout in milliseconds."),
-            ]
-          ),
-          annotations: MCPToolAnnotations(
-            readOnlyHint: true, destructiveHint: false, openWorldHint: false),
-          meta: toolMeta
+      readOnlyTool(
+        name: "git.show",
+        description:
+          "Return bounded read-only git object details through the fixed host Git helper.",
+        inputSchema: objectSchema(
+          properties: [
+            "revision": stringSchema("Revision or object name. Defaults to HEAD."),
+            "stat": boolSchema("Whether to include --stat output when patch is false."),
+            "patch": boolSchema("Whether to include patch output."),
+            "context_lines": integerSchema(
+              "Optional patch context lines when patch is true, 0 through 100."),
+            "paths": literalPaths,
+            "timeout_ms": timeout,
+          ]
         ),
-        capability: CapabilityDescriptor(
-          id: "git.show", risk: .readOnly,
-          requirement: .init(
-            access: .read, paths: [.init("paths[]", .read, defaultToProject: true)]),
-          projectRequirement: .required,
-          localOnly: false, usesNetwork: false, hostOperation: .git
-        )
+        paths: [.init("paths[]", .read, defaultToProject: true)]
       ),
       ToolDefinition(
         tool: MCPTool(

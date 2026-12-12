@@ -116,9 +116,9 @@ final class ProductReadinessTests {
     #expect(revoked.verifiedRequest == nil)
   }
 
-  @Test func cloudflareReadinessRequiresTheRunningPublicEndpoint() throws {
+  @Test func cloudflareReadinessRequiresTheRunningConfiguration() throws {
     var input = baseInput()
-    var tunnel = try readyCloudflareTunnel(accessTokenPresent: true)
+    let original = try readyCloudflareTunnel(accessTokenPresent: true)
     input.auditEvents = [
       AuditEvent(
         occurredAt: startedAt.addingTimeInterval(1), requestID: "successful-tool",
@@ -127,24 +127,43 @@ final class ProductReadinessTests {
         profileID: .cloudflareObserve, capabilityID: "system.time", decision: .allowed,
         errorDetails: .object(["tool_result": .string("success")]))
     ]
-    input.cloudflareTunnels = [tunnel]
+    input.cloudflareTunnels = [original]
     #expect(
       ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input).status == .verified)
 
-    tunnel.configuration.publicHostname = "replacement.example.com"
-    input.cloudflareTunnels = [tunnel]
-    let changed = ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input)
-    let check = try #require(changed.checks.first { $0.id == "cloudflare.tunnel_running" })
-    #expect(check.status == .fail)
-    #expect(check.nextAction?.redactedTarget == "cloudflare")
-    #expect(changed.status != .ready && changed.status != .verified)
-    #expect(changed.verifiedRequest == nil)
+    let launchChanges: [(String, (inout CloudflareTunnelConfiguration) -> Void)] = [
+      ("hostname", { $0.publicHostname = "replacement.example.com" }),
+      ("local port", { $0.localPort += 1 }),
+      ("gateway profile", { $0.gatewayProfile = .cloudflareOperate }),
+      ("metrics port", { $0.metricsPort += 1 }),
+      ("executable", { $0.cloudflaredPath = "/fixture/cloudflared" }),
+      ("tunnel name", { $0.tunnelName = "replacement" }),
+    ]
+    for (field, edit) in launchChanges {
+      var changedTunnel = original
+      edit(&changedTunnel.configuration)
+      #expect(changedTunnel.status.requiresRestart(for: changedTunnel.configuration), "\(field)")
+      input.cloudflareTunnels = [changedTunnel]
+      let changed = ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input)
+      let check = try #require(changed.checks.first { $0.id == "cloudflare.tunnel_running" })
+      #expect(check.status == .fail, "\(field)")
+      #expect(check.nextAction?.redactedTarget == "cloudflare", "\(field)")
+      #expect(changed.status != .ready && changed.status != .verified, "\(field)")
+      #expect(changed.verifiedRequest == nil, "\(field)")
 
-    tunnel.configuration.publicHostname = "mcp.example.com"
-    input.cloudflareTunnels = [tunnel]
-    let rolledBack = ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input)
-    #expect(rolledBack.status == .verified)
-    #expect(rolledBack.verifiedRequest?.requestID == "successful-tool")
+      input.cloudflareTunnels = [original]
+      #expect(!original.status.requiresRestart(for: original.configuration))
+      let restored = ProductReadinessEvaluator.evaluate(journey: .cloudflare, input: input)
+      #expect(restored.status == .verified, "\(field)")
+      #expect(restored.verifiedRequest?.requestID == "successful-tool", "\(field)")
+    }
+
+    var policy = original.configuration
+    policy.oauthEnabled.toggle()
+    #expect(!original.status.requiresRestart(for: policy))
+    policy = original.configuration
+    policy.oauthClientAllowlist = ["client.example"]
+    #expect(!original.status.requiresRestart(for: policy))
   }
 
   @Test
@@ -306,20 +325,22 @@ final class ProductReadinessTests {
   private func readyCloudflareTunnel(
     accessTokenPresent: Bool
   ) throws -> CloudflareTunnelReadinessInput {
-    CloudflareTunnelReadinessInput(
-      configuration: CloudflareTunnelConfiguration(
-        id: "cloudflare",
-        tunnelName: "production",
-        publicHostname: "mcp.example.com",
-        gatewayProfile: .cloudflareObserve,
-        tunnelTokenReference: try SecretReference(
-          account: "cloudflare.cloudflare.tunnel-token"
-        ),
-        accessTokenReference: try SecretReference(
-          account: "cloudflare.cloudflare.access-token"
-        )
+    let configuration = CloudflareTunnelConfiguration(
+      id: "cloudflare",
+      tunnelName: "production",
+      publicHostname: "mcp.example.com",
+      gatewayProfile: .cloudflareObserve,
+      tunnelTokenReference: try SecretReference(
+        account: "cloudflare.cloudflare.tunnel-token"
       ),
+      accessTokenReference: try SecretReference(
+        account: "cloudflare.cloudflare.access-token"
+      )
+    )
+    return CloudflareTunnelReadinessInput(
+      configuration: configuration,
       status: CloudflareTunnelStatus(
+        launchConfiguration: configuration.transportConfiguration,
         profileID: "cloudflare",
         state: .running,
         processID: 125,

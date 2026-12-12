@@ -49,11 +49,40 @@ func waitFor(_ identifier: String) -> AXUIElement? {
   return nil
 }
 
-let pages = [
-  "home", "chatgpt", "projects", "profiles", "providers", "plugins", "tunnels",
-  "permissions", "audit", "diagnostics", "home",
-]
-for page in pages {
+func descendants(_ element: AXUIElement) -> [AXUIElement] {
+  var queue = [element]
+  var index = 0
+  while index < queue.count, index < 2_000 {
+    let current = queue[index]
+    index += 1
+    queue.append(contentsOf: attribute(current, kAXChildrenAttribute) as? [AXUIElement] ?? [])
+  }
+  return Array(queue.prefix(index))
+}
+
+// The sidebar search is in the split view before its splitter; the detail page is after it.
+let sidebarSearches = descendants(root).flatMap { split -> [AXUIElement] in
+  guard attribute(split, kAXRoleAttribute) as? String == kAXSplitGroupRole,
+    let children = attribute(split, kAXChildrenAttribute) as? [AXUIElement],
+    let separator = children.firstIndex(where: {
+      attribute($0, kAXRoleAttribute) as? String == kAXSplitterRole
+    }),
+    children.dropFirst(separator + 1).flatMap({ descendants($0) }).contains(where: {
+      (attribute($0, kAXIdentifierAttribute) as? String)?.hasPrefix("page.") == true
+    })
+  else { return [] }
+  return children.prefix(separator).flatMap { descendants($0) }.filter {
+    attribute($0, kAXRoleAttribute) as? String == kAXTextFieldRole
+      && attribute($0, kAXSubroleAttribute) as? String == kAXSearchFieldSubrole
+  }
+}
+guard sidebarSearches.count == 1 else { fail("Could not uniquely locate sidebar search") }
+guard
+  AXUIElementSetAttributeValue(sidebarSearches[0], kAXValueAttribute as CFString, "" as CFString)
+    == .success
+else { fail("Could not clear sidebar search") }
+
+func selectPage(_ page: String) {
   guard let item = waitFor("navigation." + page) else { fail("Missing navigation item: " + page) }
   var row = item
   var selected = false
@@ -73,6 +102,21 @@ for page in pages {
     fail("Navigation did not display page: " + page)
   }
 }
+
+selectPage("home")
+guard let detailsLink = waitFor("settings.open.gatewayDetails") else {
+  fail("Missing Gateway Details link on home")
+}
+guard AXUIElementPerformAction(detailsLink, kAXPressAction as CFString) == .success,
+  waitFor("page.gatewayDetails") != nil
+else { fail("Gateway Details link did not display its page") }
+selectPage("gatewayDetails")
+let remainingPages = [
+  "localClients", "chatgpt", "cloudflare", "projects", "profiles", "providers", "plugins",
+  "tunnels", "permissions", "audit", "diagnostics", "home",
+]
+for page in remainingPages { selectPage(page) }
+let pages = ["home", "gatewayDetails"] + remainingPages
 let result: [String: Any] = [
   "status": "passed", "pid": pid, "pages": pages, "scope": "navigation and page availability",
 ]

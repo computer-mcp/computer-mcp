@@ -10,11 +10,11 @@ struct MCPValueBridgeTests {
     let exact = MCP.Value.int(Int.max)
     let value = try JSONValue.sdkToolResult(
       content: [], structuredContent: .object(["id": exact]), isError: false,
-      meta: .init(additionalFields: ["sequence": exact]))
+      meta: .init(fields: ["sequence": exact]))
     let wire = try JSONEncoder().encode(value)
     let result = try JSONDecoder().decode(JSONValue.self, from: wire).sdkCallToolResult()
     #expect(result.structuredContent == .object(["id": exact]))
-    #expect(result._meta?["sequence"] == exact)
+    #expect(result.meta?["sequence"] == exact)
     let schema = try JSONDecoder().decode(
       JSONValue.self,
       from: Data(
@@ -29,17 +29,18 @@ struct MCPValueBridgeTests {
       ? []
       : [
         .image(
-          data: "AP8=", mimeType: "image/png", annotations: .init(audience: [.user], priority: 0.5),
-          _meta: .init(additionalFields: ["fixture": .string("image")]))
+          Data([0x00, 0xff]), mimeType: "image/png",
+          annotations: .init(audience: [.user], priority: 0.5),
+          meta: .init(fields: ["fixture": .string("image")]))
       ]
     let original = try JSONValue.sdkToolResult(
       content: content, structuredContent: .object(["ok": .bool(true)]), isError: true,
-      meta: .init(additionalFields: ["provider": .string("fixture")]))
+      meta: .init(fields: ["provider": .string("fixture")]))
     let result = try original.sdkCallToolResult()
     #expect(try JSONValue.encoded(result.content) == JSONValue.encoded(content))
     #expect(result.structuredContent == .object(["ok": .bool(true)]))
     #expect(result.isError == true)
-    #expect(result._meta?["provider"] == .string("fixture"))
+    #expect(result.meta?["provider"] == .string("fixture"))
   }
 
   @Test(arguments: ["unknown", "image", "text"])

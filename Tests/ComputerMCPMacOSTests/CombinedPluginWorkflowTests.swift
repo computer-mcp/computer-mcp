@@ -417,7 +417,7 @@ struct CombinedPluginWorkflowTests {
   private static func call(_ client: Client, _ name: String, _ arguments: [String: MCP.Value] = [:])
     async throws -> MCP.CallTool.Result
   {
-    let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+    let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
       name: name, arguments: arguments)
     return try await request.value
   }
@@ -450,7 +450,7 @@ struct CombinedPluginWorkflowTests {
   }
 
   private static func connect(_ fixture: PluginControlFixture) async throws -> Client {
-    let client = Client(name: "combined-workflow", version: "1")
+    let client = Client(name: "combined-workflow", version: "1", configuration: .handshake)
     _ = try await client.connect(
       transport: GatewaySocketTransport(
         configuration: .init(

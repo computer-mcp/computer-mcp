@@ -92,20 +92,22 @@ struct MCPInheritedSocketTransportTests {
     let pair = try MCPInheritedSocketTransport.makePair()
     let serverTransport = try MCPInheritedSocketTransport(takingOwnershipOf: pair.0)
     let clientTransport = try MCPInheritedSocketTransport(takingOwnershipOf: pair.1)
-    let server = MCP.Server(name: "fixture-host", version: "1", capabilities: .init(tools: .init()))
-    await server.withMethodHandler(MCP.CallTool.self) { params in
+    let server = MCP.Server(
+      name: "fixture-host", version: "1", capabilities: .init(tools: .init()),
+      configuration: .handshake)
+    await server.setHandler(for: MCP.CallTool.self) { params, _ in
       .init(
-        content: [.text(text: params.name, annotations: nil, _meta: nil)],
+        content: [.text(params.name)],
         structuredContent: .object(params.arguments ?? [:]), isError: false)
     }
-    let client = MCP.Client(name: "fixture-plugin", version: "1")
+    let client = MCP.Client(name: "fixture-plugin", version: "1", configuration: .handshake)
     do {
       try await server.start(transport: serverTransport)
       _ = try await client.connect(transport: clientTransport)
       try await withThrowingTaskGroup(of: Void.self) { group in
         for index in 0..<16 {
           group.addTask {
-            let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+            let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
               name: "echo", arguments: ["index": .int(index)])
             let response = try await request.value
             #expect(response.structuredContent == .object(["index": .int(index)]))

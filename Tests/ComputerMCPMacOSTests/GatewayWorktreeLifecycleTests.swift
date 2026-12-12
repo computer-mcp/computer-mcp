@@ -310,7 +310,7 @@ struct GatewayWorktreeLifecycleTests {
         readOnly: false, tools: directory)
       host.providerExecution = parent
       let channel = try MCPHostSession(context: host, server: registration)
-      let peer = MCP.Client(name: "sandboxed-callback", version: "1")
+      let peer = MCP.Client(name: "sandboxed-callback", version: "1", configuration: .handshake)
       let transport = try MCPInheritedSocketTransport(
         takingOwnershipOf: channel.providerChannel.takeEndpoint())
       do {
@@ -318,13 +318,13 @@ struct GatewayWorktreeLifecycleTests {
         let escape = fixture.root.appendingPathComponent("escape")
         let script =
           "echo ready > ready; (echo escaped > '\(escape.path)') 2>/dev/null; exec /bin/cat"
-        let request: RequestContext<MCP.CallTool.Result> = try await peer.callTool(
+        let request: RequestHandle<MCP.CallTool.Result> = try await peer.startToolCall(
           name: "process.spawn",
           arguments: ["id": .string("fixture"), "argv": .array([.string("-c"), .string(script)])])
         let response = try await request.value
         let result = try JSONValue.sdkToolResult(
           content: response.content, structuredContent: response.structuredContent,
-          isError: response.isError, meta: response._meta)
+          isError: response.isError, meta: response.meta)
         try #require(result.objectValue?["isError"] != .bool(true), "\(result)")
         let payload = result.objectValue?["structuredContent"]?.objectValue?["result"]?.objectValue
         let processID = try #require(payload?["process_id"]?.stringValue, "\(result)")

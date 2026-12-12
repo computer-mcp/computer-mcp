@@ -303,7 +303,7 @@ struct MCPHTTPAuthenticationTests {
       let manifestBefore = try Data(contentsOf: fixture.directories.manifest)
       var pluginBefore = try fixture.database.pluginStoreSnapshot()
       try await fixture.socket.start()
-      let client = Client(name: "credential-workflow", version: "1")
+      let client = Client(name: "credential-workflow", version: "1", configuration: .handshake)
       do {
         if plugin {
           let change = PluginHostChange.enabled(pluginID: "http-fixture", true)

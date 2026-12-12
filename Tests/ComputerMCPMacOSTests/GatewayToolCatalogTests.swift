@@ -43,10 +43,12 @@ struct GatewayToolCatalogTests {
     let http = GatewayHTTPRuntime(
       configuration: configuration, registry: gateway, host: "127.0.0.1", port: 0,
       publicBaseURL: nil, accessToken: "catalog-generation-token")
-    let client = MCP.Client(name: "standalone-generations", version: "1")
+    let client = MCP.Client(name: "standalone-generations", version: "1", configuration: .handshake)
     let notifications = GatewayToolChangeBroadcaster()
     let notices = notifications.stream()
-    await client.onNotification(ToolListChangedNotification.self) { _ in notifications.send() }
+    await client.addNotificationHandler(for: ToolListChangedNotification.self) { _ in
+      notifications.send()
+    }
     do {
       try await http.startListening()
       let port = try #require(await http.boundPort())
@@ -86,7 +88,8 @@ struct GatewayToolCatalogTests {
       }
       #expect(try await Self.nextEvent(notices))
       #expect(try await client.listTools().tools.contains { $0.name == "after" })
-      let request: RequestContext<CallTool.Result> = try await client.callTool(name: "project.list")
+      let request: RequestHandle<CallTool.Result> = try await client.startToolCall(
+        name: "project.list")
       let result = try await request.value
       #expect(result.isError != true)
       #expect(String(describing: result.structuredContent).contains("Refreshed fixture"))
@@ -135,12 +138,13 @@ struct GatewayToolCatalogTests {
     let server = await MCPRuntimeAdapter.makeGatewayServer(
       configuration: .init(), registry: gateway,
       transportTrace: .init(transport: "async-fixture"))
-    let transports = await InMemoryTransport.createConnectedPair()
-    let client = MCP.Client(name: "async-admission", version: "1")
+    let transports = InMemoryTransport.makePair()
+    let client = MCP.Client(name: "async-admission", version: "1", configuration: .handshake)
     let entered = gateway.entered.stream()
     let changes = GatewayToolChangeBroadcaster()
     let notices = changes.stream()
-    await client.onNotification(ToolListChangedNotification.self) { _ in changes.send() }
+    await client.addNotificationHandler(for: ToolListChangedNotification.self) { _ in changes.send()
+    }
     var pending: Task<MCP.CallTool.Result, any Error>?
     do {
       try await server.start(transport: transports.server)
@@ -360,8 +364,8 @@ struct GatewayToolCatalogTests {
     let source = CatalogSourceFixture()
     let router = try GatewayProviderRouter(source: source.providers)
     let server = await MCPRuntimeAdapter.makeGatewayServer(configuration: .init(), registry: router)
-    let transports = await InMemoryTransport.createConnectedPair()
-    let client = MCP.Client(name: "manual-refresh", version: "1")
+    let transports = InMemoryTransport.makePair()
+    let client = MCP.Client(name: "manual-refresh", version: "1", configuration: .handshake)
     do {
       try await server.start(transport: transports.server)
       _ = try await client.connect(transport: transports.client)
@@ -553,7 +557,7 @@ struct GatewayToolCatalogTests {
         id: "gateway", transport: .stdio, command: executable.path,
         args: ["serve", "stdio", "--config", manifest.path]),
       workingDirectory: fixture.root, environment: environment)
-    let client = MCP.Client(name: "stdio-catalog", version: "1")
+    let client = MCP.Client(name: "stdio-catalog", version: "1", configuration: .handshake)
     do {
       let initialized = try await ExecutionAdministration.$current.withValue(administration) {
         try await client.connect(transport: transport)
@@ -567,7 +571,7 @@ struct GatewayToolCatalogTests {
         try JSONValue.encoded(forwarded).objectValue?["_meta"]?.objectValue?["computer_mcp"]?
           .objectValue?["requirements"] != nil)
       #expect(!String(describing: tools).contains(fixture.root.path))
-      let discovery: RequestContext<CallTool.Result> = try await client.callTool(
+      let discovery: RequestHandle<CallTool.Result> = try await client.startToolCall(
         name: "mcp.tools.list", arguments: ["server": .string("native")])
       let refused = try await discovery.value
       let error = refused.structuredContent?.objectValue?["error"]?.objectValue
@@ -632,10 +636,10 @@ struct GatewayToolCatalogTests {
       configuration: configuration, registry: runtime)
     let second = await MCPRuntimeAdapter.makeGatewayServer(
       configuration: configuration, registry: runtime)
-    let transportsA = await InMemoryTransport.createConnectedPair()
-    let transportsB = await InMemoryTransport.createConnectedPair()
-    let clientA = MCP.Client(name: "catalog-a", version: "1")
-    let clientB = MCP.Client(name: "catalog-b", version: "1")
+    let transportsA = InMemoryTransport.makePair()
+    let transportsB = InMemoryTransport.makePair()
+    let clientA = MCP.Client(name: "catalog-a", version: "1", configuration: .handshake)
+    let clientB = MCP.Client(name: "catalog-b", version: "1", configuration: .handshake)
     let noticesA = GatewayToolChangeBroadcaster()
     let noticesB = GatewayToolChangeBroadcaster()
     let eventsA = noticesA.stream()
@@ -658,8 +662,12 @@ struct GatewayToolCatalogTests {
         await MCPRuntimeAdapter.makeGatewayServer(
           configuration: socketConfigurationSnapshot, registry: runtime)
       } : nil
-    await clientA.onNotification(ToolListChangedNotification.self) { _ in noticesA.send() }
-    await clientB.onNotification(ToolListChangedNotification.self) { _ in noticesB.send() }
+    await clientA.addNotificationHandler(for: ToolListChangedNotification.self) { _ in
+      noticesA.send()
+    }
+    await clientB.addNotificationHandler(for: ToolListChangedNotification.self) { _ in
+      noticesB.send()
+    }
     do {
       if http == nil { try await Self.discover(runtime, serverID: serverID) }
       let clientTransportA: any Transport
@@ -692,7 +700,7 @@ struct GatewayToolCatalogTests {
       #expect(initialized.capabilities.tools?.listChanged == true)
       #expect(try await clientA.listTools().tools.contains { $0.name == "native.sample" })
       #expect(try await clientB.listTools().tools.contains { $0.name == "native.sample" })
-      let request: RequestContext<CallTool.Result> = try await clientA.callTool(
+      let request: RequestHandle<CallTool.Result> = try await clientA.startToolCall(
         name: "native.advance", arguments: [:])
       let advanced = try await request.value
       try #require(advanced.isError != true, "Downstream advance failed: \(advanced)")
@@ -716,7 +724,7 @@ struct GatewayToolCatalogTests {
         #expect(
           JSONValue(sdkValue: advance.inputSchema).objectValue?["properties"]?.objectValue?[
             "revision"]?.objectValue?["const"] == .number(2))
-        let call: RequestContext<CallTool.Result> = try await client.callTool(
+        let call: RequestHandle<CallTool.Result> = try await client.startToolCall(
           name: "native.added", arguments: [:])
         let result = try await call.value
         try #require(result.isError == false, "Downstream added returned: \(result)")
@@ -726,8 +734,8 @@ struct GatewayToolCatalogTests {
         #expect(
           result.structuredContent.map(JSONValue.init(sdkValue:))?.objectValue?["revision"]
             == .number(2))
-        #expect(result._meta?["provider"] == .string("dynamic-fixture"))
-        let failure: RequestContext<CallTool.Result> = try await client.callTool(
+        #expect(result.meta?["provider"] == .string("dynamic-fixture"))
+        let failure: RequestHandle<CallTool.Result> = try await client.startToolCall(
           name: "native.added", arguments: ["fail": .bool(true)])
         let errorResult = try await failure.value
         #expect(errorResult.isError == true)

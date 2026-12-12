@@ -195,18 +195,18 @@ struct MCPHostSessionTests {
       review: review, registrationID: "plugin",
       authorization: proof, directory: f.first, connectionID: session.id)
     let channel = try f.session(execution: parent)
-    let peer = MCP.Client(name: "callback-worker", version: "1")
+    let peer = MCP.Client(name: "callback-worker", version: "1", configuration: .handshake)
     let transport = try MCPInheritedSocketTransport(
       takingOwnershipOf: channel.providerChannel.takeEndpoint())
     do {
       _ = try await peer.connect(transport: transport)
-      let request: RequestContext<MCP.CallTool.Result> = try await peer.callTool(
+      let request: RequestHandle<MCP.CallTool.Result> = try await peer.startToolCall(
         name: "process.spawn",
         arguments: ["id": .string("callback-cat"), "argv": .array([])])
       let response = try await request.value
       let result = try JSONValue.sdkToolResult(
         content: response.content, structuredContent: response.structuredContent,
-        isError: response.isError, meta: response._meta)
+        isError: response.isError, meta: response.meta)
       try #require(result.objectValue?["isError"] != .bool(true), "\(result)")
       let processID = try #require(f.payload(result)["process_id"]?.stringValue)
       let child = try runtime.store.readWithDatabase { _, ledger in
@@ -223,7 +223,7 @@ struct MCPHostSessionTests {
       case "channel": await channel.close()
       case "inflight":
         let pending = Task {
-          let request: RequestContext<MCP.CallTool.Result> = try await peer.callTool(
+          let request: RequestHandle<MCP.CallTool.Result> = try await peer.startToolCall(
             name: "cli.exec",
             arguments: ["id": .string("callback-sleep"), "argv": .array([.string("30")])])
           return try await request.value
@@ -477,12 +477,12 @@ struct MCPHostSessionTests {
     let fixture = try HostFixture(fileBacked: true)
     defer { fixture.remove() }
     let session = try await fixture.preparedSession()
-    let client = MCP.Client(name: "plugin-fixture", version: "1")
+    let client = MCP.Client(name: "plugin-fixture", version: "1", configuration: .handshake)
     let transport = try MCPInheritedSocketTransport(
       takingOwnershipOf: session.providerChannel.takeEndpoint())
     do {
       _ = try await client.connect(transport: transport)
-      let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+      let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
         name: "file.read", arguments: ["path": .string("value.txt")])
       let result = try await request.value
       #expect(result.isError != true)
@@ -595,12 +595,12 @@ struct MCPHostSessionTests {
     let fixture = try HostFixture(fileBacked: true)
     defer { fixture.remove() }
     let session = try await fixture.preparedSession()
-    let client = MCP.Client(name: "plugin-fixture", version: "1")
+    let client = MCP.Client(name: "plugin-fixture", version: "1", configuration: .handshake)
     let transport = try MCPInheritedSocketTransport(
       takingOwnershipOf: session.providerChannel.takeEndpoint())
     do {
       _ = try await client.connect(transport: transport)
-      let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+      let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
         name: "file.replace_text",
         arguments: [
           "path": .string("value.txt"), "search": .string("first"),

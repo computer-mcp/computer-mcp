@@ -1728,7 +1728,7 @@ final class AppControlPlaneServiceTests {
     let gateway = AppGatewayService.live(
       controlPlane: fixture.controlPlane, directories: fixture.directories)
     try await gateway.start(profile: .chatGPTOperate)
-    let client = Client(name: "plugin-client", version: "1")
+    let client = Client(name: "plugin-client", version: "1", configuration: .handshake)
     do {
       let transport = GatewaySocketTransport(
         configuration: .init(
@@ -1754,7 +1754,7 @@ final class AppControlPlaneServiceTests {
         .enabled(pluginID: "test-package", true), expectedRevision: 1)
       #expect(result.state.revision == 2)
       #expect(result.issues.count == 1)
-      let next = Client(name: "plugin-next", version: "1")
+      let next = Client(name: "plugin-next", version: "1", configuration: .handshake)
       _ = try await next.connect(
         transport: GatewaySocketTransport(
           configuration: .init(
@@ -2832,9 +2832,9 @@ final class AppControlPlaneServiceTests {
     let transport = GatewaySocketTransport(
       configuration: service.socketConfiguration
     )
-    let client = Client(name: "gateway-service-test", version: "1")
+    let client = Client(name: "gateway-service-test", version: "1", configuration: .handshake)
     let initialization = try await client.connect(transport: transport)
-    #expect((initialization.serverInfo.name) == ("computer-mcp-gateway-test"))
+    #expect((initialization.serverInfo?.name) == ("computer-mcp-gateway-test"))
 
     let (tools, _) = try await client.listTools()
     #expect(tools.map(\.name).contains("system.time"))
@@ -2963,11 +2963,11 @@ final class AppControlPlaneServiceTests {
       }
     }
 
-    let client = Client(name: "fresh-install-test", version: "1")
+    let client = Client(name: "fresh-install-test", version: "1", configuration: .handshake)
     let initialization = try await client.connect(
       transport: GatewaySocketTransport(configuration: service.socketConfiguration)
     )
-    #expect((initialization.serverInfo.name) == ("computer-mcp-test"))
+    #expect((initialization.serverInfo?.name) == ("computer-mcp-test"))
 
     let (tools, _) = try await client.listTools()
     let onboarding: Set<String> = [
@@ -2982,12 +2982,12 @@ final class AppControlPlaneServiceTests {
     let requirement = try JSONDecoder().decode(
       ToolRequirement.self, from: JSONEncoder().encode(metadata))
     #expect(requirement.permissions.contains { $0.permission == .desktopControl })
-    let privacyRequest: RequestContext<CallTool.Result> = try await client.callTool(
+    let privacyRequest: RequestHandle<CallTool.Result> = try await client.startToolCall(
       name: requestable.name, arguments: ["text": .string("Unadmitted input")])
     let privacy = try await privacyRequest.value
     let privacyEnvelope = try JSONValue.sdkToolResult(
       content: privacy.content, structuredContent: privacy.structuredContent,
-      isError: privacy.isError, meta: privacy._meta)
+      isError: privacy.isError, meta: privacy.meta)
     #expect(
       privacyEnvelope.objectValue?["structuredContent"]?.objectValue?["error"]?
         .objectValue?["code"] == .string("permission.required"), "\(privacyEnvelope)")

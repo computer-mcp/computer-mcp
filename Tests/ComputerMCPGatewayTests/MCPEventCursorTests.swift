@@ -67,9 +67,25 @@ struct MCPEventCursorTests {
       do {
         let context = try await execution.connect(client)
         let clock = ContinuousClock()
-        let initial = try client.readEvents(
-          server: fixture.server, afterCursor: 0, maxResults: 1, context: context)
-        var delivered = try #require(initial.objectValue?["latest_event_cursor"]?.intValue)
+        let initialDeadline = clock.now.advanced(by: .seconds(5))
+        var initial: JSONValue
+        repeat {
+          initial = try client.readEvents(
+            server: fixture.server, afterCursor: 0, maxResults: 10, context: context)
+          if (initial.objectValue?["latest_event_cursor"]?.intValue ?? 0) < 8 {
+            await Task.yield()
+          }
+        } while (initial.objectValue?["latest_event_cursor"]?.intValue ?? 0) < 8
+          && clock.now < initialDeadline
+        let initialObject = try #require(initial.objectValue)
+        var delivered = try #require(initialObject["latest_event_cursor"]?.intValue)
+        try #require(delivered == 8, "Initial connection events were incomplete or duplicated")
+        let initialEvents = try #require(initialObject["events"]?.arrayValue)
+        let kinds = initialEvents.compactMap { $0.objectValue?["kind"]?.stringValue }
+        try #require(kinds.filter { $0 == "connection.connected" }.count == 1)
+        try #require(kinds.filter { $0 == "notifications/tools/list_changed" }.count == 7)
+        try #require(kinds.count == 8)
+        let initialSession = try #require(initialObject["session_id"]?.stringValue)
         // Acknowledge each batch after the real client records it, below the transport's queue bound.
         let batches = EventFixture.burstBatches
         let eventsPerBatch = EventFixture.eventsPerBatch
@@ -85,6 +101,18 @@ struct MCPEventCursorTests {
           }
           try #require(
             delivered == previous + eventsPerBatch, "Event batch \(batch) was incomplete")
+          let batchPage = try client.readEvents(
+            server: fixture.server, afterCursor: previous, maxResults: eventsPerBatch,
+            sessionID: initialSession, context: context)
+          let batchEvents = try #require(batchPage.objectValue?["events"]?.arrayValue)
+          #expect(batchEvents.count == eventsPerBatch)
+          #expect(
+            batchEvents.allSatisfy {
+              $0.objectValue?["kind"] == .string("notifications/tools/list_changed")
+            })
+          #expect(
+            batchEvents.compactMap { $0.objectValue?["cursor"]?.intValue }
+              == Array((previous + 1)...delivered))
           try String(batch).write(
             to: fixture.eventAcknowledgement, atomically: true, encoding: .utf8)
         }
@@ -93,9 +121,11 @@ struct MCPEventCursorTests {
           server: fixture.server, afterCursor: 0, maxResults: 7, context: context)
         let object = try #require(page.objectValue)
         let sessionID = try #require(object["session_id"]?.stringValue)
+        #expect(sessionID == initialSession)
         let latest = try #require(object["latest_event_cursor"]?.intValue)
         let oldest = try #require(object["oldest_available_cursor"]?.intValue)
         #expect(latest >= 701)
+        #expect(latest == 8 + batches * eventsPerBatch)
         #expect(latest - oldest + 1 == 512)
         #expect(object["missed_events"] == .number(Double(oldest - 1)))
         #expect(object["cursor_state"] == .string("truncated"))

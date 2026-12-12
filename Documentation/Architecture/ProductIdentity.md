@@ -4,7 +4,7 @@
 
 Computer MCP is a direct capability and execution plane between ChatGPT or
 another compatible MCP client and your computers. The signed desktop App runs
-on macOS 14 or later.
+on macOS 15 or later.
 
 ## Product model
 

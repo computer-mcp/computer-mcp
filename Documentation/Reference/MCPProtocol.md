@@ -19,7 +19,7 @@ For interactive debugging, do not use LSP-style `Content-Length` framing. This
 gateway's stdio adapter expects one complete JSON-RPC object per line.
 
 MCP protocol handling is provided by the MCP Swift SDK through the
-`computer-mcp/swift-sdk` compatibility fork. The examples below document the
+`swift-library/swift-mcp-sdk` compatibility fork. The examples below document the
 wire shape for debugging; they are not a separate protocol implementation in
 this repository.
 

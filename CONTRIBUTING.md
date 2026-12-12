@@ -13,7 +13,7 @@ swift run computer-mcp serve http --help
 Scripts/build-app.sh
 ```
 
-Use macOS 14 or newer with Swift 6.2 or newer. Standalone development modes run
+Use macOS 15 or newer with Swift 6.2.3 or newer. Standalone development modes run
 from SwiftPM; production lifecycle is owned by the App bundle.
 
 The local macOS runner starts the macOS Debug integration product and the

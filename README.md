@@ -30,7 +30,7 @@ integration.
 - **Choose the access.** Set permissions for projects, integrations and private
   data; answer missing-permission requests locally.
 
-Computer MCP runs on macOS 14 or later and supports ChatGPT and other compatible
+Computer MCP runs on macOS 15 or later and supports ChatGPT and other compatible
 MCP clients. Tools need installation and configuration, as described in each
 plugin's documentation. Skills
 provide instructions and resources, while execution uses authorized tools.
@@ -189,7 +189,7 @@ vulnerability.
 
 | Status | Capability | Notes |
 | --- | --- | --- |
-| Stable | App-owned local gateway, project registration, profiles, permission requests and redacted audit | Default product control plane on macOS 14+ |
+| Stable | App-owned local gateway, project registration, profiles, permission requests and redacted audit | Default product control plane on macOS 15+ |
 | Stable | Local MCP, ChatGPT through OpenAI Secure MCP Tunnel, and Cloudflare named-tunnel connections | Each remote path has its own caller and profile boundary |
 | Stable | Builtin, Skill, registered CLI, downstream MCP, Shell, and native AX fallback | Availability still depends on the selected profile, project, dependency, and macOS permission |
 | Stable | Governed project and Git operations | Calls require permissions and an enforceable execution context; no implicit push |
@@ -226,7 +226,7 @@ interfaces, execution and authority, with official OpenAI sources checked on
 
 ## Quick start
 
-Computer MCP requires macOS 14 or later.
+Computer MCP requires macOS 15 or later.
 
 1. Download the notarized Universal 2 DMG and `SHA256SUMS` from the
    [latest release](https://github.com/computer-mcp/computer-mcp/releases/latest),
@@ -304,7 +304,7 @@ commands and schemas belong in [Reference](Documentation/Reference/README.md).
 
 ## Current limitations
 
-- The signed product is macOS-only and requires macOS 14 or later.
+- The signed product is macOS-only and requires macOS 15 or later.
 - Remote setup depends on user-owned OpenAI or Cloudflare services and their
   current account, administrator, network, and availability constraints.
 - Accessibility and Screen Recording must be granted to the installed signed

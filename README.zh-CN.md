@@ -25,7 +25,7 @@ Codex 是可选集成。
 - **跨多台电脑工作。** 连接各台宿主，选择对应项目，在那台电脑的环境里使用工具。
 - **开放什么，由你决定。** 配置项目、集成与隐私权限，在本机回答缺失权限请求。
 
-Computer MCP 支持 macOS 14 或更新系统，可供 ChatGPT 和其他兼容 MCP 的客户端使用。
+Computer MCP 支持 macOS 15 或更新系统，可供 ChatGPT 和其他兼容 MCP 的客户端使用。
 工具需按各插件的说明安装并配置。
 Skills 提供说明和资源，实际执行使用已授权的工具。
 
@@ -150,7 +150,7 @@ glibc Linux 复制保留数据、模式、访问与修改时间、可见扩展�
 
 | 状态 | 能力 | 说明 |
 | --- | --- | --- |
-| 稳定 | App-owned 本地网关、项目注册、Profile、权限请求和脱敏审计 | macOS 14+ 默认产品控制平面 |
+| 稳定 | App-owned 本地网关、项目注册、Profile、权限请求和脱敏审计 | macOS 15+ 默认产品控制平面 |
 | 稳定 | 本地 MCP、经 OpenAI Secure MCP Tunnel 连接 ChatGPT、Cloudflare Named Tunnel | 每条远程路径都有独立 Caller 与 Profile 边界 |
 | 稳定 | Builtin、Skill、已注册 CLI、下游 MCP、Shell 与原生 AX 兜底 | 是否可用仍取决于 Profile、项目、依赖和 macOS 权限 |
 | 稳定 | 受治理的项目与 Git 操作 | 调用需要权限及可强制执行的上下文；不会隐式 Push |
@@ -182,7 +182,7 @@ OpenAI 官方来源于 2026-10-01 核实。
 
 ## 快速开始
 
-Computer MCP 要求 macOS 14 或更高版本。
+Computer MCP 要求 macOS 15 或更高版本。
 
 1. 从[最新版本](https://github.com/computer-mcp/computer-mcp/releases/latest)下载已
    公证的 Universal 2 DMG 和 `SHA256SUMS`；也可以用 Homebrew 安装，然后直接打开 App：
@@ -248,7 +248,7 @@ TOML 模式只用于开发和诊断，不共享 App 的 Bookmark 或 Keychain �
 
 ## 当前限制
 
-- 签名产品目前仅支持 macOS 14 或更高版本。
+- 签名产品目前仅支持 macOS 15 或更高版本。
 - 远程连接依赖用户自己的 OpenAI 或 Cloudflare 服务，以及相应账号、管理员、网络
   和可用性条件。
 - 需要 Accessibility 或 Screen Recording 的能力必须把权限授予已安装的签名 App；

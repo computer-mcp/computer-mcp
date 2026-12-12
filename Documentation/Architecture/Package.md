@@ -24,7 +24,7 @@ launch identity, outbound proxy and their validation entry points.
 
 ## Constraints
 
-- Swift tools 6.2 and macOS 14 or newer.
+- Swift tools 6.2.3 and macOS 15 or newer.
 - SwiftPM is the build and test entry point.
 - Build, test, and release scripts consistently use SwiftPM's default build
   system so one cache layout is produced without relying on a deprecated flag.
@@ -40,7 +40,7 @@ owns dependency verification and the combinations exercised by release checks.
 
 | Package | Requirement | Role |
 | --- | --- | --- |
-| `computer-mcp/swift-sdk` compatibility fork | `exact: "0.13.2-computer-mcp.1"` | MCP server/client protocol, exact integer wire values, decoding errors answered under the request they belong to, stdio framing with complete POSIX frame writes, and HTTP server session semantics |
+| `swift-library/swift-mcp-sdk` compatibility fork | Full revision in `Package.swift` | MCP server/client protocol, exact integer wire values, decoding errors answered under the request they belong to, stdio framing with complete POSIX frame writes, and HTTP server session semantics |
 | ArgumentParser | `from: "1.8.2"` | CLI parsing |
 | swift-toml | `from: "2.0.0"` | TOML config |
 | Yams | `from: "6.2.2"` | Skill YAML frontmatter |
@@ -271,8 +271,7 @@ before the protected job can start.
 Real external consumers and tunnels are Validation Runs, never automated tests.
 
 `Scripts/build-app.sh` compiles `Resources/ComputerMCPApp/AppIcon.icon` with
-`actool` into the bundle's `Assets.car` and a legacy `AppIcon.icns` for macOS 14
-and 15. The organization `.github` repository renders that Icon Composer
+`actool` into the bundle's `Assets.car` and a legacy `AppIcon.icns` for macOS 15. The organization `.github` repository renders that Icon Composer
 document; see [Product Identity](ProductIdentity.md) for brand ownership.
 
 ## Principles

@@ -4,7 +4,7 @@ This directory contains detailed operational reference material.
 
 ## Documents
 
-- [Quick Start](QuickStart.md): release installation, first launch, and local MCP.
+- [Quick Start](QuickStart.md) covers installation and the first remote or local tool call.
 - [CLI](CLI.md): command-line modes and exit behavior.
 - [Config](Config.md): TOML source and policy configuration.
 - [Control Plane Capabilities](ControlPlaneCapabilities.md): shared App/CLI
@@ -19,8 +19,8 @@ This directory contains detailed operational reference material.
 - [Plugin Packages](PluginPackages.md): immutable manifests, contribution
   sources, and package-directory validation boundaries.
 - [ChatGPT Web Runbook](ChatGPTWebRunbook.md): App-managed Secure MCP Tunnel setup.
-- [Cloudflare Runbook](CloudflareRunbook.md): named-tunnel onboarding,
-  authentication, lifecycle, and verification.
+- [Cloudflare Runbook](CloudflareRunbook.md) covers Quick Tunnels, guided domain
+  setup, existing tunnels, client authentication, verification and recovery.
 - [Validation](Validation.md): Validation Test Cases, Capability Coverage,
   evidence correlation, and Production Readiness reporting.
 - [Release](Release.md): version sources, compatibility, dependency verification,

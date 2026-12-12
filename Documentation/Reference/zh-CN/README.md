@@ -1,8 +1,8 @@
 # 简体中文上手文档
 
-- [快速开始](QuickStart.md)
+- [快速开始](QuickStart.md)介绍安装和首次远程或本地工具调用。
 - [连接 ChatGPT](ChatGPT.md)
-- [连接 Cloudflare](Cloudflare.md)
+- [连接 Cloudflare](Cloudflare.md)介绍临时隧道、自有域名引导、已有隧道接入、客户端认证、验证与恢复。
 - [常见故障](Troubleshooting.md)
 - [执行工具](Executions.md)：游标续读、输入、取消、限额与重启恢复。
 - [工作树](Worktrees.md)：创建、编辑、构建、提交、合并与清理。

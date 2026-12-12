@@ -87,8 +87,8 @@ macOS 隐私权限即可保证可用；原生 AX 工具继续作为兜底路径�
 - 运行已注册的格式化工具、检查 Git diff，或通过已授权的本机命令处理文件，
   根据结果继续下一步。
 - 围绕一个任务，组合 CLI 命令、下游 MCP 服务与可复用 Skills。
-- 通过 Secure MCP Tunnel 从 ChatGPT 接入，或通过 Cloudflare Named Tunnel
-  接入经过审查的远程客户端，具体取决于客户端及账号支持。
+- 通过 OpenAI Secure MCP Tunnel 连接 ChatGPT。Claude、Gemini 等兼容客户端
+  可试用 Cloudflare 临时隧道，也可使用自己的域名，具体取决于客户端和账号支持。
 - 通过 Computer Use 插件或原生 AX 工具接入桌面操作，实际可用性受相应 macOS
   权限和厂商调用者认证约束。
 
@@ -99,22 +99,23 @@ macOS 隐私权限即可保证可用；原生 AX 工具继续作为兜底路径�
 机器信息与 Skills 权限。归档安装插件贡献的 Skills 暂不可用，
 需先将公开包内容与宿主私有插件状态分离。
 
-未授予的权限返回 `permission.required` 和待处理请求。用户在本机 App 或 CLI
-选择**仅这一次**、**始终**或**拒绝**；“始终”更新所有共享该 Profile 的客户端，
-“仅这一次”绑定原调用及其执行生命周期。回答请求不会执行操作，客户端必须明确
-重试原调用。显式拒绝和托管限制不会产生授权提示。
+未授予的权限返回 `permission.required` 和待处理请求。可在 **隐私与安全性** 或
+本机 CLI 中处理。**仅这一次** 只对原调用的重试及其执行生命周期有效。**始终允许**
+会更新共享的配置方案。项目注册可选 **允许** 或 **不允许**。批准后需由客户端重试。
+显式拒绝和托管限制不会产生授权提示。
 
 执行方式独立于权限。完全访问需要 Profile 允许，并由用户在本机对连接明确同意；
 它不会授予项目、屏幕或其他宿主权限。支持完全访问执行的后端会以 macOS 用户的
 操作系统权限运行程序，包括用户可访问的文件与凭据。**仅此会话**与**始终允许此客户端**分别控制
-连接同意和保存的信任。修改权限使旧同意失效，并撤销依赖被收回权限的执行。
+连接同意和保存的信任。Cloudflare 临时隧道的完全访问仅对本次会话有效。
+修改权限使旧同意失效，并撤销依赖被收回权限的执行。
 本机控制方式见[客户端权限](Documentation/Reference/CLI.md#client-access)。
 
 所有程序启动都必须有可强制执行的授权上下文。通用沙盒写入所需的 worktree／私有
 Git 上下文，以及项目绑定的插件／服务器上下文尚未接入，相应操作会被拒绝。
 缺少上下文不会回退到完全访问。Darwin 无法证明持久进程归属的任意完全访问执行
-也仍不可用。凭据保存在 App 的 macOS Data Protection Keychain；示例、诊断、
-日志和审计只保留占位符或脱敏摘要。
+也仍不可用。App 将长期隧道凭据保存在 macOS 数据保护钥匙串中。临时隧道凭据
+只在本次运行期间保存在内存中。示例、诊断、日志和审计只保留占位符或脱敏摘要。
 
 文件与结构化工具逐级检查目录句柄，拒绝检查时发现的符号链接和已有多硬链接文件，
 保护 Git 元数据与配置。新建文件完成后通过描述符检查链接数；并发链接可能在检查前
@@ -152,6 +153,7 @@ glibc Linux 复制保留数据、模式、访问与修改时间、可见扩展�
 | --- | --- | --- |
 | 稳定 | App-owned 本地网关、项目注册、Profile、权限请求和脱敏审计 | macOS 15+ 默认产品控制平面 |
 | 稳定 | 本地 MCP、经 OpenAI Secure MCP Tunnel 连接 ChatGPT、Cloudflare Named Tunnel | 每条远程路径都有独立 Caller 与 Profile 边界 |
+| 试用 | 需要认证的 Cloudflare 临时隧道 | 地址和凭据仅当次有效，不支持实时工具通知 |
 | 稳定 | Builtin、Skill、已注册 CLI、下游 MCP、Shell 与原生 AX 兜底 | 是否可用仍取决于 Profile、项目、依赖和 macOS 权限 |
 | 稳定 | 受治理的项目与 Git 操作 | 调用需要权限及可强制执行的上下文；不会隐式 Push |
 | 稳定 | 插件包生命周期、直接／插件 MCP 注册、经过验证的 CLI Tree 与配置的 Skills 库 | 宿主授权独立，不自动安装外部依赖 |
@@ -193,20 +195,31 @@ Computer MCP 要求 macOS 15 或更高版本。
 
 2. 校验摘要，将 **Computer MCP** 拖入“应用程序”，并从 Finder 打开安装后的 App。
    macOS 隐私授权绑定的是这个签名 App 身份。
-3. 在欢迎页选择 **连接本地 MCP 客户端**，然后启动 Gateway。
-4. 在 Home 中点 Codex、Claude Code 或 Claude Desktop 旁的 **连接…**，核对更改后确认；
+3. 在欢迎页或侧栏选择连接方式。**概览** 显示网关状态和各个连接入口。
+
+### 试用远程客户端
+
+打开 **Cloudflare**，点 **快速开始** 旁的 **启动**。无需 Cloudflare 账号或域名。
+以 Claude 为例，用手机扫描 **添加到 Claude** 旁的二维码，也可直接在 Mac 上点该按钮。
+核对连接器名称和地址，在 Mac 的 **客户端权限** 中核对配对码，选择配置方案并批准请求。
+让 Claude 在这台 Mac 上调用 `system.time`，查看 Cloudflare 页面是否显示 **已连接**。
+
+点 **停止** 后，临时地址和凭据随即失效。需要固定地址时，选 **使用自己的域名**，
+审查隧道和 DNS 变更后再确认。[Cloudflare 指南](Documentation/Reference/zh-CN/Cloudflare.md#连接客户端)
+也介绍了 Gemini、Antigravity 和支持自定义请求头的客户端。
+连接 ChatGPT 请选 **ChatGPT**，使用 OpenAI Secure MCP Tunnel。
+
+### 连接本地客户端
+
+1. 打开 **本地客户端**，如果网关尚未运行，点 **启动**。
+2. 点 Codex、Claude Code 或 Claude Desktop 旁的 **连接…**，核对更改后确认。
    确认 Claude Desktop 的更改前先退出 Claude Desktop。终端中可使用
    [注册命令](Documentation/Reference/CLI.md#local-client-registration)完成同样的操作。
-5. 发起第一个只读工具调用：
+3. 新建会话或重新打开 Claude Desktop。让客户端调用 `project.list`，
+   在 **审计日志** 中查看成功请求。
 
-   ```text
-   project.list
-   ```
-
-6. 刷新 Home。只有观察到匹配且成功的审计事件，连接才会进入 Verified。
-
-也可以在 Home 安装随 App 提供的 CLI；它无需 `sudo`，会创建
-`~/.local/bin/computer-mcp`。在终端检查同一套实时状态：
+也可以在 **本地客户端** 点 **安装命令行工具**。安装过程无需 `sudo`，会创建
+`~/.local/bin/computer-mcp`。安装后可在终端运行 Doctor 检查状态。
 
 ```sh
 computer-mcp doctor --journey local
@@ -225,18 +238,11 @@ computer-mcp doctor --journey local --json
 
 App 统一拥有 Gateway、私有 Control Socket、项目 Bookmark、Profile、Provider
 与 Tunnel 生命周期、Keychain 凭据和审计数据库。本地客户端使用当前用户独占的
-Unix-domain Socket；ChatGPT 使用 OpenAI Secure MCP Tunnel；经审查的公网 MCP
-消费者可使用 Cloudflare Remotely Managed Named Tunnel 背后的 loopback-only、
-Bearer-protected Origin。
-
-Cloudflare 连接支持可选的 OAuth，可供 claude.ai 等使用 CIMD 的公开客户端接入。
-在 App 的 Cloudflare 连接编辑器中打开「允许通过 OAuth 登录」（也可用所有者 CLI
-或清单）后，客户端登录时在「客户端权限」页核对六位配对码、选择配置方案并批准；
-终端中对应 `computer-mcp clients authorizations` 与
-`computer-mcp clients authorize <code>`。授权要求明确选择配置档，完全访问仍需
-本机逐会话同意。设置与吊销步骤见 [Cloudflare 参考](Documentation/Reference/zh-CN/Cloudflare.md)。
-Verified 只接受当前访问令牌或仍有效 OAuth 授权的成功工具请求；替换或吊销凭据后，
-对应证据失效，新凭据需要重新验证。
+Unix-domain Socket。ChatGPT 使用 OpenAI Secure MCP Tunnel。Cloudflare 将公网
+HTTPS 请求转发到需要认证的本机回环地址。请求头认证使用连接的网关配置方案，
+OAuth 客户端使用配对时选择的配置方案。临时隧道和通过引导创建的命名隧道
+会开启 OAuth。手动设置默认关闭 OAuth。已有隧道保留各自的配置。
+详见 [OAuth 设置与撤销](Documentation/Reference/zh-CN/Cloudflare.md#oauth-配对)。
 
 Gateway 解析精确工具名，绑定 Caller/Profile/Project，检查权限与托管限制，安装可强制执行的上下文，分发一个有界 Adapter，并记录脱敏结果。Standalone
 TOML 模式只用于开发和诊断，不共享 App 的 Bookmark 或 Keychain 状态。
@@ -249,8 +255,8 @@ TOML 模式只用于开发和诊断，不共享 App 的 Bookmark 或 Keychain �
 ## 当前限制
 
 - 签名产品目前仅支持 macOS 15 或更高版本。
-- 远程连接依赖用户自己的 OpenAI 或 Cloudflare 服务，以及相应账号、管理员、网络
-  和可用性条件。
+- 远程连接取决于网络与服务可用性、客户端支持和账号策略。配置固定的 Cloudflare
+  地址需要有权管理相应域名。
 - 需要 Accessibility 或 Screen Recording 的能力必须把权限授予已安装的签名 App；
   其他能力不受影响。
 - 多个合格项目存在时不会静默选择一个；不会隐式 Push Git Commit。

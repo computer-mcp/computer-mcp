@@ -12,6 +12,10 @@ import Testing
 @testable import ComputerMCPControlPlane
 @testable import ComputerMCPGateway
 
+#if os(macOS)
+  import ComputerMCPDarwinTestSupport
+#endif
+
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
@@ -546,6 +550,7 @@ private final class ProvisioningControlFixture {
     self.provision = provision
     let directories = provision.directories
     let database = try GatewayDatabase(path: directories.database.path)
+    _ = database.permissionStore(counter: TestAuthorizationEpochCounter())
     let manifest = GatewayConfiguration()
     try Data(manifest.exportedTOML().utf8).write(to: directories.manifest)
     let platform = PlatformServices(
@@ -621,7 +626,7 @@ private final class ProvisioningControlFixture {
     #expect(!manifest.contains(fixtureToken) && !manifest.contains(token))
   }
 
-  @Test(arguments: ["hostname", "origin-port", "metrics-port"])
+  @Test(arguments: ["profile-id", "hostname", "origin-port", "metrics-port"])
   func rejectsConflictingLocalConfigurationWithoutChangingIt(conflict: String) async throws {
     let fixture = try ProvisioningControlFixture()
     defer { fixture.remove() }
@@ -629,20 +634,47 @@ private final class ProvisioningControlFixture {
     try await fixture.provision.ready(session)
     let preview = try await fixture.provision.preview(session)
     let existing = try await fixture.existing(
-      id: "existing", hostname: conflict == "hostname" ? preview.hostname : "other.example.com",
+      id: conflict == "profile-id" ? preview.tunnelName : "existing",
+      hostname: conflict == "hostname" ? preview.hostname : "other.example.com",
       port: conflict == "origin-port" ? preview.localPort : 9090,
       metrics: conflict == "metrics-port" ? preview.localPort : 9091)
     let secrets = await fixture.secrets.snapshot()
     let manifest = try Data(contentsOf: fixture.provision.directories.manifest)
     let commandCount = await fixture.provision.server.history().count
-    await #expect(throws: (any Error).self) { () async throws -> Void in
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
       try await fixture.service.validateCloudflareSetup(preview, customPath: nil)
     }
-    await #expect(throws: (any Error).self) { () async throws -> Void in
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
       _ = try await fixture.service.provisionCloudflareTunnel(
         session: session, confirmed: preview, customPath: nil)
     }
     #expect(try await fixture.service.cloudflareTunnelConfigurations() == [existing.profile])
+    #expect(await fixture.secrets.snapshot() == secrets)
+    #expect(try Data(contentsOf: fixture.provision.directories.manifest) == manifest)
+    #expect(await fixture.provision.server.history().count == commandCount)
+    _ = await session.close()
+  }
+
+  @Test(arguments: ["tunnel-token", "access-token"])
+  func refusesExistingUnclaimedCredential(kind: String) async throws {
+    let fixture = try ProvisioningControlFixture()
+    defer { fixture.remove() }
+    let session = fixture.provision.session()
+    try await fixture.provision.ready(session)
+    let preview = try await fixture.provision.preview(session)
+    let reference = try SecretReference(account: "cloudflare.\(preview.tunnelName).\(kind)")
+    try await fixture.secrets.setAsynchronously("existing-secret", for: reference)
+    let secrets = await fixture.secrets.snapshot()
+    let manifest = try Data(contentsOf: fixture.provision.directories.manifest)
+    let commandCount = await fixture.provision.server.history().count
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
+      try await fixture.service.validateCloudflareSetup(preview, customPath: nil)
+    }
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
+      _ = try await fixture.service.provisionCloudflareTunnel(
+        session: session, confirmed: preview, customPath: nil)
+    }
+    #expect(try await fixture.service.cloudflareTunnelConfigurations().isEmpty)
     #expect(await fixture.secrets.snapshot() == secrets)
     #expect(try Data(contentsOf: fixture.provision.directories.manifest) == manifest)
     #expect(await fixture.provision.server.history().count == commandCount)
@@ -670,7 +702,8 @@ private final class ProvisioningControlFixture {
     _ = await session.close()
   }
 
-  @Test func conflictAtSaveDoesNotOverwriteExistingProfile() async throws {
+  @Test(arguments: ["hostname", "profile-id"])
+  func conflictAtSaveDoesNotOverwriteExistingProfile(conflict: String) async throws {
     let fixture = try ProvisioningControlFixture()
     defer { fixture.remove() }
     let session = fixture.provision.session()
@@ -680,18 +713,23 @@ private final class ProvisioningControlFixture {
     await fixture.provision.server.setOnToken {
       _ = try await service.saveCloudflareTunnelConfiguration(
         .init(
-          id: "concurrent", tunnelName: "existing-tunnel", publicHostname: preview.hostname,
+          id: conflict == "profile-id" ? preview.tunnelName : "concurrent",
+          tunnelName: "existing-tunnel",
+          publicHostname: conflict == "hostname" ? preview.hostname : "other.example.com",
           gatewayProfile: .cloudflareObserve, localPort: 9090, metricsPort: 9091,
           tunnelToken: "existing-tunnel-token"))
     }
-    await #expect(throws: (any Error).self) { () async throws -> Void in
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
       _ = try await service.provisionCloudflareTunnel(
         session: session, confirmed: preview, customPath: nil)
     }
     let profiles = try await service.cloudflareTunnelConfigurations()
     let existing = try #require(profiles.first)
-    #expect(profiles.count == 1 && existing.id == "concurrent")
-    #expect(existing.publicHostname == preview.hostname && existing.localPort == 9090)
+    #expect(profiles.count == 1)
+    #expect(existing.id == (conflict == "profile-id" ? preview.tunnelName : "concurrent"))
+    #expect(
+      existing.publicHostname == (conflict == "hostname" ? preview.hostname : "other.example.com"))
+    #expect(existing.localPort == 9090)
     let secrets = await fixture.secrets.snapshot()
     #expect(secrets[existing.tunnelTokenReference.account] == "existing-tunnel-token")
     #expect(!secrets.values.contains(fixtureToken))

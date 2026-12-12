@@ -698,7 +698,6 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
     guard
       isValid(authorization)
     else { throw PermissionModelError.invalidAuthorization }
-    propagateRevocations()
     return .allowed(authorization)
   }
 
@@ -1478,7 +1477,7 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
     guard !authorityIsSuspended else { throw PermissionModelError.authoritySuspended }
     propagateRevocations()
     guard !authorizationIDs.isEmpty else { throw PermissionModelError.invalidAuthorization }
-    let authorizations = try authorizationIDs.map { id in
+    let authorizations = try authorizationIDs.enumerated().map { index, id in
       guard let authorization = self.authorizations[id] else {
         throw PermissionModelError.unknownAuthorization
       }
@@ -1490,9 +1489,11 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
         authorization.invocation.principal == owner
           || delegatedTo.map({ authorization.invocation.principal == .plugin($0) }) == true
       else { throw PermissionModelError.invalidAuthorization }
-      guard
-        validateAuthorization(id)
-      else { throw PermissionModelError.invalidAuthorization }
+      // Earlier iterations may have extended the proof and consumed request bases.
+      if index > 0 { propagateRevocations() }
+      guard authorizationIsValidAfterPropagation(id) else {
+        throw PermissionModelError.invalidAuthorization
+      }
       let principal = authorization.invocation.principal
       let resolution = evaluate(
         authorization.requirements,
@@ -1838,6 +1839,10 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
 
   private mutating func validateAuthorization(_ id: UUID) -> Bool {
     propagateRevocations()
+    return authorizationIsValidAfterPropagation(id)
+  }
+
+  private func authorizationIsValidAfterPropagation(_ id: UUID) -> Bool {
     guard let proof = authorizations[id], !proof.revoked else { return false }
     return proof.basis.allSatisfy {
       if case .execution(let id) = $0 {
@@ -2697,10 +2702,8 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
 
   private mutating func pendingRequest(_ id: UUID, now: Date) throws -> PermissionRequest {
     propagateRevocations(now: now)
-    guard let original = requests[id] else { throw PermissionModelError.unknownRequest }
-    guard now < original.expiresAt else { throw PermissionModelError.expiredRequest }
-    propagateRevocations(now: now)
-    let request = requests[id]!
+    guard let request = requests[id] else { throw PermissionModelError.unknownRequest }
+    guard now < request.expiresAt else { throw PermissionModelError.expiredRequest }
     guard request.status != .revoked else { throw PermissionModelError.invalidAuthorization }
     guard request.status == .pending else { throw PermissionModelError.alreadyAnswered }
     return request

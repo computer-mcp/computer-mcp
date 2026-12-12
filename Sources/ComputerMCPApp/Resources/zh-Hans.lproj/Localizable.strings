@@ -1044,8 +1044,6 @@
 	<string>如果网页版支持自定义应用，请添加一个应用并粘贴地址。你需年满 18 岁，在美国使用个人账号，将语言设为英语并开启活动记录。</string>
 	<key>Include trusted hosts</key>
 	<string>包含可信主机</string>
-	<key>Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles</key>
-	<string>相互独立的 OpenAI Secure MCP 与 Cloudflare 命名隧道生命周期</string>
 	<key>Inherited from project %@</key>
 	<string>继承自项目%@</string>
 	<key>Input %@</key>
@@ -2070,6 +2068,8 @@
 	<string>连接 MCP 消费者前，请先启动网关。</string>
 	<key>Start the gateway</key>
 	<string>启动网关</string>
+	<key>Start, stop, or edit OpenAI tunnels and Cloudflare named tunnels.</key>
+	<string>启动、停止或编辑 OpenAI 隧道和 Cloudflare 命名隧道。</string>
 	<key>Started</key>
 	<string>启动时间</string>
 	<key>Starting</key>

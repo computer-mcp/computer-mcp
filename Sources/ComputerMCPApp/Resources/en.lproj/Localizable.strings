@@ -1044,8 +1044,6 @@
 	<string>If available, add a custom app on the web and paste the URL. Requires a personal account in the US, age 18+, English, and activity history turned on.</string>
 	<key>Include trusted hosts</key>
 	<string>Include trusted hosts</string>
-	<key>Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles</key>
-	<string>Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles</string>
 	<key>Inherited from project %@</key>
 	<string>Inherited from project %@</string>
 	<key>Input %@</key>
@@ -2070,6 +2068,8 @@
 	<string>Start the Gateway before connecting an MCP consumer.</string>
 	<key>Start the gateway</key>
 	<string>Start the gateway</string>
+	<key>Start, stop, or edit OpenAI tunnels and Cloudflare named tunnels.</key>
+	<string>Start, stop, or edit OpenAI tunnels and Cloudflare named tunnels.</string>
 	<key>Started</key>
 	<string>Started</string>
 	<key>Starting</key>

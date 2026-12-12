@@ -244,7 +244,7 @@ extension AppControlPlaneService {
     -> CloudflareTunnelDoctorReport
   {
     let profile = try requireCloudflareProfile(profileID)
-    let executable = resolveCloudflared(profile.cloudflaredPath)
+    let executable = await resolveCloudflared(profile.cloudflaredPath)
     let tunnelTokenPresent = try await keychainSecretValue(for: profile.tunnelTokenReference) != nil
     let accessTokenPresent = try await keychainSecretValue(for: profile.accessTokenReference) != nil
     let configuration = try manifestStore.activeConfiguration()
@@ -346,7 +346,7 @@ extension AppControlPlaneService {
     }
     let accessCredential = cloudflareAccessCredential(profileID: profileID, token: accessToken)
     try await cloudflareAccessTokenDidRead()
-    guard let cloudflared = resolveCloudflared(profile.cloudflaredPath) else {
+    guard let cloudflared = await resolveCloudflared(profile.cloudflaredPath) else {
       throw CloudflareTunnelError.cloudflaredUnavailable
     }
     let versionResult = try await cloudflaredVersionResult(cloudflared)
@@ -604,12 +604,6 @@ extension AppControlPlaneService {
     } else {
       try? await deleteKeychainSecret(reference)
     }
-  }
-
-  private func resolveCloudflared(_ requested: String?) -> String? {
-    let candidates = [requested, "/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"]
-      .compactMap { $0 }
-    return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
   }
 
   private func setCloudflareDesiredRunning(_ running: Bool, profileID: String) throws {

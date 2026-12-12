@@ -25,14 +25,10 @@ struct PluginSettingsEditor: View {
   }
 
   private var settingsForm: some View {
-    VStack(spacing: 0) {
-      Form {
-        Section {
-          LabeledContent {
-            Text(verbatim: draft.id)
-          } label: {
-            Text("Plugin", bundle: AppLocalization.resourceBundle)
-          }
+    PluginSheetLayout(title: "Edit settings", error: model.errorMessage, refusal: model.refusal) {
+      SettingsPage {
+        SettingsGroup {
+          PluginValue("Plugin", draft.id)
           Toggle(isOn: $draft.enabled) { Text("Enabled", bundle: AppLocalization.resourceBundle) }
         }
         ForEach($draft.mcp) { $component in
@@ -53,13 +49,14 @@ struct PluginSettingsEditor: View {
             Toggle(isOn: $component.settings.allowAnyArgs) {
               Text("Allow arbitrary raw arguments", bundle: AppLocalization.resourceBundle)
             }
+          } header: {
+            Text(verbatim: component.id)
+          } footer: {
             Text(
               "Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.",
               bundle: AppLocalization.resourceBundle
             )
-            .font(.caption).foregroundStyle(.secondary)
-          } header: {
-            Text(verbatim: component.id)
+            .font(.callout).foregroundStyle(.secondary)
           }
         }
         ForEach($draft.skills) { $component in
@@ -70,16 +67,21 @@ struct PluginSettingsEditor: View {
             TextField(text: optional($component.settings.registrationID)) {
               Text("Registration ID", bundle: AppLocalization.resourceBundle)
             }
+          } header: {
+            Text(verbatim: component.id)
+          } footer: {
             Text(
               "Reading skills does not execute scripts or grant tool access.",
               bundle: AppLocalization.resourceBundle
             )
-            .font(.caption).foregroundStyle(.secondary)
-          } header: {
-            Text(verbatim: component.id)
+            .font(.callout).foregroundStyle(.secondary)
           }
         }
-        Section {
+        SettingsGroup(
+          "External executables",
+          footer:
+            "Bindings select existing executables. Computer MCP does not install or update external dependencies."
+        ) {
           ForEach($draft.dependencies) { $dependency in
             VStack(alignment: .leading, spacing: 8) {
               TextField(text: $dependency.name) {
@@ -100,33 +102,18 @@ struct PluginSettingsEditor: View {
           } label: {
             Text("Add executable binding", bundle: AppLocalization.resourceBundle)
           }
-          Text(
-            "Bindings select existing executables. Computer MCP does not install or update external dependencies.",
-            bundle: AppLocalization.resourceBundle
-          )
-          .font(.caption).foregroundStyle(.secondary)
-        } header: {
-          Text("External executables", bundle: AppLocalization.resourceBundle)
         }
       }
-      .formStyle(.grouped)
+      .toggleStyle(.switch)
       .disabled(model.isSaving)
-      if let error = model.errorMessage {
-        if let refusal = model.refusal {
-          PluginRefusalNotice(refusal: refusal)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-        } else {
-          Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled).padding(16)
-        }
-      }
-      Divider()
+    } actions: {
       HStack {
+        if model.isSaving { ProgressView().controlSize(.small) }
         Text(
           "Changes apply only if the saved configuration has not changed.",
           bundle: AppLocalization.resourceBundle
         )
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.callout).foregroundStyle(.secondary)
         Spacer()
         Button {
           dismiss()
@@ -155,10 +142,9 @@ struct PluginSettingsEditor: View {
         }
         .keyboardShortcut(.defaultAction)
       }
-      .padding(16)
       .disabled(model.isSaving)
     }
-    .frame(minWidth: 600, idealWidth: 640, minHeight: 480, idealHeight: 680)
+    .frame(minWidth: 520, idealWidth: 640, minHeight: 480, idealHeight: 680)
     .interactiveDismissDisabled(model.isSaving)
   }
 }
@@ -189,7 +175,7 @@ private struct PluginMCPSettingsFields: View {
       "For trusted stdio adapters only. Calls retain this connection's project and grants; local approval authority is not delegated.",
       bundle: AppLocalization.resourceBundle
     )
-    .font(.caption).foregroundStyle(.secondary)
+    .font(.callout).foregroundStyle(.secondary)
     Toggle(isOn: $draft.overridesArguments) {
       Text("Override process arguments", bundle: AppLocalization.resourceBundle)
     }
@@ -215,10 +201,10 @@ private struct PluginMCPSettingsFields: View {
         "Each row is one exact argument. No rows means no arguments. Do not enter secrets.",
         bundle: AppLocalization.resourceBundle
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.callout).foregroundStyle(.secondary)
     } else {
       Text("Uses the package's startup arguments.", bundle: AppLocalization.resourceBundle)
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.callout).foregroundStyle(.secondary)
     }
     Picker(selection: $draft.settings.exposure) {
       Text("Gateway calls", bundle: AppLocalization.resourceBundle).tag(MCPExposure.gateway)
@@ -239,16 +225,14 @@ private struct PluginMCPSettingsFields: View {
         Text("Tool names, one per line", bundle: AppLocalization.resourceBundle)
       }
       .lineLimit(3...8)
-      Text("An empty whitelist permits no tools.", bundle: AppLocalization.resourceBundle).font(
-        .caption
-      ).foregroundStyle(
-        .secondary)
+      Text("An empty whitelist permits no tools.", bundle: AppLocalization.resourceBundle)
+        .font(.callout).foregroundStyle(.secondary)
     } else {
       Text(
         "All also includes tools added by future server updates.",
         bundle: AppLocalization.resourceBundle
       )
-      .font(.caption).foregroundStyle(.secondary)
+      .font(.callout).foregroundStyle(.secondary)
     }
   }
 }

@@ -390,7 +390,7 @@ struct MCPConnectionLifecycleTests {
           }
           Issue.record("The fixture's JSON-RPC error was not propagated.")
         } catch let error as MCPError {
-          #expect(error.code == code)
+          #expect(error.code.rawValue == code)
           if code == -32042 {
             guard case .urlElicitationRequired(let message, let elicitations) = error else {
               await client.shutdown()
@@ -400,8 +400,20 @@ struct MCPConnectionLifecycleTests {
             }
             #expect(message == "fixture rejection")
             #expect(elicitations.count == 1)
-            #expect(elicitations.first?.elicitationId == "fixture-input")
+            #expect(elicitations.first?.elicitationID == "fixture-input")
             #expect(elicitations.first?.url == "https://example.invalid/confirm")
+            #expect(elicitations.first?.message == "fixture input")
+            #expect(
+              error.data
+                == .object([
+                  "elicitations": .array([
+                    .object([
+                      "mode": .string("url"), "elicitationId": .string("fixture-input"),
+                      "url": .string("https://example.invalid/confirm"),
+                      "message": .string("fixture input"),
+                    ])
+                  ])
+                ]))
           }
         }
         let requests = try await blocking(fixture, server: server) { context in

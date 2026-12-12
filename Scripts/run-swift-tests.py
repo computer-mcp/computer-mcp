@@ -2,7 +2,7 @@
 """Run the full macOS Swift test suite with the capacity case optimized."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import os
 from pathlib import Path
 import re
@@ -48,11 +48,21 @@ def main(optimized_only=False, *, serial=False):
             run_optimized(report)
             return
 
-        with ThreadPoolExecutor(max_workers=1) as workers:
+        with ThreadPoolExecutor(max_workers=2) as workers:
             macos_worker = workers.submit(run_macos_debug)
-            run_optimized(report)
+            capacity_worker = workers.submit(run_optimized, report)
+
+            # The remaining Debug products use the root scratch directory and can
+            # start in either free slot, even during a cold Release build.
+            wait((macos_worker, capacity_worker), return_when=FIRST_COMPLETED)
+            if capacity_worker.done():
+                capacity_worker.result()
             excluded = "|".join((MACOS_PRODUCT, WORKTREES_PRODUCT, *DEFERRED_DEBUG_PRODUCTS))
-            run_tests(*DEBUG_BUILD, "--disable-xctest", "--skip", rf"^(?:{excluded})(?:[./]|$)")
+            debug_worker = workers.submit(
+                run_tests, *DEBUG_BUILD, "--disable-xctest", "--skip", rf"^(?:{excluded})(?:[./]|$)",
+            )
+            capacity_worker.result()
+            debug_worker.result()
             macos_worker.result()
 
         # Isolate the archive scaling and process ownership checks from both workers.

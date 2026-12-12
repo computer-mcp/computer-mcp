@@ -38,6 +38,54 @@ struct SettingsNavigationRegressionTests {
   }
 
   @Test
+  func journeyEntryPreselectsItsTransportAndPreservesHistory() {
+    let model = ComputerMCPAppModel(
+      controlPlane: UnavailableControlPlane(), onboardingPreferences: MemoryOnboarding())
+    #expect(model.selectedTunnelTransport == .openAI)
+
+    model.selectedSection = .cloudflare
+    model.selectedSection = .tunnels
+    #expect(model.currentSection == .tunnels)
+    #expect(model.selectedTunnelTransport == .cloudflare)
+    model.selectedSection = nil
+    #expect(model.currentSection == .tunnels && model.selectedTunnelTransport == .cloudflare)
+    model.goBack()
+    #expect(model.currentSection == .cloudflare && model.canGoForward)
+    model.goForward()
+    #expect(model.currentSection == .tunnels && model.selectedTunnelTransport == .cloudflare)
+
+    model.selectedSection = .chatgpt
+    model.selectedSection = .tunnels
+    #expect(model.currentSection == .tunnels && model.selectedTunnelTransport == .openAI)
+    model.goBack()
+    #expect(model.currentSection == .chatgpt && model.canGoForward)
+    model.goForward()
+    #expect(model.currentSection == .tunnels && model.selectedTunnelTransport == .openAI)
+  }
+
+  @Test
+  func unrelatedEntryRestoresManualChoiceAfterJourneyPreselection() {
+    let model = ComputerMCPAppModel(
+      controlPlane: UnavailableControlPlane(), onboardingPreferences: MemoryOnboarding())
+    model.selectedSection = .tunnels
+    model.selectedTunnelTransport = .cloudflare
+    model.selectedSection = .chatgpt
+    model.selectedSection = .tunnels
+    #expect(model.selectedTunnelTransport == .openAI)
+    model.selectedSection = .projects
+    model.selectedSection = .tunnels
+    #expect(model.selectedTunnelTransport == .cloudflare)
+
+    model.selectedTunnelTransport = .openAI
+    model.selectedSection = .cloudflare
+    model.selectedSection = .tunnels
+    #expect(model.selectedTunnelTransport == .cloudflare)
+    model.selectedSection = .diagnostics
+    model.selectedSection = .tunnels
+    #expect(model.selectedTunnelTransport == .openAI)
+  }
+
+  @Test
   func destinationsRemainGroupedAndLocalClientsShareOverviewRegistrationLoading() {
     #expect(AppSection.allCases.filter { $0.group == .overview } == [.home, .gatewayDetails])
     #expect(

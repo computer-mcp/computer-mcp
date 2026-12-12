@@ -72,7 +72,7 @@ package enum GatewaySandboxCompiler {
       guard let provider, provider.providerAuthorization.id == authorizationID,
         provider.identity == context.providerContainer?.identity
       else { throw PermissionModelError.invalidAuthorization }
-      for id in provider.authorizationIDs { _ = try ledger.invocationAccess(id) }
+      try ledger.validateInvocationAccess(provider.authorizationIDs)
     }
     for resource in providerResources {
       try resource.verify(URL(fileURLWithPath: resource.path))

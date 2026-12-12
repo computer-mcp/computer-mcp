@@ -390,51 +390,34 @@ private struct PermissionCoachView: View {
   let appBundleURL: URL?
 
   var body: some View {
-    directionalContent
-      .padding(16)
-      .background(.regularMaterial)
-      .clipShape(RoundedRectangle(cornerRadius: 8))
-      .overlay {
-        RoundedRectangle(cornerRadius: 8)
-          .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-      }
-  }
-
-  @ViewBuilder
-  private var directionalContent: some View {
-    if arrowDirection == .up {
-      VStack(spacing: 8) {
-        arrow(.up)
+    let panel = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    VStack(spacing: 4) {
+      if arrowDirection == .up { arrow(.up) }
+      HStack(spacing: 10) {
+        if arrowDirection == .left { arrow(.left) }
         message
+        if arrowDirection == .right { arrow(.right) }
       }
-    } else if arrowDirection == .down {
-      VStack(spacing: 8) {
-        message
-        arrow(.down)
-      }
-    } else {
-      HStack(spacing: 12) {
-        if arrowDirection == .left {
-          arrow(.left)
-        }
-
-        message
-
-        if arrowDirection == .right {
-          arrow(.right)
-        }
-      }
+      if arrowDirection == .down { arrow(.down) }
     }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(.regularMaterial, in: panel)
+    .overlay { panel.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5) }
   }
 
   private var message: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Complete in System Settings")
-        .font(.headline)
-      Text(instruction)
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 3) {
+        Text("Complete in System Settings", bundle: AppLocalization.resourceBundle)
+          .font(.headline)
+          .accessibilityAddTraits(.isHeader)
+        Text(verbatim: instruction)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
 
       if let appBundleURL {
         PermissionCoachDraggableAppRow(appBundleURL: appBundleURL)
@@ -446,7 +429,7 @@ private struct PermissionCoachView: View {
 
   private func arrow(_ direction: PermissionCoachArrowDirection) -> some View {
     Image(systemName: direction.symbolName)
-      .font(.system(size: 24, weight: .semibold))
+      .font(.system(size: 19, weight: .semibold))
       .foregroundStyle(.tint)
       .accessibilityHidden(true)
   }

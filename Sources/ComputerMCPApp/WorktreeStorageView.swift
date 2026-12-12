@@ -3,15 +3,12 @@ import SwiftUI
 
 @MainActor
 struct WorktreeStorageView: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: WorktreeRecoveryModel
   let project: ProjectSummary?
 
   @State private var selected: Set<RetainedRecoverySelection> = []
   @State private var confirmation: RecoveryConfirmation?
-
-  private var l: PrivacyText { .init(locale: locale, resources: resources) }
 
   private var inventory: ProjectWorktreeInventory? {
     guard let project else { return nil }
@@ -32,9 +29,9 @@ struct WorktreeStorageView: View {
   }
 
   var body: some View {
-    Form {
+    SettingsPage {
       if let issue = model.authorityIssue {
-        Section {
+        SettingsGroup {
           notice("exclamationmark.shield.fill", issue.key, details: issue.details)
         }
       }
@@ -42,7 +39,6 @@ struct WorktreeStorageView: View {
       retainedSection
       storageSection
     }
-    .formStyle(.grouped)
     .navigationTitle(project?.displayName ?? l("commits.standalone.title"))
     .accessibilityIdentifier(project == nil ? "recovery.inventory" : "project.worktrees.inventory")
     .onChange(of: selectable) { _, choices in selected.formIntersection(choices) }
@@ -89,18 +85,16 @@ struct WorktreeStorageView: View {
   }
 
   private func worktreeRow(_ row: RecoveryWorktreeRow) -> some View {
-    HStack(alignment: .top, spacing: 12) {
-      PrivacySymbol(name: worktreeSymbol(row.state))
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 4) {
+    HStack(spacing: 11) {
+      SettingsIcon(
+        systemImage: worktreeSymbol(row.state),
+        color: row.state == .unavailable ? .orange : .cyan)
+      VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 6) {
-          Text(verbatim: row.name).font(.body.weight(.medium))
-          Text(verbatim: l(worktreeStatus(row.state)))
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(.quaternary, in: Capsule())
+          Text(verbatim: row.name)
+            .fixedSize(horizontal: false, vertical: true)
+          StateBadge(text: l(worktreeStatus(row.state)), color: .secondary)
+            .fixedSize()
         }
         if let path = row.path { pathText(path) }
         if let dirty = row.dirty {
@@ -127,7 +121,7 @@ struct WorktreeStorageView: View {
           }
         }
         .accessibilityIdentifier("worktree.remove.\(target.worktreeID.uuidString)")
-        .controlSize(.small)
+        .buttonStyle(.bordered)
         .disabled(!model.canChange || model.inventoryIssue != nil)
       }
     }
@@ -201,6 +195,9 @@ struct WorktreeStorageView: View {
     } footer: {
       if project == nil {
         Text(verbatim: l("commits.standalone.footer"))
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }
@@ -214,8 +211,9 @@ struct WorktreeStorageView: View {
           ? l("commits.selection.none")
           : l.format("commits.selection.count", Int64(choices.count))
       )
-      .font(.caption)
+      .font(.callout)
       .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
       if choices.count < candidates.count {
         Button(l("common.select_all")) { selected.formUnion(candidates) }
           .buttonStyle(.link)
@@ -226,7 +224,7 @@ struct WorktreeStorageView: View {
           .buttonStyle(.link)
           .accessibilityIdentifier("recovery.selection.clear.\(store.key)")
       }
-      Spacer()
+      Spacer(minLength: 0)
       Button(l("commits.action.review")) {
         Task {
           if let (review, epoch) = await model.reviewRelease(choices) {
@@ -235,9 +233,9 @@ struct WorktreeStorageView: View {
         }
       }
       .accessibilityIdentifier("recovery.release.selected.\(store.key)")
+      .buttonStyle(.bordered)
       .disabled(choices.isEmpty)
     }
-    .controlSize(.small)
     .disabled(!model.canChange || model.storesIssue != nil)
   }
 
@@ -284,30 +282,34 @@ struct WorktreeStorageView: View {
   }
 
   private var storageSection: some View {
-    Section {
+    SettingsGroup("storage.section.title") {
       Text(verbatim: l("storage.description"))
+        .font(.callout)
         .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
       ForEach(stores, id: \.key) { store in
         let identity = RecoveryStoreIdentity(store)
         let measured = recoveryOperations(for: .maintenance).filter {
           RecoveryStoreIdentity($0.review.handle) == identity
         }
-        if project == nil || stores.count > 1 { storeLabel(store) }
+        HStack {
+          if project == nil || stores.count > 1 { storeLabel(store) }
+          Spacer(minLength: 8)
+          Button(l("storage.action.reclaim")) {
+            Task {
+              if let (review, epoch) = await model.prepareMaintenance(identity) {
+                confirmation = .recovery(.maintenance(review), epoch)
+              }
+            }
+          }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("recovery.storage.reclaim.\(store.key)")
+          .disabled(!model.canChange || model.storesIssue != nil || store.activeOperation != nil)
+        }
         ForEach(measured) { operation in
           recoveryOperationRow(operation)
         }
-        Button(l("storage.action.reclaim")) {
-          Task {
-            if let (review, epoch) = await model.prepareMaintenance(identity) {
-              confirmation = .recovery(.maintenance(review), epoch)
-            }
-          }
-        }
-        .accessibilityIdentifier("recovery.storage.reclaim.\(store.key)")
-        .disabled(!model.canChange || model.storesIssue != nil || store.activeOperation != nil)
       }
-    } header: {
-      Text(verbatim: l("storage.section.title"))
     }
   }
 
@@ -357,18 +359,18 @@ struct WorktreeStorageView: View {
         symbol = "checkmark.circle.fill"
       case .measured(let allocation):
         let date =
-          operation.measuredAt?.formatted(.dateTime.month().day().hour().minute().locale(locale))
+          operation.measuredAt?.formatted(.dateTime.month().day().hour().minute().locale(l.locale))
           ?? "—"
         title =
           allocation.reclaimedBytes == 0
           ? l.format("storage.result.none_reclaimed", date)
           : l.format(
             "storage.result.measured",
-            allocation.reclaimedBytes.formatted(.byteCount(style: .file).locale(locale)), date)
+            allocation.reclaimedBytes.formatted(.byteCount(style: .file).locale(l.locale)), date)
         details = l.format(
           "storage.allocation",
-          allocation.baselineBytes.formatted(.byteCount(style: .file).locale(locale)),
-          allocation.finalBytes.formatted(.byteCount(style: .file).locale(locale)))
+          allocation.baselineBytes.formatted(.byteCount(style: .file).locale(l.locale)),
+          allocation.finalBytes.formatted(.byteCount(style: .file).locale(l.locale)))
         symbol = "checkmark.circle.fill"
       case .stale:
         title = "recovery.review_changed"
@@ -410,6 +412,7 @@ struct WorktreeStorageView: View {
   private func sectionHeader(_ key: String, id: String) -> some View {
     HStack {
       Text(verbatim: l(key))
+        .font(.headline)
       Spacer()
       Button {
         Task { await model.refresh() }
@@ -428,8 +431,7 @@ struct WorktreeStorageView: View {
     Label {
       pathText(store.repository.sourcePath)
     } icon: {
-      PrivacySymbol(name: "internaldrive")
-        .accessibilityHidden(true)
+      SettingsIcon(systemImage: "internaldrive", color: .gray)
     }
   }
 
@@ -449,7 +451,7 @@ struct WorktreeStorageView: View {
         Text(verbatim: l(key))
         if let details {
           Text(verbatim: details)
-            .font(.caption)
+            .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -481,23 +483,14 @@ struct WorktreeStorageView: View {
 
 @MainActor
 struct WorktreeRecoveryPrivacyLink: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
   @ObservedObject var model: WorktreeRecoveryModel
 
   var body: some View {
-    let l = PrivacyText(locale: locale, resources: resources)
     NavigationLink(value: PrivacyRoute.recovery) {
-      Label {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(verbatim: l("entry.privacy.row_title"))
-          Text(verbatim: l("entry.privacy.row_subtitle"))
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-      } icon: {
-        PrivacySymbol(name: "clock.arrow.circlepath").accessibilityHidden(true)
-      }
+      SettingsRow(
+        "entry.privacy.row_title", detail: "entry.privacy.row_subtitle",
+        icon: SettingsIcon(systemImage: "clock.arrow.circlepath", color: .gray)
+      ) {}
     }
     .badge(model.retainedCount)
     .accessibilityIdentifier("privacy.recovery.storage")
@@ -519,13 +512,10 @@ enum RecoveryConfirmation: Identifiable {
 @MainActor
 struct RecoveryConfirmationSheet: View {
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: WorktreeRecoveryModel
   let confirmation: RecoveryConfirmation
   @State private var confirmsDiscard = false
-
-  private var l: PrivacyText { .init(locale: locale, resources: resources) }
 
   var body: some View {
     switch confirmation {
@@ -541,20 +531,17 @@ struct RecoveryConfirmationSheet: View {
         ) {
           submit(operation, epoch: epoch)
         } content: {
-          identityRows {
-            LabeledContent(l("recovery.store_identity")) { identifier(review.handle.storeKey) }
-            LabeledContent(
-              l("recovery.store_generation"), value: review.handle.generation.uuidString)
-            ForEach(review.records, id: \.id) { record in
-              VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: l("recovery.object.\(record.objectType.rawValue)"))
-                identifier(record.oid)
-                identifier(record.id.uuidString)
-                Text(verbatim: record.owner.source.root).font(.caption)
-                Text(verbatim: record.owner.branch).font(.caption)
-              }
-              .accessibilityElement(children: .combine)
+          storeIdentity(review.handle)
+          ForEach(review.records, id: \.id) { record in
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+              Text(verbatim: l("recovery.object.\(record.objectType.rawValue)"))
+              identifier(record.oid)
+              identifier(record.id.uuidString)
+              Text(verbatim: record.owner.source.root).font(.caption)
+              Text(verbatim: record.owner.branch).font(.caption)
             }
+            .accessibilityElement(children: .combine)
           }
         }
       case .maintenance(let review):
@@ -565,16 +552,12 @@ struct RecoveryConfirmationSheet: View {
         ) {
           submit(operation, epoch: epoch)
         } content: {
-          identityRows {
-            LabeledContent(l("recovery.store_identity")) { identifier(review.handle.storeKey) }
-            LabeledContent(
-              l("recovery.store_generation"), value: review.handle.generation.uuidString)
-            LabeledContent(
-              l("storage.review.allocated"),
-              value: review.baselineBytes.formatted(.byteCount(style: .file).locale(locale)))
-            if let hash = review.packHash {
-              LabeledContent(l("storage.review.pack")) { identifier(hash) }
-            }
+          storeIdentity(review.handle)
+          LabeledContent(
+            l("storage.review.allocated"),
+            value: review.baselineBytes.formatted(.byteCount(style: .file).locale(l.locale)))
+          if let hash = review.packHash {
+            LabeledContent(l("storage.review.pack")) { identifier(hash) }
           }
         }
       }
@@ -596,13 +579,11 @@ struct RecoveryConfirmationSheet: View {
         Task { await model.confirmRemoval(review, discard: false, epoch: epoch) }
       }
     } content: {
-      identityRows {
-        Text(verbatim: review.path).textSelection(.enabled)
-        LabeledContent(l("worktree.review.head")) { identifier(review.head) }
-        if review.hasUncommittedChanges {
-          Label(l("worktree.status.uncommitted"), systemImage: "exclamationmark.triangle.fill")
-            .symbolRenderingMode(.multicolor)
-        }
+      Text(verbatim: review.path).textSelection(.enabled)
+      LabeledContent(l("worktree.review.head")) { identifier(review.head) }
+      if review.hasUncommittedChanges {
+        Label(l("worktree.status.uncommitted"), systemImage: "exclamationmark.triangle.fill")
+          .symbolRenderingMode(.multicolor)
       }
     }
     .confirmationDialog(
@@ -625,9 +606,23 @@ struct RecoveryConfirmationSheet: View {
     action: @escaping () -> Void, @ViewBuilder content: () -> Content
   ) -> some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(verbatim: title).font(.headline)
-      Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
-      content()
+      VStack(alignment: .leading, spacing: 6) {
+        Text(verbatim: title)
+          .font(.title3.weight(.semibold))
+          .accessibilityAddTraits(.isHeader)
+        Text(verbatim: message)
+          .foregroundStyle(.secondary)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 9, content: content)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(12)
+      }
+      .defaultScrollAnchor(.top)
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(minHeight: 80, idealHeight: 150, maxHeight: 260)
+      .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
       HStack {
         Spacer()
         Button(l("common.cancel"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -640,19 +635,17 @@ struct RecoveryConfirmationSheet: View {
     .frame(width: 540)
   }
 
-  private func identityRows<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 9, content: content)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-    }
-    .defaultScrollAnchor(.top)
-    .frame(minHeight: 80, idealHeight: 180, maxHeight: 280)
-    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+  @ViewBuilder
+  private func storeIdentity(_ handle: RecoveryOperationHandle) -> some View {
+    LabeledContent(l("recovery.store_identity")) { identifier(handle.storeKey) }
+    LabeledContent(l("recovery.store_generation")) { identifier(handle.generation.uuidString) }
   }
 
   private func identifier(_ value: String) -> some View {
-    Text(verbatim: value).font(.caption.monospaced()).textSelection(.enabled)
+    Text(verbatim: value)
+      .font(.callout.monospaced())
+      .fixedSize(horizontal: false, vertical: true)
+      .textSelection(.enabled)
   }
 
   private func submit(_ operation: RecoveryOperationReview, epoch: UUID) {

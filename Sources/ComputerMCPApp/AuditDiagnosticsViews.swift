@@ -10,15 +10,12 @@ struct AuditView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      ProjectHeader(
-        "Audit",
-        subtitle: "Redacted capability decisions and execution outcomes"
-      ) {
-        RefreshButton {
-          model.refresh(.audit)
-        }
-      }
-
+      SettingsRow(
+        "Audit", detail: "Redacted capability decisions and execution outcomes",
+        icon: SettingsIcon(.audit, size: 38)
+      ) {}
+      .padding(.horizontal, 20)
+      .padding(.vertical, 14)
       Divider()
 
       switch model.audit {
@@ -38,7 +35,15 @@ struct AuditView: View {
         auditList(entries)
       }
     }
-    .searchable(text: $model.auditQuery, placement: .toolbar, prompt: "Filter audit")
+    .frame(maxWidth: 720)
+    .toolbar {
+      ToolbarItem(placement: .primaryAction) {
+        RefreshButton { model.refresh(.audit) }
+      }
+    }
+    .searchable(
+      text: $model.auditQuery, placement: .toolbar,
+      prompt: Text("Filter audit", bundle: AppLocalization.resourceBundle))
   }
 
   private func auditList(_ entries: [AuditEntrySummary]) -> some View {
@@ -63,8 +68,10 @@ struct AuditView: View {
       } else {
         List(filtered) { entry in
           AuditRow(entry: entry)
+            .listRowSeparator(.visible, edges: .bottom)
         }
         .listStyle(.inset)
+        .scrollContentBackground(.hidden)
       }
     }
   }
@@ -74,55 +81,66 @@ private struct AuditRow: View {
   let entry: AuditEntrySummary
 
   var body: some View {
-    HStack(alignment: .top, spacing: 12) {
-      StateBadge(text: entry.decision.label, color: entry.decision.color)
-        .frame(width: 82, alignment: .leading)
-
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 8) {
-          Text(entry.capability)
-            .font(.system(.body, design: .monospaced))
-            .fontWeight(.medium)
-          Text(entry.caller)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        }
-
-        Text(verbatim: AppLocalization.string(entry.summary))
-          .lineLimit(2)
-
-        HStack(spacing: 12) {
-          Text(DateFormatter.computerMCPDateTime.string(from: entry.timestamp))
-          AppLocalization.verbatimText(
-            AppLocalization.formatted(
-              "Request %@",
-              String(entry.requestID.prefix(12))
-            )
-          )
-          .textSelection(.enabled)
-          if let projectName = entry.projectName {
-            Label(projectName, systemImage: "folder")
-          }
-          if let outputByteCount = entry.outputByteCount {
-            AppLocalization.verbatimText(AppLocalization.formatted("%@ B", String(outputByteCount)))
-          }
-          if let inputDigest = entry.inputDigest {
-            AppLocalization.verbatimText(
-              AppLocalization.formatted(
-                "Input %@",
-                String(inputDigest.prefix(12))
-              )
-            )
-            .textSelection(.enabled)
-          }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 8) {
+        Text(verbatim: entry.capability)
+          .font(.body.monospaced().weight(.medium))
+          .fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: entry.caller)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+        Spacer(minLength: 0)
+        StateBadge(text: entry.decision.label, color: entry.decision.color)
+          .fixedSize()
       }
-
-      Spacer()
+      let summary = AppLocalization.string(entry.summary)
+      Text(verbatim: summary)
+        .lineLimit(2)
+        .help(Text(verbatim: summary))
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12) {
+          request
+          execution
+        }
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(spacing: 12) { request }
+          HStack(spacing: 12) { execution }
+        }
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
     }
     .padding(.vertical, 6)
+  }
+
+  @ViewBuilder
+  private var request: some View {
+    Text(verbatim: DateFormatter.computerMCPDateTime.string(from: entry.timestamp))
+    AppLocalization.verbatimText(
+      AppLocalization.formatted("Request %@", String(entry.requestID.prefix(12)))
+    )
+    .textSelection(.enabled)
+  }
+
+  @ViewBuilder
+  private var execution: some View {
+    if let projectName = entry.projectName {
+      Label(projectName, systemImage: "folder")
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .help(Text(verbatim: projectName))
+    }
+    if let outputByteCount = entry.outputByteCount {
+      AppLocalization.verbatimText(AppLocalization.formatted("%@ B", String(outputByteCount)))
+        .fixedSize()
+    }
+    if let inputDigest = entry.inputDigest {
+      AppLocalization.verbatimText(
+        AppLocalization.formatted("Input %@", String(inputDigest.prefix(12)))
+      )
+      .fixedSize()
+      .textSelection(.enabled)
+    }
   }
 }
 
@@ -132,24 +150,20 @@ struct DiagnosticsView: View {
   @State private var pendingRollback: ManifestRevisionSummary?
 
   var body: some View {
-    VStack(spacing: 0) {
-      ProjectHeader(
-        "Diagnostics",
-        subtitle: "Runtime checks and redacted support bundle"
-      ) {
-        HStack {
+    SettingsPage(refresh: { model.refresh(.diagnostics) }) {
+      SettingsGroup {
+        SettingsRow(
+          "Diagnostics", detail: "Runtime checks and redacted support bundle",
+          icon: SettingsIcon(.diagnostics, size: 38)
+        ) {
           Button(action: chooseExportDestination) {
             Label("Export", systemImage: "square.and.arrow.up")
           }
+          .buttonStyle(.bordered)
+          .buttonBorderShape(.capsule)
           .disabled(model.isActionRunning("diagnostics.export"))
-
-          RefreshButton {
-            model.refresh(.diagnostics)
-          }
         }
       }
-
-      Divider()
 
       switch model.diagnostics {
       case .idle, .loading:
@@ -159,7 +173,9 @@ struct DiagnosticsView: View {
           model.refresh(.diagnostics)
         }
       case .loaded(let snapshot):
-        diagnosticsContent(snapshot)
+        support(snapshot)
+        checks(snapshot.items)
+        configuration(snapshot.manifest)
       }
     }
     .sheet(item: $manifestEditor) { presentation in
@@ -183,140 +199,134 @@ struct DiagnosticsView: View {
     }
   }
 
-  private func diagnosticsContent(_ snapshot: DiagnosticsSnapshot) -> some View {
-    Form {
-      Section {
-        LabeledContent(
-          AppLocalization.string("Generated"),
-          value: DateFormatter.computerMCPDateTime.string(from: snapshot.generatedAt)
-        )
-        LabeledContent(AppLocalization.string("Application support")) {
-          pathText(snapshot.applicationSupportDirectory)
-        }
-        LabeledContent(AppLocalization.string("Logs")) {
-          pathText(snapshot.logDirectory)
-        }
-
-        if let exportedURL = model.exportedDiagnosticsURL {
-          LabeledContent(AppLocalization.string("Last export")) {
-            Button {
-              NSWorkspace.shared.activateFileViewerSelecting([exportedURL])
-            } label: {
-              Label(exportedURL.lastPathComponent, systemImage: "checkmark.circle.fill")
-            }
-            .buttonStyle(.link)
-          }
-        }
-      } header: {
-        Text("Support")
+  private func support(_ snapshot: DiagnosticsSnapshot) -> some View {
+    SettingsGroup("Support") {
+      LabeledContent(
+        AppLocalization.string("Generated"),
+        value: DateFormatter.computerMCPDateTime.string(from: snapshot.generatedAt)
+      )
+      LabeledContent(AppLocalization.string("Application support")) {
+        pathText(snapshot.applicationSupportDirectory)
       }
-
-      Section(AppLocalization.string("Configuration")) {
-        LabeledContent(AppLocalization.string("Manifest")) {
-          Text(snapshot.manifest.path)
-            .font(.system(.caption, design: .monospaced))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .textSelection(.enabled)
-        }
-
-        HStack {
-          AppLocalization.verbatimText(
-            AppLocalization.formatted(
-              "%@ retained revision(s)",
-              String(snapshot.manifest.revisions.count)
-            )
-          )
-          .foregroundStyle(.secondary)
-          Spacer()
+      LabeledContent(AppLocalization.string("Logs")) {
+        pathText(snapshot.logDirectory)
+      }
+      if let exportedURL = model.exportedDiagnosticsURL {
+        LabeledContent(AppLocalization.string("Last export")) {
           Button {
-            manifestEditor = ManifestEditorPresentation(
-              content: snapshot.manifest.content, baseDigest: snapshot.manifest.digest)
+            NSWorkspace.shared.activateFileViewerSelecting([exportedURL])
           } label: {
-            Label("Edit", systemImage: "pencil")
+            Label(exportedURL.lastPathComponent, systemImage: "checkmark.circle.fill")
+              .lineLimit(1)
+              .truncationMode(.middle)
           }
-          .accessibilityIdentifier("manifest.edit")
-          .disabled(model.isActionRunning("manifest.save"))
-        }
-
-        ForEach(snapshot.manifest.revisions.prefix(10)) { revision in
-          HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-              HStack(spacing: 7) {
-                Text(String(revision.digest.prefix(12)))
-                  .font(.system(.body, design: .monospaced))
-                if revision.isCurrent {
-                  StateBadge(
-                    text: "Current",
-                    color: .green,
-                    systemImage: "checkmark.circle.fill"
-                  )
-                }
-              }
-              Text(DateFormatter.computerMCPDateTime.string(from: revision.createdAt))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-              if let activationError = revision.activationError {
-                Text(activationError)
-                  .font(.caption)
-                  .foregroundStyle(.red)
-                  .lineLimit(2)
-              }
-            }
-            Spacer()
-            if !revision.isCurrent && revision.activationError == nil {
-              Button {
-                pendingRollback = revision
-              } label: {
-                Image(systemName: "arrow.uturn.backward")
-              }
-              .help("Roll back to this revision")
-              .disabled(model.isActionRunning("manifest.rollback.\(revision.id)"))
-            }
-          }
-          .padding(.vertical, 3)
+          .buttonStyle(.link)
+          .help(exportedURL.path)
         }
       }
+    }
+  }
 
-      Section(AppLocalization.string("Checks")) {
-        if snapshot.items.isEmpty {
-          Text("No diagnostic checks were returned.")
-            .foregroundStyle(.secondary)
-        } else {
-          ForEach(snapshot.items) { item in
-            HStack(alignment: .top, spacing: 10) {
-              Image(systemName: item.level.systemImage)
-                .foregroundStyle(item.level.color)
-                .frame(width: 20)
-
+  private func checks(_ items: [DiagnosticItem]) -> some View {
+    SettingsGroup("Checks") {
+      if items.isEmpty {
+        Text("No diagnostic checks were returned.", bundle: AppLocalization.resourceBundle)
+          .foregroundStyle(.secondary)
+      }
+      ForEach(items) { item in
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+          Image(systemName: item.level.systemImage)
+            .foregroundStyle(item.level.color)
+            .frame(width: 20)
+          VStack(alignment: .leading, spacing: 3) {
+            let title = Text(verbatim: AppLocalization.string(item.title))
+            let value = Text(verbatim: AppLocalization.string(item.value))
+              .foregroundStyle(item.level.color)
+              .textSelection(.enabled)
+            ViewThatFits(in: .horizontal) {
+              HStack {
+                title
+                Spacer(minLength: 10)
+                value
+              }
               VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                  Text(verbatim: AppLocalization.string(item.title))
-                    .fontWeight(.medium)
-                  Spacer()
-                  Text(verbatim: AppLocalization.string(item.value))
-                    .foregroundStyle(item.level.color)
-                    .textSelection(.enabled)
-                }
-                if let detail = item.detail {
-                  Text(verbatim: AppLocalization.string(detail))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                }
+                title
+                value.fixedSize(horizontal: false, vertical: true)
               }
             }
-            .padding(.vertical, 4)
+            if let detail = item.detail {
+              Text(verbatim: AppLocalization.string(detail))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            }
           }
         }
       }
     }
-    .formStyle(.grouped)
+  }
+
+  private func configuration(_ manifest: ManifestSnapshot) -> some View {
+    SettingsGroup("Configuration") {
+      LabeledContent(AppLocalization.string("Manifest")) { pathText(manifest.path) }
+      HStack {
+        AppLocalization.verbatimText(
+          AppLocalization.formatted("%@ retained revision(s)", String(manifest.revisions.count))
+        )
+        .foregroundStyle(.secondary)
+        Spacer()
+        Button {
+          manifestEditor = ManifestEditorPresentation(
+            content: manifest.content, baseDigest: manifest.digest)
+        } label: {
+          Label("Edit", systemImage: "pencil")
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("manifest.edit")
+        .disabled(model.isActionRunning("manifest.save"))
+      }
+      ForEach(manifest.revisions.prefix(10)) { revision in
+        revisionRow(revision)
+      }
+    }
+  }
+
+  private func revisionRow(_ revision: ManifestRevisionSummary) -> some View {
+    HStack(spacing: 10) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: String(revision.digest.prefix(12)))
+          .font(.body.monospaced())
+        Text(verbatim: DateFormatter.computerMCPDateTime.string(from: revision.createdAt))
+          .font(.callout)
+          .foregroundStyle(.secondary)
+        if let activationError = revision.activationError {
+          Text(verbatim: activationError)
+            .font(.callout)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        }
+      }
+      Spacer(minLength: 8)
+      if revision.isCurrent {
+        StateBadge(text: "Current", color: .green, systemImage: "checkmark.circle.fill")
+      } else if revision.activationError == nil {
+        Button {
+          pendingRollback = revision
+        } label: {
+          Label("Roll Back", systemImage: "arrow.uturn.backward")
+        }
+        .buttonStyle(.bordered)
+        .help("Roll back to this revision")
+        .disabled(model.isActionRunning("manifest.rollback.\(revision.id)"))
+      }
+    }
   }
 
   private func pathText(_ path: String) -> some View {
-    Text(path)
-      .font(.system(.body, design: .monospaced))
+    Text(verbatim: path)
+      .font(.callout.monospaced())
       .lineLimit(1)
       .truncationMode(.middle)
       .textSelection(.enabled)
@@ -360,25 +370,14 @@ private struct ManifestEditorView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        VStack(alignment: .leading, spacing: 3) {
-          Text("Gateway Manifest")
-            .font(.title2.weight(.semibold))
-          Text("Changes are validated, versioned, and activated atomically.")
-            .foregroundStyle(.secondary)
-        }
-        Spacer()
-      }
-      .padding(16)
-
-      Divider()
-
+    VStack(alignment: .leading, spacing: 16) {
+      SettingsRow(
+        "Gateway Manifest", detail: "Changes are validated, versioned, and activated atomically.",
+        icon: SettingsIcon(systemImage: "doc.text", color: .gray, size: 32)
+      ) {}
       TextEditor(text: $content)
-        .font(.system(.body, design: .monospaced))
-        .padding(8)
-
-      Divider()
+        .configurationEditorStyle()
+        .accessibilityLabel(AppLocalization.string("Gateway Manifest"))
 
       HStack {
         Button {
@@ -404,8 +403,8 @@ private struct ManifestEditorView: View {
             || model.isActionRunning("manifest.save")
         )
       }
-      .padding(16)
     }
-    .frame(width: 820, height: 640)
+    .padding(20)
+    .frame(minWidth: 540, idealWidth: 700, minHeight: 400, idealHeight: 560)
   }
 }

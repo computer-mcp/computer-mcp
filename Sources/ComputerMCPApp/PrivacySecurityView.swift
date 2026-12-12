@@ -4,6 +4,10 @@ import SwiftUI
 extension EnvironmentValues {
   /// A directory of compiled `.lproj` tables to read instead of the App's own resources.
   @Entry var localizationResources: Bundle?
+
+  var privacyText: PrivacyText {
+    PrivacyText(locale: locale, resources: localizationResources)
+  }
 }
 
 /// Text resolved for a view's environment locale.
@@ -43,10 +47,25 @@ enum PrivacyRoute: Hashable {
   case grantSource(principalID: String, permission: PrivacyPermissionKind, objectID: String?)
 }
 
+extension PrivacyPermissionKind {
+  @MainActor
+  fileprivate func icon(size: CGFloat = 23) -> SettingsIcon {
+    let color: Color =
+      switch self {
+      case .projects, .filesAndFolders: .cyan
+      case .screen, .desktopControl: .blue
+      case .localNetwork: .green
+      case .plugins: .purple
+      case .mcpServers, .machineInformation, .unifiedLogs: .gray
+      case .skills: .indigo
+      case .fullAccess: .orange
+      }
+    return SettingsIcon(systemImage: systemImage, color: color, size: size)
+  }
+}
+
 struct PrivacySecurityView: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: PrivacySecurityModel
   var worktreeRecovery: WorktreeRecoveryModel? = nil
   @State private var policyTarget: PrivacyOwnerPolicyTarget?
@@ -55,20 +74,19 @@ struct PrivacySecurityView: View {
 
   var body: some View {
     NavigationStack(path: $model.path) {
-      Form {
+      SettingsPage {
         if model.snapshot.suspendedForReview { restoredSection }
         if !model.snapshot.requests.isEmpty { requestsSection }
         permissionsSection
         principalsSection
         PrivacyPolicySourcesSection(snapshot: model.snapshot) { policyTarget = $0 }
         if let worktreeRecovery {
-          Section(l("entry.projects.section_title")) {
+          SettingsGroup("entry.projects.section_title") {
             WorktreeRecoveryPrivacyLink(model: worktreeRecovery)
           }
         }
         systemSection
       }
-      .formStyle(.grouped)
       .navigationTitle(l("Privacy & Security"))
       .navigationDestination(for: PrivacyRoute.self) { route in
         switch route {
@@ -114,7 +132,7 @@ struct PrivacySecurityView: View {
   }
 
   private var restoredSection: some View {
-    Section {
+    SettingsGroup {
       Label {
         VStack(alignment: .leading, spacing: 4) {
           Text(verbatim: l("Permissions are paused"))
@@ -124,7 +142,9 @@ struct PrivacySecurityView: View {
               "The permission store is older than the authority already used, for example after a restore from a backup. Review the permissions below, then confirm them to resume."
             )
           )
+          .font(.callout)
           .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
         }
       } icon: {
         PrivacySymbol(name: "exclamationmark.triangle.fill")
@@ -133,34 +153,39 @@ struct PrivacySecurityView: View {
         let reviewed = model.snapshot
         Task { await model.confirmRestoredPermissions(reviewed: reviewed) }
       }
+      .buttonStyle(.bordered)
+      .frame(maxWidth: .infinity, alignment: .trailing)
     }
   }
 
   private var requestsSection: some View {
-    Section(l("Requests")) {
+    SettingsGroup("Requests") {
       ForEach(model.snapshot.requests) { request in
         Button {
           promptedSnapshot = model.snapshot
           prompted = request
         } label: {
-          HStack {
-            PrivacySymbol(name: request.principal.systemImage)
+          HStack(spacing: 11) {
+            SettingsIcon(systemImage: request.principal.systemImage, color: .blue, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-              let text1 = PrivacyRequestPrompt.requestSentence(for: request, using: l)
-              Text(verbatim: text1)
-                .foregroundStyle(.primary)
+              Text(verbatim: PrivacyRequestPrompt.requestSentence(for: request, using: l))
               Text(
                 verbatim: l(
                   request.registration == nil
                     ? request.permission.title : "grant.projectRegistration.title")
               )
-              .font(.caption)
+              .font(.callout)
               .foregroundStyle(.secondary)
             }
-            Spacer()
-            Image(systemName: "chevron.right")
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward")
+              .font(.caption.weight(.semibold))
               .foregroundStyle(.tertiary)
+              .accessibilityHidden(true)
           }
+          .frame(minHeight: 37)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -170,16 +195,10 @@ struct PrivacySecurityView: View {
   }
 
   private var permissionsSection: some View {
-    Section(l("Permissions")) {
+    SettingsGroup("Permissions") {
       ForEach(PrivacyPermissionKind.allCases) { kind in
         NavigationLink(value: PrivacyRoute.permission(kind)) {
-          HStack {
-            Label {
-              Text(verbatim: l(kind.title))
-            } icon: {
-              PrivacySymbol(name: kind.systemImage)
-            }
-            Spacer()
+          SettingsRow(kind.title, icon: kind.icon()) {
             let holders = model.holders(of: kind)
             if holders > 0 {
               Text(verbatim: "\(holders)")
@@ -194,7 +213,7 @@ struct PrivacySecurityView: View {
   }
 
   private var principalsSection: some View {
-    Section(l("Clients, Plugins, and Local Servers")) {
+    SettingsGroup("Clients, Plugins, and Local Servers") {
       if model.snapshot.principals.isEmpty {
         Text(verbatim: l("No clients, plugins, or local servers are available."))
           .foregroundStyle(.secondary)
@@ -209,44 +228,32 @@ struct PrivacySecurityView: View {
   }
 
   private var systemSection: some View {
-    Section {
+    SettingsGroup(
+      "This Mac",
+      footer:
+        "Computer MCP holds these macOS permissions for everything it runs in the sandbox. What each client or plugin may use of them is set above."
+    ) {
       ForEach(model.snapshot.systemPermissions) { permission in
-        LabeledContent {
-          HStack(spacing: 8) {
-            Text(verbatim: l(Self.stateTitle(permission.state)))
-              .foregroundStyle(.secondary)
-            if permission.state != .allowed {
-              Button(l("Open System Settings")) {
-                model.openSystemSettings(for: permission.kind)
-              }
+        SettingsRow(
+          Self.systemPermissionName(permission.kind),
+          detail: Self.stateTitle(permission.state),
+          icon: SettingsIcon(systemImage: Self.systemImage(permission.kind), color: .blue)
+        ) {
+          if permission.state != .allowed {
+            Button(l("Open System Settings")) {
+              model.openSystemSettings(for: permission.kind)
             }
-          }
-        } label: {
-          Label {
-            let text3 = Self.systemPermissionName(permission.kind, using: l)
-            Text(verbatim: text3)
-          } icon: {
-            PrivacySymbol(name: Self.systemImage(permission.kind))
+            .buttonStyle(.bordered)
           }
         }
       }
-    } header: {
-      Text(verbatim: l("This Mac"))
-    } footer: {
-      Text(
-        verbatim: l(
-          "Computer MCP holds these macOS permissions for everything it runs in the sandbox. What each client or plugin may use of them is set above."
-        )
-      )
     }
   }
 
-  static func systemPermissionName(_ kind: PrivacySystemPermission.Kind, using l: PrivacyText)
-    -> String
-  {
+  private static func systemPermissionName(_ kind: PrivacySystemPermission.Kind) -> String {
     switch kind {
-    case .screenRecording: l("Screen Recording")
-    case .accessibility: l("Accessibility")
+    case .screenRecording: "Screen Recording"
+    case .accessibility: "Accessibility"
     }
   }
 
@@ -276,75 +283,55 @@ struct PrivacySecurityView: View {
 }
 
 struct PrivacyPermissionDetailView: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: PrivacySecurityModel
   let permission: PrivacyPermissionKind
   @State private var collapsed: Set<String> = []
 
   var body: some View {
-    Form {
-      Section {
-        Text(verbatim: l(permission.summary))
-          .foregroundStyle(.secondary)
-      }
-      PrivacyUnreadableNotice(grants: model.grants(for: permission, includingUnset: true))
-      if permission == .fullAccess {
-        fullAccessRows
-      } else if permission.isPerObject {
-        perObjectSections
-      } else {
-        perPrincipalRows
-      }
-    }
-    .formStyle(.grouped)
-    .navigationTitle(l(permission.title))
-  }
-
-  private var perPrincipalRows: some View {
-    Section {
-      let grants = model.grants(for: permission, includingUnset: true)
-      if model.snapshot.principals.isEmpty { emptyRow }
-      ForEach(model.snapshot.principals) { principal in
-        if let grant = grants.first(where: { $0.principalID == principal.id }) {
-          PrivacyGrantRow(
-            model: model, grant: grant, title: principal.name, systemImage: principal.systemImage)
-        } else {
-          PrincipalSummaryRow(principal: principal)
+    let grants = model.grants(for: permission, includingUnset: true)
+    let byPrincipal = Dictionary(grouping: grants, by: \.principalID)
+    SettingsPage {
+      SettingsGroup {
+        SettingsHero(title: permission.title) {
+          permission.icon(size: 48)
+        } detail: {
+          Text(verbatim: l(permission.summary))
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
         }
       }
-    }
-  }
-
-  private var perObjectSections: some View {
-    Section {
-      let grants = model.grants(for: permission, includingUnset: true)
-      if model.snapshot.principals.isEmpty { emptyRow }
-      ForEach(model.snapshot.principals) { principal in
-        let rows = grants.filter { $0.principalID == principal.id }
-        if rows.isEmpty {
-          PrincipalSummaryRow(principal: principal)
-        } else {
-          DisclosureGroup(isExpanded: expansion(principal.id)) {
-            ForEach(rows) { grant in
-              PrivacyGrantRow(
-                model: model, grant: grant, title: grant.object?.name,
-                systemImage: permission.systemImage(for: grant.object)
-              )
-              .padding(.leading, 24)
-              .help(Text(verbatim: grant.object?.detail ?? ""))
-              if grant.showsNetwork {
-                PrivacyNetworkPicker(model: model, grant: grant).padding(.leading, 52)
+      PrivacyUnreadableNotice(grants: grants)
+      SettingsGroup {
+        if model.snapshot.principals.isEmpty {
+          Text(verbatim: l("No clients, plugins, or local servers are available."))
+            .foregroundStyle(.secondary)
+        }
+        ForEach(model.snapshot.principals) { principal in
+          if permission == .fullAccess {
+            PrivacyExecutionRow(model: model, principal: principal, showsName: true)
+          } else if let rows = byPrincipal[principal.id], let first = rows.first {
+            if permission.isPerObject {
+              DisclosureGroup(isExpanded: expansion(principal.id)) {
+                ForEach(rows) { grant in
+                  PrivacyGrantDetails(model: model, grant: grant)
+                }
+              } label: {
+                PrincipalSummaryRow(principal: principal)
               }
+              .accessibilityIdentifier("privacy.holder.\(principal.id)")
+            } else {
+              PrivacyGrantRow(
+                model: model, grant: first, title: principal.name,
+                systemImage: principal.systemImage)
             }
-          } label: {
+          } else {
             PrincipalSummaryRow(principal: principal)
           }
-          .accessibilityIdentifier("privacy.holder.\(principal.id)")
         }
       }
     }
+    .navigationTitle(l(permission.title))
   }
 
   private func expansion(_ id: String) -> Binding<Bool> {
@@ -354,28 +341,27 @@ struct PrivacyPermissionDetailView: View {
         if expanded { collapsed.remove(id) } else { collapsed.insert(id) }
       })
   }
+}
 
-  private var fullAccessRows: some View {
-    Group {
-      if model.snapshot.principals.isEmpty { Section { emptyRow } }
-      ForEach(model.snapshot.principals) { principal in
-        Section {
-          PrivacyExecutionRow(model: model, principal: principal, showsName: true)
-        }
-      }
+private struct PrivacyGrantDetails: View {
+  @ObservedObject var model: PrivacySecurityModel
+  let grant: PrivacyGrant
+
+  var body: some View {
+    PrivacyGrantRow(
+      model: model, grant: grant, title: grant.object?.name,
+      systemImage: grant.permission.systemImage(for: grant.object)
+    )
+    .help(Text(verbatim: grant.object?.detail ?? ""))
+    if grant.showsNetwork {
+      PrivacyNetworkPicker(model: model, grant: grant)
+        .padding(.leading, 28)
     }
-  }
-
-  private var emptyRow: some View {
-    Text(verbatim: l("No clients, plugins, or local servers are available."))
-      .foregroundStyle(.secondary)
   }
 }
 
 struct PrivacyGrantRow: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: PrivacySecurityModel
   let grant: PrivacyGrant
   let title: String?
@@ -584,27 +570,25 @@ struct PrivacyGrantRow: View {
 }
 
 struct PrivacyPrincipalDetailView: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: PrivacySecurityModel
   let principalID: String
 
   var body: some View {
     if let principal = model.principal(principalID) {
-      Form {
-        Section { PrincipalSummaryRow(principal: principal) }
-        PrivacyUnreadableNotice(grants: model.grants(for: principal))
-        Section { PrivacyExecutionRow(model: model, principal: principal) }
+      let grants = model.grants(for: principal)
+      SettingsPage {
+        SettingsGroup { PrincipalSummaryRow(principal: principal) }
+        PrivacyUnreadableNotice(grants: grants)
+        SettingsGroup { PrivacyExecutionRow(model: model, principal: principal) }
         if case .client = principal.kind, let clientAccess = model.clientAccess {
           PrivacyConnectionsSection(
             model: clientAccess, principal: principal,
             verifiedClientID: verifiedClientID(for: principal))
         }
-        let grants = model.grants(for: principal)
         let single = grants.filter { !$0.permission.isPerObject }
         if !single.isEmpty {
-          Section(l("Permissions")) {
+          SettingsGroup("Permissions") {
             ForEach(PrivacyPermissionKind.allCases) { kind in
               ForEach(single.filter { $0.permission == kind }) { grant in
                 PrivacyGrantRow(
@@ -618,19 +602,14 @@ struct PrivacyPrincipalDetailView: View {
             kind.isPerObject && grants.contains { $0.permission == kind }
           }
         ) { kind in
-          Section(l(kind.title)) {
+          SettingsGroup(kind.title) {
             ForEach(grants.filter { $0.permission == kind }) { grant in
-              PrivacyGrantRow(
-                model: model, grant: grant, title: grant.object?.name,
-                systemImage: kind.systemImage(for: grant.object))
-              if grant.showsNetwork {
-                PrivacyNetworkPicker(model: model, grant: grant).padding(.leading, 28)
-              }
+              PrivacyGrantDetails(model: model, grant: grant)
             }
           }
         }
         if canRevoke(principal) {
-          Section {
+          SettingsGroup {
             PrivacyRevocationButton(
               principalName: principal.name, permissionTitle: nil, snapshot: model.snapshot
             ) { reviewed in
@@ -640,7 +619,6 @@ struct PrivacyPrincipalDetailView: View {
           }
         }
       }
-      .formStyle(.grouped)
       .navigationTitle(principal.name)
     } else {
       ContentUnavailableView(
@@ -687,30 +665,24 @@ struct PrivacyGrantSourceView: View {
   let permission: PrivacyPermissionKind
   let objectID: String?
 
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+  @Environment(\.privacyText) private var l
 
   var body: some View {
-    let l = PrivacyText(locale: locale, resources: resources)
-    Form {
+    SettingsPage {
       if let principal = model.principal(principalID),
         let grant = model.grant(
           principalID: principalID, permission: permission, objectID: objectID)
       {
-        Section { PrincipalSummaryRow(principal: principal) }
+        SettingsGroup { PrincipalSummaryRow(principal: principal) }
         PrivacyUnreadableNotice(grants: [grant])
-        Section(l(permission.title)) {
-          PrivacyGrantRow(
-            model: model, grant: grant, title: nil,
-            systemImage: permission.systemImage(for: grant.object))
-          if grant.showsNetwork { PrivacyNetworkPicker(model: model, grant: grant) }
+        SettingsGroup(permission.title) {
+          PrivacyGrantDetails(model: model, grant: grant)
         }
       } else {
         ContentUnavailableView(
           l("Permission source unavailable"), systemImage: "questionmark.circle")
       }
     }
-    .formStyle(.grouped)
     .navigationTitle(l("Permission Source"))
   }
 }
@@ -720,10 +692,8 @@ struct PrivacyExecutionRow: View {
   let principal: PrivacyPrincipal
   var showsName = false
 
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+  @Environment(\.privacyText) private var l
   @State private var fullAccessReview: PrivacySnapshot?
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
 
   var body: some View {
     PermissionGrantRow(
@@ -856,9 +826,7 @@ struct PrivacyExecutionRow: View {
 
 /// A project's network access, with Custom… opening the host editor.
 struct PrivacyNetworkPicker: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: PrivacySecurityModel
   let grant: PrivacyGrant
   @State private var customEdit: PrivacyNetworkEdit?
@@ -866,8 +834,9 @@ struct PrivacyNetworkPicker: View {
   private enum Choice: Hashable { case none, trusted, full, custom, edit }
 
   var body: some View {
+    let saved = PrivacyGrantRow.networkValue(network, using: l)
     PermissionGrantRow(
-      title: l("Network"), symbol: "globe", saved: PrivacyGrantRow.networkValue(network, using: l),
+      title: l("Network"), symbol: "globe", saved: saved,
       effective: grant.effectiveNetwork.map { PrivacyGrantRow.networkValue($0, using: l) },
       explanation: explanation,
       isInherited: grant.inheritsProjectAuthority || !grant.isNetworkStored,
@@ -881,14 +850,15 @@ struct PrivacyNetworkPicker: View {
           Text(verbatim: l("Any Host")).tag(Choice.full)
             .disabled(!grant.allowsNetwork(.full))
           if case .custom = network {
-            AppLocalization.verbatimText(PrivacyGrantRow.networkValue(network, using: l)).tag(
-              Choice.custom)
+            Text(verbatim: saved).tag(Choice.custom)
           }
           Divider()
           Text(verbatim: l("Custom…")).tag(Choice.edit)
             .disabled(grant.networkLimits.contains(.none))
         }
         .labelsHidden().pickerStyle(.menu)
+        .frame(maxWidth: 180, alignment: .trailing)
+        .help(Text(verbatim: saved))
         .accessibilityLabel(l("Network"))
       }
     }
@@ -955,9 +925,7 @@ struct PrivacyNetworkEdit: Identifiable {
 
 struct PrivacyNetworkSheet: View {
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   @State private var draft: PrivacyNetworkDraft
   @State private var failure: String?
   @State private var saving = false
@@ -977,27 +945,38 @@ struct PrivacyNetworkSheet: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(verbatim: l("Custom Network Access")).font(.headline)
-      Text(verbatim: l("Hosts")).font(.subheadline)
-      TextEditor(text: $draft.hosts)
-        .font(.body.monospaced())
-        .frame(height: 120)
-        .border(Color.secondary.opacity(0.25))
-        .accessibilityLabel(l("Hosts"))
-      Text(
-        verbatim: l(
-          "Enter one host per line or separate hosts with commas. Use *. to include subdomains.")
-      )
-      .font(.caption)
-      .foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(spacing: 10) {
+        SettingsIcon(systemImage: "globe", color: .green, size: 30)
+        Text(verbatim: l("Custom Network Access"))
+          .font(.title3.weight(.semibold))
+          .accessibilityAddTraits(.isHeader)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text(verbatim: l("Hosts")).font(.headline)
+        TextEditor(text: $draft.hosts)
+          .configurationEditorStyle()
+          .frame(height: 120)
+          .accessibilityLabel(l("Hosts"))
+        Text(
+          verbatim: l(
+            "Enter one host per line or separate hosts with commas. Use *. to include subdomains.")
+        )
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      }
       Toggle(l("Include trusted hosts"), isOn: $draft.includesTrusted)
+        .toggleStyle(.checkbox)
         .disabled(grant?.allowsNetwork(.trusted) == false)
       if let failure {
         Text(verbatim: failure).foregroundStyle(.red).font(.callout)
       }
       HStack {
         Spacer()
+        if saving {
+          ProgressView().controlSize(.small).accessibilityLabel(l("Working…"))
+        }
         Button(l("Cancel"), role: .cancel) { dismiss() }
           .keyboardShortcut(.cancelAction)
         Button(l("Save")) {
@@ -1025,16 +1004,14 @@ struct PrivacyNetworkSheet: View {
         .keyboardShortcut(.defaultAction)
       }
     }
-    .padding(24)
+    .padding(20)
     .frame(width: 440)
     .disabled(saving)
   }
 }
 
 struct PrivacyRequestPrompt: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   let request: PrivacyRequest
   let pluginExecutionTargets: [PrivacyPrincipal]
   let answer: (PrivacyRequestAnswer) -> Void
@@ -1078,20 +1055,17 @@ struct PrivacyRequestPrompt: View {
       .controlSize(.large)
     }
     .padding(24)
-    .frame(width: 340)
+    .frame(width: 360)
+    .frame(maxHeight: 540)
   }
 
   private var requestContent: some View {
-    VStack(spacing: 8) {
-      Image(systemName: request.principal.systemImage)
-        .symbolRenderingMode(.multicolor)
-        .font(.system(size: 36))
-        .accessibilityHidden(true)
+    VStack(spacing: 12) {
+      SettingsIcon(systemImage: request.principal.systemImage, color: .blue, size: 48)
       VStack(spacing: 8) {
-        let text5 = Self.requestSentence(for: request, using: l)
-        Text(verbatim: text5)
+        Text(verbatim: Self.requestSentence(for: request, using: l))
           .font(.headline)
-          .multilineTextAlignment(.center)
+          .accessibilityAddTraits(.isHeader)
         if let path = request.object?.detail {
           Text(verbatim: path)
             .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
@@ -1099,8 +1073,8 @@ struct PrivacyRequestPrompt: View {
             .help(Text(verbatim: path))
             .accessibilityIdentifier("privacy.prompt.path")
         }
-        let requester = Self.requesterCaption(for: request, using: l)
-        Text(verbatim: requester).font(.caption).foregroundStyle(.secondary)
+        Text(verbatim: Self.requesterCaption(for: request, using: l))
+          .font(.callout).foregroundStyle(.secondary)
         if let executionContext = PrivacyGrantRow.pluginExecutionSummary(
           for: pluginExecutionTargets, using: l)
         {
@@ -1111,37 +1085,33 @@ struct PrivacyRequestPrompt: View {
               for: pluginExecutionTargets, using: l)
             if !explanation.isEmpty { Text(verbatim: explanation) }
           }
-          .font(.caption)
+          .font(.callout)
           .foregroundStyle(.secondary)
-          .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
         }
         if let purpose = request.purpose {
           Text(verbatim: purpose)
-            .multilineTextAlignment(.center)
         }
-        let detail = Self.detail(for: request, using: l)
-        Text(verbatim: detail)
+        Text(verbatim: Self.detail(for: request, using: l))
           .font(.callout)
           .foregroundStyle(.secondary)
-          .multilineTextAlignment(.center)
         if request.registration == nil {
-          Text(verbatim: l("grant.oneTime.retryClarification"))
-            .font(.caption).foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-          Text(verbatim: l("Only This Time covers the retried request and the program it starts."))
-            .font(.caption).foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-          if let profile = request.sharedProfileName {
-            AppLocalization.verbatimText(
-              l.format("Always applies to every connection that uses “%@”.", profile)
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+          VStack(spacing: 4) {
+            Text(verbatim: l("grant.oneTime.retryClarification"))
+            Text(
+              verbatim: l("Only This Time covers the retried request and the program it starts."))
+            if let profile = request.sharedProfileName {
+              AppLocalization.verbatimText(
+                l.format("Always applies to every connection that uses “%@”.", profile)
+              )
+            }
           }
+          .font(.caption)
+          .foregroundStyle(.secondary)
         }
       }
     }
+    .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
   }
 
@@ -1210,11 +1180,9 @@ struct PrivacyRequestPrompt: View {
 struct PrivacyClientExecutionLabel: View {
   @ObservedObject var model: ClientAccessModel
   let principal: PrivacyPrincipal
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+  @Environment(\.privacyText) private var l
 
   var body: some View {
-    let l = PrivacyText(locale: locale, resources: resources)
     let title = l(model.privacyExecutionTitle(for: principal))
     Text(verbatim: title).foregroundStyle(.secondary)
   }
@@ -1224,9 +1192,7 @@ struct PrivacyConnectionsSection: View {
   @ObservedObject var model: ClientAccessModel
   let principal: PrivacyPrincipal
   var verifiedClientID: String?
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
 
   var body: some View {
     Group {
@@ -1240,7 +1206,7 @@ struct PrivacyConnectionsSection: View {
   }
 
   private var connections: some View {
-    Section(l("Connections")) {
+    SettingsGroup("Connections") {
       if let error = model.errorMessage {
         Text(verbatim: error).foregroundStyle(.red)
       }
@@ -1253,9 +1219,13 @@ struct PrivacyConnectionsSection: View {
       }
       ForEach(sessions) { session in
         LabeledContent {
-          HStack(spacing: 8) {
+          VStack(alignment: .trailing, spacing: 4) {
             let status = l(session.privacyExecutionTitle)
-            Text(verbatim: status).foregroundStyle(.secondary)
+            Text(verbatim: status)
+              .font(.callout)
+              .foregroundStyle(.secondary)
+              .multilineTextAlignment(.trailing)
+              .fixedSize(horizontal: false, vertical: true)
             if session.privacyExecutionTitle != "Sandbox" {
               Button(l("Use Sandbox")) { Task { await model.useSandbox(session) } }
             } else if session.fullAccessConsent == nil {
@@ -1266,6 +1236,7 @@ struct PrivacyConnectionsSection: View {
                     || session.profile?.grant.fullAccess != true)
             }
           }
+          .buttonStyle(.bordered)
         } label: {
           let connection = l(LivePrivacySecurityService.connectionName(session.caller))
           Text(verbatim: connection)
@@ -1282,10 +1253,11 @@ struct PrivacyConnectionsSection: View {
         && (verifiedClientID.map { trust.principalID == $0 } ?? true) && trust.fullAccessAllowed
     }
     if !trusts.isEmpty {
-      Section(l("Saved client approvals")) {
+      SettingsGroup("Saved client approvals") {
         ForEach(trusts) { trust in
           LabeledContent {
             Button(l("Revoke")) { Task { await model.revoke(trust) } }
+              .buttonStyle(.bordered)
           } label: {
             let identity = clientAccessIdentity(trust.principalID, using: l)
             Text(verbatim: identity)
@@ -1301,9 +1273,7 @@ struct PrivacyConnectionsSection: View {
 /// One notice for policy sources that can't be read, instead of a caption on every row they
 /// disable.
 struct PrivacyUnreadableNotice: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   let grants: [PrivacyGrant]
 
   var body: some View {

@@ -1,10 +1,21 @@
 import ComputerMCPControlPlane
 import SwiftUI
 
+extension TextEditor {
+  @ViewBuilder
+  func configurationEditorStyle() -> some View {
+    let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+    self
+      .font(.body.monospaced())
+      .scrollContentBackground(.hidden)
+      .padding(6)
+      .background(Color(nsColor: .textBackgroundColor), in: shape)
+      .overlay { shape.strokeBorder(.separator, lineWidth: 0.5).allowsHitTesting(false) }
+  }
+}
+
 struct OwnerPolicyEditorView: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { .init(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
 
   @StateObject var model: OwnerPolicyEditorModel
   let close: () -> Void
@@ -17,7 +28,7 @@ struct OwnerPolicyEditorView: View {
 
   var body: some View {
     NavigationStack {
-      Form {
+      SettingsPage {
         if let editor = model.editor {
           sourceSection(editor)
           draftSection(editor)
@@ -27,14 +38,13 @@ struct OwnerPolicyEditorView: View {
         } else if model.busy {
           ProgressView(l("Loading Owner Policy…"))
         } else if let issue = model.issue {
-          Section {
+          SettingsGroup {
             errorNotice(issue)
             Button(l("Reload")) { Task { await model.reload() } }
               .accessibilityIdentifier("privacy.ownerPolicy.reloadButton")
           }
         }
       }
-      .formStyle(.grouped)
       .accessibilityIdentifier("privacy.ownerPolicy.editor")
       .navigationTitle(l.format("Owner Policy for %@", model.target.title))
       .toolbar {
@@ -48,7 +58,7 @@ struct OwnerPolicyEditorView: View {
         }
       }
     }
-    .frame(minWidth: 600, idealWidth: 660, minHeight: 620, idealHeight: 720)
+    .frame(minWidth: 540, idealWidth: 660, minHeight: 460, idealHeight: 680)
     .interactiveDismissDisabled(model.busy || model.editor?.isDirty == true)
     .task { await model.load() }
     .confirmationDialog(
@@ -93,7 +103,7 @@ struct OwnerPolicyEditorView: View {
   }
 
   private func sourceSection(_ editor: OwnerPolicyEditor) -> some View {
-    Section(l("Policy Source")) {
+    SettingsGroup("Policy Source") {
       LabeledContent {
         if editor.requiresReload {
           Text(verbatim: l(editor.savedText == nil ? "Not Set" : "Saved"))
@@ -104,11 +114,7 @@ struct OwnerPolicyEditorView: View {
               ?? .absent)
         }
       } label: {
-        Label {
-          Text(verbatim: model.target.title)
-        } icon: {
-          PrivacySymbol(name: model.target.symbol)
-        }
+        OwnerPolicyLabel(target: model.target)
       }
       .accessibilityIdentifier("privacy.ownerPolicy.sourceStatus")
 
@@ -159,7 +165,7 @@ struct OwnerPolicyEditorView: View {
               .textSelection(.enabled)
               .frame(maxWidth: .infinity, alignment: .leading)
           }
-          .frame(maxHeight: 140)
+          .frame(minHeight: 64, idealHeight: 100, maxHeight: 140)
           .accessibilityIdentifier("privacy.ownerPolicy.currentSourcePreview")
         } else {
           Text(
@@ -185,14 +191,15 @@ struct OwnerPolicyEditorView: View {
   }
 
   private func draftSection(_ editor: OwnerPolicyEditor) -> some View {
-    Section(l(editor.canEdit ? "Owner Policy" : "Saved Policy Source")) {
+    SettingsGroup(editor.canEdit ? "Owner Policy" : "Saved Policy Source") {
       if editor.canEdit {
         if editor.reviewed.ownerSource?.revision == "absent" || editor.reviewed.ownerSource == nil {
           Text(verbatim: l("Enter a TOML policy to set limits for this owner."))
+            .font(.callout)
             .foregroundStyle(.secondary)
         }
-        TextEditor(text: Binding(get: { model.draft }, set: { model.draft = $0 }))
-          .font(.body.monospaced())
+        TextEditor(text: $model.draft)
+          .configurationEditorStyle()
           .frame(minHeight: 180)
           .focused($draftFocused)
           .disabled(!model.canEditDraft)

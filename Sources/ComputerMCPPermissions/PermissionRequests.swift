@@ -1147,9 +1147,26 @@ package struct PermissionLedger: Equatable, Sendable, Codable {
   }
 
   package mutating func invocationAccess(_ id: UUID) throws -> InvocationAuthorization {
-    guard !authorityIsSuspended, let proof = authorizations[id], !proof.revoked, !proof.finished,
-      validateAuthorization(id)
-    else { throw PermissionModelError.invalidAuthorization }
+    guard let proof = activeInvocation(id), validateAuthorization(id) else {
+      throw PermissionModelError.invalidAuthorization
+    }
+    return proof
+  }
+
+  package mutating func validateInvocationAccess(_ ids: Set<UUID>) throws {
+    guard let first = ids.first else { return }
+    // The first proof must pass its initial guards before propagation can change the ledger.
+    _ = try invocationAccess(first)
+    for id in ids.dropFirst() {
+      guard activeInvocation(id) != nil, authorizationIsValidAfterPropagation(id) else {
+        throw PermissionModelError.invalidAuthorization
+      }
+    }
+  }
+
+  private func activeInvocation(_ id: UUID) -> InvocationAuthorization? {
+    guard !authorityIsSuspended, let proof = authorizations[id], !proof.revoked, !proof.finished
+    else { return nil }
     return proof
   }
 

@@ -193,7 +193,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
                 == authorizationID,
               context.providerContainer?.identity == provider.identity
             else { throw PermissionModelError.invalidAuthorization }
-            for id in provider.authorizationIDs { _ = try ledger.invocationAccess(id) }
+            try ledger.validateInvocationAccess(provider.authorizationIDs)
             if context.worktree != nil {
               _ = try ledger.prepareWorktreePermissions(compiledAuthorizationID)
             }

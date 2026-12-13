@@ -9,6 +9,7 @@ struct CloudflareEndpoint: Identifiable, Equatable {
   let temporary: Bool
   let oauthClients: [String]
   let verification: CloudflareVerification?
+  var credentialRejected = false
 }
 
 struct CloudflareConnections: Equatable {

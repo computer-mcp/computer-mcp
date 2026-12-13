@@ -119,8 +119,9 @@ private struct CloudflareSetupGroups: View {
         .font(.title3.weight(.semibold))
         .accessibilityAddTraits(.isHeader)
         HStack(spacing: 6) {
+          let unverifiedColor: Color = endpoint.credentialRejected ? .red : .orange
           Circle()
-            .fill(endpoint.verification == nil ? Color.orange : .green)
+            .fill(endpoint.verification == nil ? unverifiedColor : .green)
             .frame(width: 7, height: 7)
             .accessibilityHidden(true)
           if let verification = endpoint.verification {
@@ -128,6 +129,10 @@ private struct CloudflareSetupGroups: View {
               verification.clientHost.map {
                 AppLocalization.formatted("Connected to %@", locale: locale, $0)
               } ?? AppLocalization.string("Connected", locale: locale))
+          } else if endpoint.credentialRejected {
+            Text(
+              "Authentication failed. Reconnect or check the access token.",
+              bundle: AppLocalization.resourceBundle)
           } else {
             Text(
               "Address ready. Waiting for a successful tool call.",

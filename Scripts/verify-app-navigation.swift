@@ -127,7 +127,7 @@ guard AXUIElementPerformAction(detailsLink, kAXPressAction as CFString) == .succ
 else { fail("Gateway Details link did not display its page") }
 selectPage("gatewayDetails")
 let remainingPages = [
-  "localClients", "chatgpt", "cloudflare", "projects", "profiles", "providers", "plugins",
+  "localClients", "chatgpt", "cloudflare", "general", "projects", "profiles", "providers", "plugins",
   "tunnels", "permissions", "audit", "diagnostics", "home",
 ]
 for page in remainingPages { selectPage(page) }

@@ -30,6 +30,49 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized, .timeLimit(.minutes(1)))
 struct CloudflareQuickControlPlaneTests {
+  #if os(macOS)
+    @Test func quickAndNamedServersUseTheSharedMetadataProxyPolicy() async throws {
+      let calls = QuickProxyCalls()
+      let fixture = try QuickControlFixture(
+        networkProxy: NetworkProxyPolicy(
+          isEnabled: { true },
+          resolve: { _ in
+            calls.record()
+            throw OAuthError.invalidClient
+          }))
+      defer { fixture.remove() }
+      do {
+        _ = try await fixture.service.startCloudflareQuickTunnel(
+          gatewayService: fixture.gateway, customPath: fixture.executable.path)
+        let quick = try #require(await fixture.service.quickRuntime?.server)
+        let profile = CloudflareTunnelConfiguration(
+          id: "named", tunnelName: "named", publicHostname: "gateway.example",
+          oauthEnabled: true, oauthClientAllowlist: OAuthServerConfiguration.guidedClients,
+          tunnelTokenReference: try SecretReference(account: "fixture.named.tunnel"),
+          accessTokenReference: try SecretReference(account: "fixture.named.access"))
+        let named = await fixture.service.oauthServer(for: profile)
+        for server in [quick, named] {
+          let configuration = server.configuration
+          let fields = [
+            "response_type": "code",
+            "client_id": "https://antigravity.google/oauth/client-metadata.json",
+            "redirect_uri": "https://antigravity.google/oauth-callback", "state": "fixture",
+            "code_challenge": String(repeating: "a", count: 43), "code_challenge_method": "S256",
+            "resource": configuration.resource,
+          ]
+          await #expect(throws: (any Error).self) {
+            try await server.authorize(fields, address: "fixture")
+          }
+        }
+        #expect(calls.count == 2)
+        await fixture.service.stopCloudflareQuickTunnel()
+      } catch {
+        await fixture.service.stopCloudflareQuickTunnel()
+        throw error
+      }
+    }
+  #endif
+
   @Test func cleanupWaitsForConnectorAndOriginBeforeRemovingDirectory() async throws {
     let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
       .appendingPathComponent(".build/quick-release-" + UUID().uuidString)
@@ -174,7 +217,7 @@ private final class QuickControlFixture {
   let service: AppControlPlaneService
   let gateway: AppGatewayService
 
-  init() throws {
+  init(networkProxy: NetworkProxyPolicy? = nil) throws {
     root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
       .appendingPathComponent(".build/q-" + String(UUID().uuidString.prefix(8)))
     executable = root.appendingPathComponent("cloudflared")
@@ -223,7 +266,8 @@ private final class QuickControlFixture {
         launcher: testExecutionLauncher(), secretStore: secrets, executableSearchDirectories: [],
         proxyResolver: FixedOpenAITunnelHTTPProxyResolver()),
       launchAtLoginController: QuickUnusedPlatform(),
-      computerUsePermissionReader: FixedComputerUsePermissionReader(), platform: platform)
+      computerUsePermissionReader: FixedComputerUsePermissionReader(), platform: platform,
+      networkProxy: networkProxy)
     gateway = AppGatewayService(
       controlPlane: service,
       socketConfiguration: .init(socketURL: root.appendingPathComponent("g.sock")))
@@ -336,3 +380,12 @@ private struct QuickUnusedPlatform: ProjectBookmarkServicing, PluginArchiveDirec
   func state() -> LaunchAtLoginState { .unavailable }
   func setEnabled(_ enabled: Bool) throws { throw QuickFixtureFailure.unused }
 }
+
+#if os(macOS)
+  private final class QuickProxyCalls: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func record() { lock.withLock { value += 1 } }
+  }
+#endif

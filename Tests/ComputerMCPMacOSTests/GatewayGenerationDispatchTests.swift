@@ -1799,7 +1799,7 @@ struct GatewayGenerationDispatchTests {
     try await fixture.activate(version: 1)
     try await fixture.service.start(profile: .chatGPTOperate)
     let client = try await fixture.connect()
-    let observer = MCP.Client(name: "publication-observer", version: "1")
+    let observer = MCP.Client(name: "publication-observer", version: "1", configuration: .handshake)
     do {
       _ = try await observer.connect(
         transport: GatewaySocketTransport(configuration: fixture.service.socketConfiguration))
@@ -1829,7 +1829,9 @@ struct GatewayGenerationDispatchTests {
       #expect(try await !client.listTools().contains { $0.name == "fixture.identity" })
       let changes = GatewayToolChangeBroadcaster()
       let events = changes.stream()
-      await observer.onNotification(ToolListChangedNotification.self) { _ in changes.send() }
+      await observer.addNotificationHandler(for: ToolListChangedNotification.self) { _ in
+        changes.send()
+      }
       snapshot = try await fixture.enableLivePlugin()
       try await fixture.discover(client)
       let announced = try await withThrowingTaskGroup(of: Bool.self) { group in

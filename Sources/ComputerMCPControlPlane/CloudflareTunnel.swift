@@ -21,6 +21,15 @@ import Foundation
 #endif
 
 extension CloudflareTunnelConfiguration {
+  var originURLString: String { "http://127.0.0.1:\(localPort)/mcp" }
+
+  /// OAuth policy is read from the active manifest on each request. These settings are bound at launch.
+  func matchesLaunch(_ launch: CloudflareTunnelTransportConfig) -> Bool {
+    id == launch.id && tunnelName == launch.tunnelName && publicHostname == launch.publicHostname
+      && gatewayProfile == launch.gatewayProfile && localPort == launch.localPort
+      && metricsPort == launch.metricsPort && cloudflaredPath == launch.cloudflaredPath
+  }
+
   /// SHA-256 of the saved transport's compact JSON with sorted keys and unescaped slashes.
   package var configurationDigest: String {
     get throws {
@@ -32,7 +41,137 @@ extension CloudflareTunnelConfiguration {
   }
 }
 
+extension CloudflareTunnelStatus {
+  package func requiresRestart(for profile: CloudflareTunnelConfiguration) -> Bool {
+    guard state == .running else { return false }
+    guard let launchConfiguration else { return true }
+    return !profile.matchesLaunch(launchConfiguration)
+  }
+}
+
 extension AppControlPlaneService {
+  package func makeCloudflareProvisioning(customPath: String?) async throws
+    -> CloudflareProvisioning
+  {
+    _ = try await prepareCloudflared(customPath: customPath)
+    let cli = try await prepareCloudflareCLI()
+    try Task.checkCancellation()
+    return CloudflareProvisioning(
+      node: cli.node, entry: cli.entry, directories: directories, platform: platform)
+  }
+
+  package func validateCloudflareSetup(
+    _ preview: CloudflareProvisioningPreview, customPath: String?
+  ) async throws {
+    await beginCloudflareCredentialMutation(profileID: preview.tunnelName)
+    defer { endCloudflareCredentialMutation(profileID: preview.tunnelName) }
+    _ = try await cloudflareSetupCandidate(preview, customPath: customPath)
+  }
+
+  package func provisionCloudflareTunnel(
+    session: CloudflareProvisioning, confirmed: CloudflareProvisioningPreview, customPath: String?
+  ) async throws -> CloudflareOnboardingResult {
+    try await validateCloudflareSetup(confirmed, customPath: customPath)
+    return try await session.provision(confirmed) { _, token in
+      try await self.insertCloudflareSetup(confirmed, customPath: customPath, tunnelToken: token)
+    }
+  }
+
+  /// Both callers hold the mutation slot for the receipt's stable, per-setup name.
+  private func cloudflareSetupCandidate(
+    _ preview: CloudflareProvisioningPreview, customPath: String?
+  ) async throws -> (
+    profile: CloudflareTunnelConfiguration, configuration: GatewayConfiguration, digest: String
+  ) {
+    try Task.checkCancellation()
+    let id = preview.tunnelName
+    let base = try manifestStore.activeConfiguration()
+    var ports: Set<Int> = []
+    // A running tunnel may still use the ports from an earlier manifest revision.
+    let existing =
+      base.transports.cloudflare + cloudflareRuntimes.values.map(\.profile.transportConfiguration)
+    for tunnel in existing {
+      let host = tunnel.publicHostname.lowercased()
+      guard tunnel.id.lowercased() != id, tunnel.tunnelName.lowercased() != id,
+        (host.hasSuffix(".") ? String(host.dropLast()) : host) != preview.hostname
+      else { throw CloudflareProvisioningError.conflict }
+      ports.insert(tunnel.localPort)
+      ports.insert(tunnel.metricsPort)
+    }
+    var profile = CloudflareTunnelConfiguration(
+      id: id, tunnelName: id, publicHostname: preview.hostname, gatewayProfile: .cloudflareObserve,
+      localPort: preview.localPort, cloudflaredPath: customPath, oauthEnabled: true,
+      oauthClientAllowlist: OAuthServerConfiguration.guidedClients,
+      tunnelTokenReference: try SecretReference(account: "cloudflare.\(id).tunnel-token"),
+      accessTokenReference: try SecretReference(account: "cloudflare.\(id).access-token"))
+    guard ports.insert(profile.localPort).inserted,
+      let metrics = (profile.metricsPort...65_535).first(where: { !ports.contains($0) })
+    else { throw CloudflareProvisioningError.conflict }
+    profile.metricsPort = metrics
+    try profile.validate()
+    let proposed = configuration(savingCloudflareProfile: profile, in: base)
+    try proposed.validate()
+    guard try await !keychainContainsSecret(profile.accessTokenReference),
+      try await !keychainContainsSecret(profile.tunnelTokenReference)
+    else { throw CloudflareProvisioningError.conflict }
+    try Task.checkCancellation()
+    return (profile, proposed, try manifestStore.admittedDigest(for: base))
+  }
+
+  private func insertCloudflareSetup(
+    _ preview: CloudflareProvisioningPreview, customPath: String?, tunnelToken: String
+  ) async throws -> CloudflareOnboardingResult {
+    await beginCloudflareCredentialMutation(profileID: preview.tunnelName)
+    defer { endCloudflareCredentialMutation(profileID: preview.tunnelName) }
+    let (profile, proposed, digest) = try await cloudflareSetupCandidate(
+      preview, customPath: customPath)
+    let accessToken = Self.secureRandomToken()
+    var attempted: [(SecretReference, String)] = []
+    do {
+      for (reference, value) in [
+        (profile.tunnelTokenReference, tunnelToken), (profile.accessTokenReference, accessToken),
+      ] {
+        guard try await !keychainContainsSecret(reference) else {
+          throw CloudflareProvisioningError.conflict
+        }
+        try Task.checkCancellation()
+        attempted.append((reference, value))
+        try await setKeychainSecret(value, for: reference)
+      }
+      for (reference, value) in attempted {
+        guard
+          try await secretStore.valueAsynchronously(for: reference, authenticationUI: .fail)
+            == value
+        else { throw CloudflareProvisioningError.conflict }
+      }
+      await manifestStore.publicationLock.acquire()
+      defer { manifestStore.publicationLock.release() }
+      try Task.checkCancellation()
+      try activateTransportConfiguration(proposed, expectedDigest: digest)
+    } catch {
+      // Join rollback even if dismissal cancelled the save. Skip values that no longer match.
+      let restored = await Task { [attempted, secretStore] in
+        var complete = true
+        for (reference, value) in attempted.reversed() {
+          do {
+            if try await secretStore.valueAsynchronously(for: reference, authenticationUI: .fail)
+              == value
+            {
+              try await secretStore.deleteAsynchronously(reference)
+            }
+          } catch {
+            complete = false
+          }
+        }
+        return complete
+      }.value
+      guard restored else { throw CloudflareProvisioningError.storage }
+      throw error
+    }
+    cloudflareAccessCredential(profileID: profile.id, token: accessToken).replace(with: accessToken)
+    return CloudflareOnboardingResult(profile: profile, generatedAccessToken: accessToken)
+  }
+
   package func cloudflareTunnelConfigurations() throws -> [CloudflareTunnelConfiguration] {
     let configured = try manifestStore.activeConfiguration().transports.cloudflare
     return try configured.map { definition in
@@ -212,13 +351,16 @@ extension AppControlPlaneService {
     let profiles = (try? cloudflareTunnelConfigurations()) ?? []
     return profiles.map { profile in
       if let runtime = cloudflareRuntimes[profile.id] {
+        // A manifest publication can change the next launch without replacing this listener.
+        let profile = runtime.profile
         let running = runtime.process?.isRunning == true
         let exitedBeforeCleanupStarted = runtime.state == .running && !running
         return CloudflareTunnelStatus(
+          launchConfiguration: profile.transportConfiguration,
           profileID: profile.id,
           state: exitedBeforeCleanupStarted ? .stopping : runtime.state,
           processID: running ? runtime.process?.processIdentifier : nil,
-          originURL: "http://127.0.0.1:\(profile.localPort)/mcp",
+          originURL: profile.originURLString,
           publicURL: profile.mcpURL?.absoluteString,
           metricsURL: "http://127.0.0.1:\(profile.metricsPort)/metrics",
           startedAt: runtime.startedAt,
@@ -231,7 +373,7 @@ extension AppControlPlaneService {
           ? .stopping
           : cloudflareStartTasks[profile.id] != nil ? .starting : .stopped,
         processID: nil,
-        originURL: "http://127.0.0.1:\(profile.localPort)/mcp",
+        originURL: profile.originURLString,
         publicURL: profile.mcpURL?.absoluteString,
         metricsURL: "http://127.0.0.1:\(profile.metricsPort)/metrics",
         startedAt: nil,
@@ -244,7 +386,7 @@ extension AppControlPlaneService {
     -> CloudflareTunnelDoctorReport
   {
     let profile = try requireCloudflareProfile(profileID)
-    let executable = resolveCloudflared(profile.cloudflaredPath)
+    let executable = await resolveCloudflared(profile.cloudflaredPath)
     let tunnelTokenPresent = try await keychainSecretValue(for: profile.tunnelTokenReference) != nil
     let accessTokenPresent = try await keychainSecretValue(for: profile.accessTokenReference) != nil
     let configuration = try manifestStore.activeConfiguration()
@@ -274,7 +416,8 @@ extension AppControlPlaneService {
     if !accessTokenPresent { diagnostics.append("Computer MCP Access Token missing") }
     if !callerAllowed { diagnostics.append("profile does not allow cloudflare-tunnel") }
     let running = cloudflareRuntimes[profileID]?.process?.isRunning == true
-    let metricsHealthy = running ? await Self.metricsHealthy(port: profile.metricsPort) : nil
+    let metricsPort = cloudflareRuntimes[profileID]?.profile.metricsPort ?? profile.metricsPort
+    let metricsHealthy = running ? await Self.metricsHealthy(port: metricsPort) : nil
     if metricsHealthy == false {
       diagnostics.append("local cloudflared metrics endpoint unhealthy")
     }
@@ -346,7 +489,7 @@ extension AppControlPlaneService {
     }
     let accessCredential = cloudflareAccessCredential(profileID: profileID, token: accessToken)
     try await cloudflareAccessTokenDidRead()
-    guard let cloudflared = resolveCloudflared(profile.cloudflaredPath) else {
+    guard let cloudflared = await resolveCloudflared(profile.cloudflaredPath) else {
       throw CloudflareTunnelError.cloudflaredUnavailable
     }
     let versionResult = try await cloudflaredVersionResult(cloudflared)
@@ -446,25 +589,31 @@ extension AppControlPlaneService {
       try stdout.seekToEnd()
       try stderr.seekToEnd()
 
+      guard try PreparedExecutionContext.current() == nil else {
+        throw CloudflareTunnelError.processLaunchFailed("Invalid Named Tunnel launch context.")
+      }
+      let context = try Self.makeNamedCloudflaredContext(in: directories.runtime)
+      runtime.launchDirectory = context.directory
+      let config = try context.writeEmptyConfig()
+      let environment = context.environment
       let process = try await ExecutionAdministration.$current.withValue(
-        .init(
-          mode: .fullAccess,
-          environment: try .init(fullAccessVariables: ProcessInfo.processInfo.environment))
+        .init(mode: .fullAccess, environment: try .init(fullAccessVariables: environment))
       ) {
-        try await ManagedServiceProcess.start(
-          launcher: platform.launcher, executable: cloudflared,
-          arguments: [
-            "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:\(profile.metricsPort)",
-            "run", "--token-file", tokenFile.path,
-          ], directory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
-          environment: ProcessInfo.processInfo.environment,
-          output: stdout.fileDescriptor, error: stderr.fileDescriptor
-        ) { [weak self] terminatedProcess in
-          let processID = terminatedProcess.processIdentifier
-          let terminationStatus = terminatedProcess.terminationStatus
-          Task {
-            await self?.handleCloudflareProcessExit(
-              profileID: profileID, processID: processID, terminationStatus: terminationStatus)
+        try await HostCommandEnvironment.$current.withValue(nil) {
+          try await ManagedServiceProcess.start(
+            launcher: platform.launcher, executable: cloudflared,
+            arguments: [
+              "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:\(profile.metricsPort)",
+              "--config", config.path, "run", "--token-file", tokenFile.path,
+            ], directory: context.directory, environment: environment,
+            output: stdout.fileDescriptor, error: stderr.fileDescriptor
+          ) { [weak self] terminatedProcess in
+            let processID = terminatedProcess.processIdentifier
+            let terminationStatus = terminatedProcess.terminationStatus
+            Task {
+              await self?.handleCloudflareProcessExit(
+                profileID: profileID, processID: processID, terminationStatus: terminationStatus)
+            }
           }
         }
       }
@@ -502,14 +651,20 @@ extension AppControlPlaneService {
 
   private func cloudflaredVersionResult(_ executable: String) async throws -> CommandResult {
     try Task.checkCancellation()
-    let environment = ProcessInfo.processInfo.environment
+    let runtimeDirectory = directories.runtime
     let launcher = platform.launcher
     let result = try await providerProbeOperations.perform {
-      try ExecutionAdministration.$current.withValue(
+      guard try PreparedExecutionContext.current() == nil else {
+        throw CloudflareTunnelError.processLaunchFailed("Invalid Named Tunnel launch context.")
+      }
+      let context = try Self.makeNamedCloudflaredContext(in: runtimeDirectory)
+      defer { try? FileManager.default.removeItem(at: context.directory) }
+      let environment = context.environment
+      return try ExecutionAdministration.$current.withValue(
         .init(mode: .fullAccess, environment: try .init(fullAccessVariables: environment))
       ) {
-        try ManagedCommandRunner(launcher: launcher).run(
-          executable: executable, arguments: ["version"], workingDirectory: nil,
+        try ManagedCommandRunner(launcher: launcher).runIsolated(
+          executable: executable, arguments: ["version"], workingDirectory: context.directory,
           environment: environment, timeoutMilliseconds: 5_000, maxOutputBytes: 16_384)
       }
     }
@@ -518,6 +673,16 @@ extension AppControlPlaneService {
       throw CloudflareTunnelError.unsupportedCloudflaredVersion(nil)
     }
     return result
+  }
+
+  private nonisolated static func makeNamedCloudflaredContext(in runtimeDirectory: URL) throws
+    -> CloudflaredLaunchContext
+  {
+    let directory = runtimeDirectory.appendingPathComponent(
+      "cloudflared-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    return CloudflaredLaunchContext(directory: directory)
   }
 
   package func stopCloudflareTunnel(profileID: String) async throws -> CloudflareTunnelStatus {
@@ -606,12 +771,6 @@ extension AppControlPlaneService {
     }
   }
 
-  private func resolveCloudflared(_ requested: String?) -> String? {
-    let candidates = [requested, "/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"]
-      .compactMap { $0 }
-    return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
-  }
-
   private func setCloudflareDesiredRunning(_ running: Bool, profileID: String) throws {
     var identifiers = Set(try desiredCloudflareProfileIDs())
     if running { identifiers.insert(profileID) } else { identifiers.remove(profileID) }
@@ -675,6 +834,7 @@ extension AppControlPlaneService {
     current.process = nil
     current.origin = nil
     current.tokenFile = nil
+    current.launchDirectory = nil
     current.stdoutHandle = nil
     current.stderrHandle = nil
     try? recordCloudflareLifecycle(
@@ -725,6 +885,9 @@ extension AppControlPlaneService {
     try? runtime.stderrHandle?.close()
     if let tokenFile = runtime.tokenFile {
       try? FileManager.default.removeItem(at: tokenFile)
+    }
+    if let launchDirectory = runtime.launchDirectory {
+      try? FileManager.default.removeItem(at: launchDirectory)
     }
   }
 

@@ -9,81 +9,83 @@ import Foundation
 
 enum AppSection: String, CaseIterable, Identifiable, Sendable {
   case home
+  case gatewayDetails
+  case localClients
   case chatgpt
   case cloudflare
+  case general
   case projects
-  case profiles
   case providers
   case plugins
-  case tunnels
+  case profiles
   case permissions
+  case tunnels
   case audit
   case diagnostics
 
   var id: Self { self }
 
-  var title: String {
-    let key =
-      switch self {
-      case .home: "Home"
-      case .chatgpt: "ChatGPT"
-      case .cloudflare: "Cloudflare"
-      case .projects: "Projects"
-      case .profiles: "Client access"
-      case .providers: "Providers"
-      case .plugins: "Plugins"
-      case .tunnels: "Tunnels"
-      case .permissions: "Privacy & Security"
-      case .audit: "Audit"
-      case .diagnostics: "Diagnostics"
-      }
-    return AppLocalization.string(key)
+  var showsClientRegistrations: Bool { self == .home || self == .localClients }
+
+  var title: String { AppLocalization.string(titleKey) }
+
+  var titleKey: String {
+    switch self {
+    case .home: "Overview"
+    case .gatewayDetails: "Gateway Details"
+    case .localClients: "Local Clients"
+    case .chatgpt: "ChatGPT"
+    case .cloudflare: "Cloudflare"
+    case .general: "General"
+    case .projects: "Projects"
+    case .providers: "Tool Providers"
+    case .plugins: "Plugins"
+    case .profiles: "Client access"
+    case .permissions: "Privacy & Security"
+    case .tunnels: "Manage Tunnels"
+    case .audit: "Audit Log"
+    case .diagnostics: "Diagnostics"
+    }
   }
 
   var systemImage: String {
     switch self {
-    case .home: "house"
-    case .chatgpt: "bubble.left.and.text.bubble.right"
-    case .cloudflare: "cloud"
-    case .projects: "folder"
-    case .profiles: "person.badge.key"
-    case .providers: "shippingbox"
-    case .plugins: "puzzlepiece.extension"
-    case .tunnels: "point.3.connected.trianglepath.dotted"
+    case .home: "macwindow"
+    case .gatewayDetails: "info.circle.fill"
+    case .localClients: "laptopcomputer"
+    case .chatgpt: "bubble.left.and.bubble.right.fill"
+    case .cloudflare: "cloud.fill"
+    case .general: "gearshape.fill"
+    case .projects: "folder.fill"
+    case .providers: "shippingbox.fill"
+    case .plugins: "puzzlepiece.extension.fill"
+    case .profiles: "person.badge.key.fill"
     case .permissions: "hand.raised.fill"
-    case .audit: "list.bullet.rectangle"
+    case .tunnels: "point.3.connected.trianglepath.dotted"
+    case .audit: "list.bullet.rectangle.fill"
     case .diagnostics: "stethoscope"
     }
   }
 
   var group: AppSectionGroup {
     switch self {
-    case .home, .chatgpt, .cloudflare: .getStarted
-    case .projects, .profiles, .providers, .plugins, .tunnels, .permissions: .configure
-    case .audit: .activity
-    case .diagnostics: .support
+    case .home, .gatewayDetails: .overview
+    case .localClients, .chatgpt, .cloudflare: .connections
+    case .general, .projects, .providers, .plugins: .configure
+    case .profiles, .permissions: .access
+    case .tunnels, .audit, .diagnostics: .activity
     }
   }
 }
 
 enum AppSectionGroup: String, CaseIterable, Identifiable, Sendable {
-  case getStarted
+  case overview
+  case connections
   case configure
+  case access
   case activity
-  case support
 
   var id: Self { self }
-
-  var title: String {
-    let key =
-      switch self {
-      case .getStarted: "Get Started"
-      case .configure: "Configure"
-      case .activity: "Activity"
-      case .support: "Support"
-      }
-    return AppLocalization.string(key)
-  }
 }
 
 enum ServiceState: String, Sendable {
@@ -274,6 +276,7 @@ struct CloudflareTunnelSummary: Identifiable, Sendable {
   var lastError: String?
   var oauthEnabled = false
   var oauthClientAllowlist: [String] = []
+  var requiresRestart = false
 }
 
 struct LocalMCPConnectionSummary: Sendable {
@@ -411,7 +414,8 @@ struct DiagnosticsSnapshot: Sendable {
 
 @MainActor
 protocol AppControlPlane: PluginManaging, MCPRegistrationManaging, ClientAccessManaging,
-  LocalClientRegistering, WorktreeRecoveryServicing, PrivacyPermissionControlling
+  LocalClientRegistering, WorktreeRecoveryServicing, PrivacyPermissionControlling,
+  CloudflareSetupServicing
 {
   func startApplication() async throws
   func maintainApplication() async
@@ -457,7 +461,6 @@ protocol AppControlPlane: PluginManaging, MCPRegistrationManaging, ClientAccessM
   func saveOpenAITunnelConfiguration(_ draft: OpenAITunnelConfigurationDraft) async throws
   func deleteOpenAITunnel(id: String) async throws
 
-  func startCloudflareTunnel(id: String) async throws
   func stopCloudflareTunnel(id: String) async throws
   func doctorCloudflareTunnel(id: String) async throws
   func fetchCloudflareTunnelLogs(id: String) async throws -> CloudflareTunnelLogSnapshot
@@ -633,6 +636,26 @@ final class UnavailableControlPlane: AppControlPlane {
     throw unavailable()
   }
   func deleteOpenAITunnel(id: String) async throws { throw unavailable() }
+  func cloudflareConnections() async throws -> CloudflareConnections { throw unavailable() }
+  func startQuickTunnel(customPath: String?) async throws -> CloudflareQuickConnection {
+    throw unavailable()
+  }
+  func stopQuickTunnel() async {}
+  func quickAccessToken(id: String) async throws -> String { throw unavailable() }
+  func cloudflaredStatus(customPath: String?) async throws -> CloudflaredToolStatus {
+    throw unavailable()
+  }
+  func installCloudflared(customPath: String?) async throws { throw unavailable() }
+  func rollbackCloudflared() async throws { throw unavailable() }
+  func makeProvisioningSession(customPath: String?) async throws -> CloudflareProvisioning {
+    throw unavailable()
+  }
+  func validateDomain(_ preview: CloudflareProvisioningPreview, customPath: String?) async throws {
+    throw unavailable()
+  }
+  func saveDomain(
+    _ preview: CloudflareProvisioningPreview, session: CloudflareProvisioning, customPath: String?
+  ) async throws -> (id: String, token: String?) { throw unavailable() }
   func startCloudflareTunnel(id: String) async throws { throw unavailable() }
   func stopCloudflareTunnel(id: String) async throws { throw unavailable() }
   func doctorCloudflareTunnel(id: String) async throws { throw unavailable() }

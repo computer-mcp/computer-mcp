@@ -142,6 +142,10 @@ package actor OAuthAuthorizationServer {
             && $0.resource == configuration.resource
         })
       else { throw OAuthError.invalidRequest }
+      // The owner may have narrowed the allowlist while the browser was waiting for approval.
+      _ = try CIMDClientIdentifier.authorizedURL(
+        clientID: request.clientID, redirectURI: request.redirectURI,
+        allowlist: configuration.clientAllowlist)
       let grant = OAuthGrant(
         id: UUID().uuidString, tunnelID: configuration.tunnelID,
         clientID: request.clientID, redirectHost: request.redirectHost, profileID: profile.id,

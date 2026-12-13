@@ -1,6 +1,28 @@
 import ComputerMCPPlugins
 import SwiftUI
 
+/// Completed reports and releases present their own refusals alongside the affected item.
+struct PluginErrorMessage: View {
+  let message: String
+  var refusal: PluginCompatibilityRefusal? = nil
+  var findUpdate: (() -> Void)? = nil
+
+  var body: some View {
+    if let refusal {
+      PluginRefusalNotice(refusal: refusal, findUpdate: findUpdate)
+    } else {
+      Label {
+        Text(verbatim: message)
+          .fixedSize(horizontal: false, vertical: true)
+          .textSelection(.enabled)
+      } icon: {
+        Image(systemName: "exclamationmark.circle.fill")
+      }
+      .foregroundStyle(.red)
+    }
+  }
+}
+
 /// Tells the owner which side has to change before a refused plugin package can load.
 struct PluginRefusalNotice: View {
   let refusal: PluginCompatibilityRefusal
@@ -9,10 +31,12 @@ struct PluginRefusalNotice: View {
   @Environment(\.locale) private var locale
 
   var body: some View {
-    Label {
+    HStack(alignment: .top, spacing: 10) {
+      SettingsIcon(systemImage: refusal.symbolName, color: .orange)
       VStack(alignment: .leading, spacing: 4) {
-        title.font(.headline)
+        title.fontWeight(.semibold)
         Text(verbatim: refusal.detail(locale: locale))
+          .font(.callout)
           .foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
           .textSelection(.enabled)
@@ -23,12 +47,8 @@ struct PluginRefusalNotice: View {
           .padding(.top, 4)
         }
       }
-    } icon: {
-      // A shared icon width keeps titles aligned across notices.
-      Image(systemName: refusal.symbolName)
-        .symbolRenderingMode(.multicolor)
-        .frame(width: 22)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain)
   }
 

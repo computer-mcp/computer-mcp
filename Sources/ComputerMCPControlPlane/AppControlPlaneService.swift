@@ -1,3 +1,4 @@
+import ComputerMCPAuthorization
 import ComputerMCPConfiguration
 import ComputerMCPCore
 import ComputerMCPGateway
@@ -75,11 +76,15 @@ package actor AppControlPlaneService {
     serial: false
   )
   package nonisolated let platform: PlatformServices
+  var quickStart: (admission: QuickAdmission, task: Task<CloudflareQuickConnection, Error>)?
+  var quickRuntime: CloudflareQuickRuntime?
+  var quickStop: Task<Void, Never>?
   var cloudflareRuntimes: [String: CloudflareRuntimeState] = [:]
   var cloudflareAccessCredentials: [String: HTTPAccessTokenCredential] = [:]
   /// A profile keeps its mutation slot through secret reads, activation and rollback.
   var cloudflareCredentialMutationWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
   var cloudflareOAuthSessions: [String: GatewayOAuthSessions] = [:]
+  let oauthClientIdentifier: CIMDClientIdentifier
   let oauthApprovalWillCommit: @Sendable () throws -> Void
   let cloudflareAccessTokenDidRead: @Sendable () async throws -> Void
   var cloudflareStartTasks: [String: Task<CloudflareTunnelStatus, Error>] = [:]
@@ -115,6 +120,7 @@ package actor AppControlPlaneService {
     pluginReleases: GitHubPluginReleases = GitHubPluginReleases(),
     pluginDownload: GitHubPluginDownload = GitHubPluginDownload(),
     bundledPlugins: BundledPlugins = .current,
+    networkProxy: NetworkProxyPolicy? = nil,
     oauthApprovalWillCommit: @escaping @Sendable () throws -> Void = {},
     cloudflareAccessTokenDidRead: @escaping @Sendable () async throws -> Void = {}
   ) {
@@ -143,6 +149,8 @@ package actor AppControlPlaneService {
     self.pluginReleases = pluginReleases
     self.pluginDownload = pluginDownload
     self.bundledPlugins = bundledPlugins
+    self.oauthClientIdentifier = CIMDClientIdentifier(
+      fetcher: URLSessionCIMDFetcher(networkProxy: networkProxy))
     self.oauthApprovalWillCommit = oauthApprovalWillCommit
     self.cloudflareAccessTokenDidRead = cloudflareAccessTokenDidRead
   }
@@ -166,14 +174,19 @@ package actor AppControlPlaneService {
   }
 
   package func stop() async throws {
+    await stopCloudflareTunnels()
+    for status in await openAITunnelSupervisor.statusesSnapshot()
+    where status.state == .running || status.state == .starting {
+      _ = try await openAITunnelSupervisor.stop(profileID: status.profileID)
+    }
+  }
+
+  func stopCloudflareTunnels() async {
+    await stopCloudflareQuickTunnel()
     let cloudflareIDs = Set(cloudflareRuntimes.keys)
       .union(cloudflareStartTasks.keys).union(cloudflareStopTasks.keys)
     for profileID in cloudflareIDs.sorted() {
       _ = try? await stopCloudflareTunnel(profileID: profileID)
-    }
-    for status in await openAITunnelSupervisor.statusesSnapshot()
-    where status.state == .running || status.state == .starting {
-      _ = try await openAITunnelSupervisor.stop(profileID: status.profileID)
     }
   }
 

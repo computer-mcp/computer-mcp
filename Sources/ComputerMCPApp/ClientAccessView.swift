@@ -5,265 +5,255 @@ import ComputerMCPGateway
 import SwiftUI
 
 struct ClientAccessView: View {
+  @Environment(\.privacyText) private var l
   @ObservedObject var model: ClientAccessModel
   var showPermissions: ((GatewayProfileID) -> Void)? = nil
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Text("Connected clients", bundle: AppLocalization.resourceBundle).font(.title3.bold())
-        Spacer()
-        if model.isRefreshing || model.isSaving { ProgressView().controlSize(.small) }
+    Group {
+      SettingsGroup {
+        HStack {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: model.statusText)
+              .accessibilityIdentifier("client-access.status")
+            if let snapshot = model.snapshot, snapshot.sessions.isEmpty, model.isAvailable {
+              Text(verbatim: l("Clients appear here when they connect."))
+                .font(.callout).foregroundStyle(.secondary)
+            } else if model.snapshot == nil, model.isRefreshing {
+              Text(verbatim: l("Checking client access…")).foregroundStyle(.secondary)
+            }
+          }
+          Spacer(minLength: 8)
+          if model.isRefreshing || model.isSaving { ProgressView().controlSize(.small) }
+        }
+        if let error = model.errorMessage {
+          Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
+        }
       }
-      Text(verbatim: model.statusText).foregroundStyle(.secondary)
-        .accessibilityIdentifier("client-access.status")
-      if let error = model.errorMessage {
-        Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
+      .sheet(item: $model.pendingConsent) { draft in
+        ClientConsentView(model: model, draftID: draft.id)
       }
+
       if let snapshot = model.snapshot {
-        if !model.pendingOAuthRequests.isEmpty {
-          Text("Sign-in requests", bundle: AppLocalization.resourceBundle).font(.headline)
-          Text(
-            "Approve only if the code matches the one shown in the browser where you are signing in.",
-            bundle: AppLocalization.resourceBundle
-          ).font(.callout).foregroundStyle(.secondary)
-          ForEach(model.pendingOAuthRequests) { request in
-            OAuthRequestRow(model: model, request: request)
-            Divider()
+        let requests = model.pendingOAuthRequests
+        if !requests.isEmpty {
+          SettingsGroup("Sign-in requests") {
+            Text(
+              verbatim: l(
+                "Approve only if the code matches the one shown in the browser where you are signing in."
+              )
+            )
+            .font(.callout)
+            ForEach(requests) { request in
+              OAuthRequestRow(model: model, request: request)
+            }
           }
         }
-        if snapshot.sessions.isEmpty, model.isAvailable {
-          Text("Clients appear here when they connect.", bundle: AppLocalization.resourceBundle)
-            .foregroundStyle(.secondary)
-        }
-        ForEach(snapshot.sessions) { session in
-          sessionRow(session)
-          Divider()
-        }
         if !snapshot.sessions.isEmpty {
-          Text(
-            "Revoking access ends work that uses it.",
-            bundle: AppLocalization.resourceBundle
-          ).font(.callout).foregroundStyle(.secondary)
+          SettingsGroup("Connected clients", footer: "Revoking access ends work that uses it.") {
+            ForEach(snapshot.sessions) { session in
+              sessionRow(session)
+            }
+          }
         }
-        if !model.activeOAuthGrants.isEmpty {
-          Text("Signed-in remote clients", bundle: AppLocalization.resourceBundle)
-            .font(.headline)
-          Text(
-            "Revoking ends a client's sign-in immediately. It must ask for your approval again to reconnect.",
-            bundle: AppLocalization.resourceBundle
-          ).font(.callout).foregroundStyle(.secondary)
-          ForEach(model.activeOAuthGrants) { grant in
-            OAuthGrantRow(model: model, grant: grant)
+        let grants = model.activeOAuthGrants
+        if !grants.isEmpty {
+          SettingsGroup(
+            "Signed-in remote clients",
+            footer:
+              "Revoking ends a client's sign-in immediately. It must ask for your approval again to reconnect."
+          ) {
+            ForEach(grants) { grant in
+              OAuthGrantRow(model: model, grant: grant)
+            }
           }
         }
         let trusts = snapshot.trusts.filter(\.fullAccessAllowed)
         if !trusts.isEmpty {
-          Text("Saved client approvals", bundle: AppLocalization.resourceBundle).font(.headline)
-          Text(
-            "New connections can restore Full Access only while the approved permissions remain unchanged. Revoke to require your approval again.",
-            bundle: AppLocalization.resourceBundle
-          ).font(.callout).foregroundStyle(.secondary)
-          ForEach(trusts) { trust in
-            HStack {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: clientAccessIdentity(trust.principalID)).font(.headline)
-                Text(verbatim: AppLocalization.string(trust.caller.clientAccessLabel))
-                Text(verbatim: AppLocalization.string(trust.profileID.displayName))
-                  .font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Button(role: .destructive) {
-                Task { await model.revoke(trust) }
+          SettingsGroup(
+            "Saved client approvals",
+            footer:
+              "New connections can restore Full Access only while the approved permissions remain unchanged. Revoke to require your approval again."
+          ) {
+            ForEach(trusts) { trust in
+              LabeledContent {
+                Button(l("Revoke"), role: .destructive) {
+                  Task { await model.revoke(trust) }
+                }
+                .accessibilityIdentifier("client-access.trust.\(trust.id).revoke")
+                .disabled(!model.isAvailable)
               } label: {
-                Text("Revoke", bundle: AppLocalization.resourceBundle)
+                AppLocalization.verbatimText(clientAccessIdentity(trust.principalID, using: l))
+                Text(
+                  verbatim: l(trust.caller.clientAccessLabel) + " · "
+                    + l(trust.profileID.displayName))
               }
-              .accessibilityIdentifier("client-access.trust.\(trust.id).revoke")
-              .disabled(!model.isAvailable)
             }
           }
         }
-      } else if model.isRefreshing {
-        Text("Checking client access…", bundle: AppLocalization.resourceBundle)
       }
     }
     .disabled(model.isSaving)
-    .sheet(item: $model.pendingConsent) { draft in
-      ClientConsentView(model: model, draftID: draft.id)
-    }
   }
 
   private func sessionRow(_ session: GatewayControlSessionSnapshot) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
+    VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .firstTextBaseline) {
-        Text(verbatim: AppLocalization.string(session.caller.clientAccessLabel)).font(.headline)
-        Text(verbatim: clientAccessIdentity(session.principalID)).foregroundStyle(.secondary)
-        Spacer()
-        Text(verbatim: AppLocalization.string(accessLabel(session)))
+        Text(verbatim: l(session.caller.clientAccessLabel)).fontWeight(.medium)
+        AppLocalization.verbatimText(clientAccessIdentity(session.principalID, using: l))
+          .foregroundStyle(.secondary)
+        Spacer(minLength: 8)
+        Text(verbatim: l(session.accessLabel))
           .font(.callout.weight(.medium))
           .foregroundStyle(session.ended ? Color.secondary : .primary)
       }
       HStack {
-        Text(verbatim: AppLocalization.string(session.profileID.displayName))
-        AppLocalization.verbatimText(
-          AppLocalization.formatted("Connection %@", String(session.id.prefix(8))))
-      }.font(.caption).foregroundStyle(.secondary)
-      if let consent = session.fullAccessConsent {
-        AppLocalization.verbatimText(
-          AppLocalization.string(
-            consent.lifetime == .thisSession ? "This Session" : "Always Allow this Client")
-        ).font(.callout)
+        Text(verbatim: l(session.profileID.displayName))
+        AppLocalization.verbatimText(l.format("Connection %@", String(session.id.prefix(8))))
+        if let consent = session.fullAccessConsent {
+          Spacer(minLength: 8)
+          Text(
+            verbatim: l(
+              consent.lifetime == .thisSession ? "This Session" : "Always Allow this Client"))
+        }
       }
+      .font(.callout)
+      .foregroundStyle(.secondary)
       if !session.ended {
         if session.profile?.grant.allowedCallers.contains(session.caller) == false {
           Text(
-            "This connection type is not allowed by its profile. Review the connection permissions to allow it.",
-            bundle: AppLocalization.resourceBundle
+            verbatim: l(
+              "This connection type is not allowed by its profile. Review the connection permissions to allow it."
+            )
           ).font(.callout).foregroundStyle(.secondary)
         }
         HStack {
-          Button {
+          Button(l("Use sandbox")) {
             Task { await model.useSandbox(session) }
-          } label: {
-            Text("Use sandbox", bundle: AppLocalization.resourceBundle)
-          }.disabled(!model.isAvailable || !session.hasAccess || session.fullAccessConsent == nil)
-          Button {
+          }
+          .disabled(!model.isAvailable || !session.hasAccess || session.fullAccessConsent == nil)
+          Button(l("Allow Full access…")) {
             model.requestFullAccess(session)
-          } label: {
-            Text("Allow Full access…", bundle: AppLocalization.resourceBundle)
-          }.disabled(
+          }
+          .disabled(
             !model.isAvailable || !session.hasAccess || session.profile?.grant.fullAccess != true
               || !session.accessLimit.allowsFullAccess)
           if let showPermissions, session.profileID != .localAdmin {
-            Button {
+            Button(l("Permissions…")) {
               showPermissions(session.profileID)
-            } label: {
-              Text("Permissions…", bundle: AppLocalization.resourceBundle)
-            }.disabled(!model.isAvailable)
+            }
+            .disabled(!model.isAvailable)
           }
-          Spacer()
-          Button(role: .destructive) {
+          Spacer(minLength: 0)
+          Button(l("End access"), role: .destructive) {
             Task { await model.end(session) }
-          } label: {
-            Text("End access", bundle: AppLocalization.resourceBundle)
           }
           .accessibilityIdentifier("client-access.session.\(session.id).end")
           .disabled(!model.isAvailable)
         }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
       }
     }
-  }
-
-  private func accessLabel(_ session: GatewayControlSessionSnapshot) -> String {
-    if session.ended { return "Access ended" }
-    return session.accessLabel
+    .padding(.vertical, 3)
   }
 }
 
 private struct OAuthRequestRow: View {
   @ObservedObject var model: ClientAccessModel
   let request: OAuthPendingAuthorization
-  @Environment(\.locale) private var locale
+  @Environment(\.privacyText) private var l
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { context in
       let expired = context.date >= request.expiresAt
       let selected = model.oauthProfile(for: request)
-      VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: 9) {
         HStack(alignment: .firstTextBaseline) {
           Text(verbatim: request.pairingCode)
-            .font(.system(.title2, design: .monospaced).weight(.semibold))
+            .font(.title2.monospaced().weight(.semibold))
             .foregroundStyle(expired ? .secondary : .primary)
             .textSelection(.enabled)
             .accessibilityIdentifier("client-access.oauth.\(request.id).code")
           Spacer()
-          if expired {
-            Text("Expired", bundle: AppLocalization.resourceBundle)
-              .font(.caption).foregroundStyle(.secondary)
-          } else {
-            AppLocalization.verbatimText(
-              AppLocalization.formatted(
-                "Expires %@", locale: locale,
-                request.expiresAt.formatted(
-                  Date.RelativeFormatStyle(presentation: .named, locale: locale)))
-            )
-            .font(.caption).foregroundStyle(.secondary)
-          }
+          Text(verbatim: expired ? l("Expired") : expiration)
+            .font(.callout).foregroundStyle(.secondary)
         }
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
           GridRow {
-            Text("Client", bundle: AppLocalization.resourceBundle).foregroundStyle(.secondary)
+            Text(verbatim: l("Client")).foregroundStyle(.secondary)
             Text(verbatim: request.clientHost)
           }
           GridRow {
-            Text("Returns to", bundle: AppLocalization.resourceBundle)
-              .foregroundStyle(.secondary)
+            Text(verbatim: l("Returns to")).foregroundStyle(.secondary)
             Text(verbatim: request.redirectHost)
           }
           GridRow {
-            Text("Connection", bundle: AppLocalization.resourceBundle)
-              .foregroundStyle(.secondary)
+            Text(verbatim: l("Connection")).foregroundStyle(.secondary)
             Text(verbatim: model.snapshot?.tunnelHosts[request.tunnelID] ?? request.tunnelID)
           }
         }
-        HStack {
+        .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
           if model.oauthProfileOptions.isEmpty {
             Text(
-              "No profile allows Cloudflare tunnel connections. Allow them in a profile to approve this request.",
-              bundle: AppLocalization.resourceBundle
+              verbatim: l(
+                "No profile allows Cloudflare tunnel connections. Allow them in a profile to approve this request."
+              )
             ).font(.callout).foregroundStyle(.secondary)
           } else {
             profilePicker(selected: selected)
+          }
+          HStack {
             if let selected {
-              Text(
-                verbatim: AppLocalization.string(selected.fullAccess ? "Full access" : "Sandbox")
-              )
-              .font(.callout)
-              .foregroundStyle(!selected.fullAccess ? Color.secondary : Color.orange)
+              Text(verbatim: l(selected.fullAccess ? "Full access" : "Sandbox"))
+                .font(.callout.weight(.medium))
+                .foregroundStyle(selected.fullAccess ? Color.orange : .secondary)
             }
+            Spacer(minLength: 8)
+            Button(l("Deny"), role: .destructive) {
+              Task { await model.deny(request) }
+            }
+            .accessibilityIdentifier("client-access.oauth.\(request.id).deny")
+            Button(l("Approve")) {
+              guard let selected else { return }
+              Task { await model.approve(request, reviewed: selected) }
+            }
+            .accessibilityIdentifier("client-access.oauth.\(request.id).approve")
+            .disabled(selected == nil)
           }
-          Spacer()
-          Button(role: .destructive) {
-            Task { await model.deny(request) }
-          } label: {
-            Text("Deny", bundle: AppLocalization.resourceBundle)
-          }
-          .accessibilityIdentifier("client-access.oauth.\(request.id).deny")
-          Button {
-            guard let selected else { return }
-            Task { await model.approve(request, reviewed: selected) }
-          } label: {
-            Text("Approve", bundle: AppLocalization.resourceBundle)
-          }
-          .accessibilityIdentifier("client-access.oauth.\(request.id).approve")
-          .disabled(selected == nil)
+          .buttonStyle(.bordered)
         }
         .disabled(!model.isAvailable || model.isSaving || expired)
       }
+      .padding(.vertical, 4)
     }
   }
 
-  /// Groups profiles by access level; a missing choice shows a placeholder, never a default.
+  private var expiration: String {
+    l.format(
+      "Expires %@",
+      request.expiresAt.formatted(Date.RelativeFormatStyle(presentation: .named, locale: l.locale)))
+  }
+
+  /// A new or changed profile requires an explicit selection.
   private func profilePicker(selected: ProfileGrant?) -> some View {
-    let options = model.oauthProfileOptions
-    return Picker(
+    Picker(
       selection: Binding<GatewayProfileID?>(
         get: { selected?.id },
         set: { if let id = $0 { model.chooseOAuthProfile(id, for: request) } }
       )
     ) {
       if selected == nil {
-        Text("Choose a profile", bundle: AppLocalization.resourceBundle)
-          .tag(GatewayProfileID?.none)
+        Text(verbatim: l("Choose a profile")).tag(GatewayProfileID?.none)
       }
-      ForEach(options, id: \.id) { profile in
-        Text(verbatim: AppLocalization.string(profile.id.displayName))
-          .tag(GatewayProfileID?.some(profile.id))
+      ForEach(model.oauthProfileOptions, id: \.id) { profile in
+        Text(verbatim: l(profile.id.displayName)).tag(GatewayProfileID?.some(profile.id))
       }
     } label: {
-      Text("Profile", bundle: AppLocalization.resourceBundle)
+      Text(verbatim: l("Profile"))
     }
-    .fixedSize()
+    .pickerStyle(.menu)
     .accessibilityIdentifier("client-access.oauth.\(request.id).profile")
   }
 }
@@ -271,47 +261,44 @@ private struct OAuthRequestRow: View {
 private struct OAuthGrantRow: View {
   @ObservedObject var model: ClientAccessModel
   let grant: OAuthGrant
-  @Environment(\.locale) private var locale
+  @Environment(\.privacyText) private var l
 
   var body: some View {
     HStack {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(verbatim: URL(string: grant.clientID)?.host ?? grant.clientID).font(.headline)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: URL(string: grant.clientID)?.host ?? grant.clientID).fontWeight(.medium)
         AppLocalization.verbatimText(
-          AppLocalization.formatted(
-            "Through %@", locale: locale, URL(string: grant.resource)?.host ?? grant.tunnelID))
-        AppLocalization.verbatimText(
-          [AppLocalization.string(grant.profileID.displayName), accessLevel]
-            .joined(separator: " · "))
-        AppLocalization.verbatimText(usage).font(.caption).foregroundStyle(.secondary)
+          l.format("Through %@", URL(string: grant.resource)?.host ?? grant.tunnelID))
+        Text(verbatim: l(grant.profileID.displayName) + " · " + accessLevel)
+        Text(verbatim: usage).font(.caption).foregroundStyle(.secondary)
       }
-      Spacer()
-      Button(role: .destructive) {
+      .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 8)
+      Button(l("Revoke"), role: .destructive) {
         Task { await model.revoke(grant) }
-      } label: {
-        Text("Revoke", bundle: AppLocalization.resourceBundle)
       }
       .accessibilityIdentifier("client-access.oauth-grant.\(grant.id).revoke")
       .disabled(!model.isAvailable || model.isSaving)
     }
+    .padding(.vertical, 3)
   }
 
   /// The grant acts with its profile's current permissions.
   private var accessLevel: String {
     guard let profile = model.oauthProfileOptions.first(where: { $0.id == grant.profileID })
-    else { return AppLocalization.string("Access unavailable") }
-    return AppLocalization.string(profile.fullAccess ? "Full access" : "Sandbox")
+    else { return l("Access unavailable") }
+    return l(profile.fullAccess ? "Full access" : "Sandbox")
   }
 
   private var usage: String {
-    let approved = AppLocalization.formatted(
-      "Approved %@", locale: locale,
+    let approved = l.format(
+      "Approved %@",
       grant.createdAt.formatted(
-        Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))
+        Date.FormatStyle(date: .abbreviated, time: .shortened).locale(l.locale)))
     guard let lastUsed = grant.lastUsedAt else { return approved }
-    let used = AppLocalization.formatted(
-      "Last used %@", locale: locale,
-      lastUsed.formatted(Date.RelativeFormatStyle(presentation: .named, locale: locale)))
+    let used = l.format(
+      "Last used %@",
+      lastUsed.formatted(Date.RelativeFormatStyle(presentation: .named, locale: l.locale)))
     return approved + " · " + used
   }
 }
@@ -320,18 +307,17 @@ struct ClientConsentView: View {
   @ObservedObject var model: ClientAccessModel
   let draftID: UUID
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { PrivacyText(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
+    VStack(alignment: .leading, spacing: 14) {
       if let draft = model.pendingConsent, draft.id == draftID {
-        Text(verbatim: l("Allow Full Access?")).font(.title2.bold())
-        Text(verbatim: l(draft.session.caller.clientAccessLabel))
-          .font(.headline)
         let identity = clientAccessIdentity(draft.session.principalID, using: l)
-        Text(verbatim: identity)
+        ManagementSheetHeader(
+          title: l("Allow Full Access?"),
+          subtitle: l(draft.session.caller.clientAccessLabel) + " · " + identity,
+          icon: SettingsIcon(.profiles, size: 36)
+        )
         Text(
           verbatim: l(
             "This client can run commands and access files, processes, the network, and credentials available to your macOS user. A project does not limit this access. macOS privacy permissions still apply."
@@ -344,15 +330,20 @@ struct ClientConsentView: View {
         ) {
           Text(verbatim: l("This Session"))
             .tag(GatewayFullAccessLifetime.thisSession)
-          Text(verbatim: l("Always Allow this Client"))
-            .tag(GatewayFullAccessLifetime.alwaysAllowClient)
+          if draft.session.maximumConsentLifetime != .thisSession {
+            Text(verbatim: l("Always Allow this Client"))
+              .tag(GatewayFullAccessLifetime.alwaysAllowClient)
+          }
         } label: {
           Text(verbatim: l("Allow for"))
         }
+        .pickerStyle(.menu)
         .accessibilityIdentifier("client-access.consent.lifetime")
         Text(
           verbatim: l(
-            "Clients sharing the same connection credential share a trusted identity. Ending this session does not revoke an always-allowed client."
+            draft.session.maximumConsentLifetime == .thisSession
+              ? "Full Access ends when this temporary session closes."
+              : "Clients sharing the same connection credential share a trusted identity. Ending this session does not revoke an always-allowed client."
           )
         ).font(.callout).foregroundStyle(.secondary)
         if let error = model.errorMessage {
@@ -364,25 +355,23 @@ struct ClientConsentView: View {
           ).foregroundStyle(.secondary)
         }
         HStack {
-          Button {
+          if model.isSaving { ProgressView().controlSize(.small) }
+          Spacer()
+          Button(l("Cancel")) {
             model.pendingConsent = nil
             dismiss()
-          } label: {
-            Text(verbatim: l("Cancel"))
-          }.keyboardShortcut(.cancelAction)
-          Spacer()
-          if model.isSaving { ProgressView().controlSize(.small) }
-          Button(role: .destructive) {
+          }
+          .keyboardShortcut(.cancelAction)
+          Button(l("Allow Full Access"), role: .destructive) {
             Task { if await model.approve() { dismiss() } }
-          } label: {
-            Text(verbatim: l("Allow Full Access"))
           }
           .accessibilityIdentifier("client-access.consent.allow")
           .disabled(!model.isAvailable || !model.consentIsCurrent)
         }
       }
     }
-    .padding(24).frame(width: 500)
+    .padding(20)
+    .frame(width: 480)
     .disabled(model.isSaving)
     .interactiveDismissDisabled(model.isSaving)
   }

@@ -80,39 +80,12 @@ struct GatewayConstructionTests {
 
   @Test
   func admittedNativeCatalogJoinsItsProcessBeforeRetry() async throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    let project = root.appendingPathComponent("project")
-    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
-    let script = root.appendingPathComponent("server.py")
-    try Data(Self.script.utf8).write(to: script)
-    let launcher = fixtureProtocolExecutionLauncher(
-      root: root, scripts: [Self.script], arguments: [[root.path, "inspect"]])
-    var platform = MacOSPlatform.services(launcher: launcher)
-    platform.permissionPolicyReader = TestManagedPolicyReader()
-    let first = RegisteredProject(id: "first", displayName: "First", rootPath: project.path)
-    let grant = ProfileGrant(
-      id: .localAdmin,
-      permissions: fixturePermissions([
-        .project("first"): .granted(.write), .mcpServer("fixture"): .granted(.all),
-      ]), fullAccess: true, allowedCallers: [.localMCP])
-    let configuration = GatewayConfiguration(
-      runtime: .init(caller: .localMCP, profileID: grant.id), profiles: [.init(grant: grant)],
-      mcp: .init(servers: [
-        .init(
-          id: "fixture", transport: .stdio, command: "/usr/bin/python3",
-          args: [script.path, root.path, "inspect"], exposure: .reexport, prefix: "",
-          allowAnyTool: true, startupTimeoutMs: protocolFixtureStartupTimeoutMs,
-          requestTimeoutMs: 5000,
-          toolRisks: ["inspect": .readOnly])
-      ]), projectDirectory: project)
-    try FileManager.default.createDirectory(
-      at: root.appendingPathComponent("host"), withIntermediateDirectories: false)
-    let database = try fixturePermissionDatabase(
-      path: root.appendingPathComponent("host/state.sqlite").path)
-    try database.saveProject(first)
-    try database.saveProfile(grant)
+    let fixture = try NativeCatalogFixture()
+    let database = fixture.database
+    let platform = fixture.platform
+    let first = fixture.registered
+    let grant = fixture.grant
+    let configuration = fixture.configuration(serverID: "fixture")
     for attempt in 0..<3 {
       let context = try fixtureConsentedContext(
         database: database, grant: grant, caller: .localMCP,
@@ -120,24 +93,23 @@ struct GatewayConstructionTests {
       let runtime = try await GatewayRuntime.make(
         configuration: configuration, context: context, database: database,
         registeredProjects: [first], platform: platform)
-      let permissionRuntime = try database.permissionRuntime(platform: platform)
-      try fixtureApproveLocalProvider(
-        configuration.mcp.servers[0], database: database, runtime: permissionRuntime,
-        permissions: .newPrincipal, fullAccess: false)
-      let home = URL(
-        fileURLWithPath: try database.prepareProviderContainer(.localServer("fixture")).sandbox.home
-          .value)
       do {
+        let permissionRuntime = try database.permissionRuntime(platform: platform)
+        try fixtureApproveLocalProvider(
+          configuration.mcp.servers[0], database: database, runtime: permissionRuntime,
+          permissions: .newPrincipal, fullAccess: false)
+        let home = try fixture.home(serverID: "fixture")
         #expect(try pids(home).count == attempt)
         let discovered = try await runtime.callToolAsync(
           name: "mcp.tools.list",
-          arguments: .object([
+          arguments: JSONValue.object([
             "project_id": .string(first.id), "server": .string("fixture"),
           ]), context: .empty)
-        #expect(discovered.objectValue?["isError"] != .bool(true))
+        #expect(discovered.objectValue?["isError"] != JSONValue.bool(true))
         try await runtime.refreshTools(context: .empty)
         #expect(try await runtime.listToolsAsync(context: .empty).contains { $0.name == "inspect" })
         await runtime.shutdown()
+        try expectCatalogExecutionsReleased(database: database, providerHome: home)
         try expectProcessesExited(home)
         #expect(try pids(home).count == attempt + 1)
         #expect(
@@ -146,6 +118,83 @@ struct GatewayConstructionTests {
         await runtime.shutdown()
         throw error
       }
+    }
+  }
+
+  @Test
+  func stoppingOneGenerationKeepsTheOtherCatalogAlive() async throws {
+    let fixture = try NativeCatalogFixture(concurrent: true)
+    let database = fixture.database
+    let configuration = fixture.configuration(serverID: "fixture")
+    var stage = "create first generation"
+    var first: GatewayRuntime?
+    var second: GatewayRuntime?
+    do {
+      let context = try fixtureConsentedContext(
+        database: database, grant: fixture.grant, caller: .localMCP,
+        principalID: "catalog-generations-fixture", platform: fixture.platform)
+      let initial = try await GatewayRuntime.make(
+        configuration: configuration, context: context, database: database,
+        registeredProjects: [fixture.registered], platform: fixture.platform)
+      first = initial
+      stage = "approve provider"
+      let permissionRuntime = try database.permissionRuntime(platform: fixture.platform)
+      try fixtureApproveLocalProvider(
+        configuration.mcp.servers[0], database: database, runtime: permissionRuntime,
+        permissions: .newPrincipal, fullAccess: false)
+      let home = try fixture.home(serverID: "fixture")
+      let arguments: JSONValue = .object([
+        "project_id": .string(fixture.registered.id), "server": .string("fixture"),
+      ])
+      stage = "discover first catalog"
+      let firstResult: JSONValue = try await initial.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
+      try #require(
+        firstResult.objectValue?["isError"] != JSONValue.bool(true),
+        "First catalog: \(firstResult)")
+      let firstPIDs = Set(try pids(home))
+      try #require(!firstPIDs.isEmpty, "First catalog did not launch a process")
+      stage = "create second generation"
+      let other = try await GatewayRuntime.make(
+        configuration: configuration, context: context, database: database,
+        registeredProjects: [fixture.registered], platform: fixture.platform)
+      second = other
+      stage = "discover second catalog"
+      let secondResult: JSONValue = try await other.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
+      try #require(
+        secondResult.objectValue?["isError"] != JSONValue.bool(true),
+        "Second catalog: \(secondResult)")
+      let secondPIDs = Set(try pids(home)).subtracting(firstPIDs)
+      try #require(!secondPIDs.isEmpty, "Second catalog did not launch a process")
+      for pid in firstPIDs.union(secondPIDs) {
+        try #require(kill(pid, 0) == 0, "Catalog process \(pid) must be alive before shutdown")
+      }
+      stage = "stop first generation"
+      await initial.shutdown()
+      try expectCatalogExecutionsReleased(database: database, pids: Array(firstPIDs))
+      for pid in secondPIDs {
+        #expect(kill(pid, 0) == 0, "Second catalog process \(pid) must stay alive")
+      }
+      stage = "reuse second catalog after first shutdown"
+      let stillUsable: JSONValue = try await other.callToolAsync(
+        name: "mcp.tools.list", arguments: arguments, context: .empty)
+      #expect(
+        stillUsable.objectValue?["isError"] != JSONValue.bool(true),
+        "Second catalog: \(stillUsable)")
+      #expect(
+        Set(try pids(home)) == firstPIDs.union(secondPIDs),
+        "Second catalog must reuse its original process")
+      for pid in secondPIDs {
+        #expect(kill(pid, 0) == 0, "Second catalog process \(pid) must stay alive")
+      }
+      stage = "stop second generation"
+      await other.shutdown()
+      try expectCatalogExecutionsReleased(database: database, pids: Array(secondPIDs))
+    } catch {
+      await first?.shutdown()
+      await second?.shutdown()
+      throw CatalogFixtureFailure(stage: stage, underlying: String(describing: error))
     }
   }
 
@@ -242,15 +291,87 @@ struct GatewayConstructionTests {
     for pid in processes { #expect(kill(pid, 0) == -1 && errno == ESRCH) }
   }
 
+  private final class NativeCatalogFixture {
+    private let temporary: ScopedTemporaryDirectory
+    let project: URL
+    let database: GatewayDatabase
+    let platform: PlatformServices
+    let registered: ComputerMCPCore.RegisteredProject
+    let grant: ProfileGrant
+    private let arguments: [String]
+    var root: URL { temporary.url }
+
+    init(concurrent: Bool = false) throws {
+      let temporary = try ScopedTemporaryDirectory()
+      let root = temporary.url
+      let project = root.appendingPathComponent("project")
+      try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+      let script = root.appendingPathComponent("server.py")
+      try Data(GatewayConstructionTests.script.utf8).write(to: script)
+      let arguments = [root.path, "inspect"] + (concurrent ? ["concurrent"] : [])
+      let launcher = fixtureProtocolExecutionLauncher(
+        root: root, scripts: [GatewayConstructionTests.script], arguments: [arguments])
+      var platform = MacOSPlatform.services(launcher: launcher)
+      platform.permissionPolicyReader = TestManagedPolicyReader()
+      let registered = ComputerMCPCore.RegisteredProject(
+        id: "first", displayName: "First", rootPath: project.path)
+      let permissions: [Permission: PermissionState] = [
+        .project("first"): .granted(.write), .mcpServer("fixture"): .granted(.all),
+      ]
+      let grant = ProfileGrant(
+        id: .localAdmin, permissions: fixturePermissions(permissions), fullAccess: true,
+        allowedCallers: [.localMCP])
+      let host = root.appendingPathComponent("host")
+      try FileManager.default.createDirectory(at: host, withIntermediateDirectories: false)
+      let database = try fixturePermissionDatabase(
+        path: host.appendingPathComponent("state.sqlite").path)
+      try database.saveProject(registered)
+      try database.saveProfile(grant)
+      self.arguments = arguments
+      self.temporary = temporary
+      self.project = project
+      self.platform = platform
+      self.registered = registered
+      self.grant = grant
+      self.database = database
+    }
+
+    func configuration(serverID: String) -> GatewayConfiguration {
+      GatewayConfiguration(
+        runtime: .init(caller: .localMCP, profileID: grant.id), profiles: [.init(grant: grant)],
+        mcp: .init(servers: [
+          .init(
+            id: serverID, transport: .stdio, command: "/usr/bin/python3",
+            args: [root.appendingPathComponent("server.py").path] + arguments,
+            exposure: .reexport, prefix: "", allowAnyTool: true,
+            startupTimeoutMs: protocolFixtureStartupTimeoutMs, requestTimeoutMs: 5000,
+            toolRisks: ["inspect": .readOnly])
+        ]), projectDirectory: project)
+    }
+
+    func home(serverID: String) throws -> URL {
+      URL(
+        fileURLWithPath: try database.prepareProviderContainer(.localServer(serverID)).sandbox.home
+          .value)
+    }
+  }
+
+  private struct CatalogFixtureFailure: Error, CustomStringConvertible {
+    let stage: String
+    let underlying: String
+    var description: String { "Catalog fixture failed during \(stage): \(underlying)" }
+  }
+
   private static let script = #"""
     import json, os, pathlib, signal, sys, time
     root = pathlib.Path(os.environ["HOME"])
-    for path in root.glob("pid-*"):
-        try:
-            os.kill(int(path.name[4:]), 0)
-            (root / "overlap").touch()
-        except ProcessLookupError:
-            pass
+    if sys.argv[3:] != ["concurrent"]:
+        for path in root.glob("pid-*"):
+            try:
+                os.kill(int(path.name[4:]), 0)
+                (root / "overlap").touch()
+            except ProcessLookupError:
+                pass
     (root / ("pid-" + str(os.getpid()))).touch()
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     for line in sys.stdin:

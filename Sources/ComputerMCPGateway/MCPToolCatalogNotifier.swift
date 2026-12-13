@@ -41,7 +41,7 @@ actor MCPToolCatalogNotifier {
       }
     }
     completionTask = Task { [weak self] in
-      await server.waitUntilCompleted()
+      try? await server.waitUntilFinished()
       await self?.stop()
     }
   }

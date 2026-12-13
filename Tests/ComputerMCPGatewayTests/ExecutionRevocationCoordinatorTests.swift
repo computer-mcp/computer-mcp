@@ -1468,6 +1468,68 @@ import Testing
     try admission.requireDrained(operationID: operation)
   }
 
+  @Test(.timeLimit(.minutes(1)))
+  func ownerStopReconcilesAfterConcurrentSnapshotAndRetainsProxyUntilConfirmation() async throws {
+    let f = try ExecutionFixture()
+    let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
+    try f.paths.store.transactionWithDatabase { _, ledger in
+      _ = try ledger.setSandboxSettings(
+        .init(network: .full), for: .init(principal: f.paths.principal, projectID: "project"),
+        expectedRevision: ledger.revision)
+    }
+    let box = ExecutionProxyBox()
+    let coordinator = try f.coordinator(proxyFactory: { id, policy, onDenial in
+      let proxy = try await EgressProxy.start(
+        executionID: id.uuidString, policy: policy,
+        routing: ExecutionTestRouting(onCancel: { box.markReleased() }), limits: .init(),
+        onDenial: onDenial)
+      box.set(proxy)
+      return proxy
+    })
+    try await coordinator.recover()
+    let prepared = try await coordinator.prepare(authorizationID: id, context: f.context)
+    _ = try await f.start(prepared)
+    try prepared.finishAdmission()
+    let owner = try #require(f.platform.owners.first)
+    let proxy = try #require(box.value)
+    _ = try await proxy.sandboxPorts()
+    let gate = ReconciliationTestGate()
+    owner.setCancellation { _ in await gate.wait() }
+    defer {
+      owner.complete()
+      Task { await gate.release() }
+    }
+    try f.paths.store.transactionWithDatabase { _, ledger in
+      try ledger.terminateExecution(prepared.executionID)
+    }
+    let stalePass = Task { try await coordinator.reconcile() }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !(await gate.entered), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(await gate.entered)
+    let stopping = Task { try await coordinator.stopExecutions([prepared.executionID]) }
+    while owner.cancellationDeadlines.count < 2, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(owner.cancellationDeadlines.count >= 2)
+    #expect(!owner.ended)
+    #expect(!box.released)
+    await gate.release()
+    try await stopping.value
+    #expect(owner.ended)
+    #expect(box.released)
+    try f.paths.store.readWithDatabase { database, ledger in
+      let record = try #require(try ExecutionRuntimeRecord.load(prepared.executionID, database))
+      #expect(record.admissionFinished && record.completed)
+      #expect(!record.children.isEmpty)
+      #expect(record.children.values.allSatisfy { $0.completed && $0.released })
+      #expect(record.scratchDirectory == nil)
+      #expect(!ledger.pendingExecutionTerminations.contains(prepared.executionID))
+    }
+    try await stalePass.value
+  }
+
   @Test(arguments: [false, true]) func failedLaunchDoesNotResurrectRetry(afterBinding: Bool)
     async throws
   {

@@ -30,7 +30,7 @@ integration.
 - **Choose the access.** Set permissions for projects, integrations and private
   data; answer missing-permission requests locally.
 
-Computer MCP runs on macOS 14 or later and supports ChatGPT and other compatible
+Computer MCP runs on macOS 15 or later and supports ChatGPT and other compatible
 MCP clients. Tools need installation and configuration, as described in each
 plugin's documentation. Skills
 provide instructions and resources, while execution uses authorized tools.
@@ -104,8 +104,9 @@ verified command projection and structured-coverage limits.
   [Worktrees](Documentation/Reference/Worktrees.md).
 - Combine CLI commands, downstream MCP services and reusable Skills around a
   task through one gateway.
-- Connect from ChatGPT through Secure MCP Tunnel or from a reviewed remote
-  client through a Cloudflare named tunnel, subject to client and account support.
+- Connect ChatGPT through OpenAI Secure MCP Tunnel. For Claude, Gemini and
+  other compatible clients, try a Cloudflare Quick Tunnel or set up your own
+  domain, subject to client and account availability.
 - Connect desktop operations through the Computer Use plugin or native AX tools,
   subject to operation-specific macOS permissions and vendor caller authentication.
 
@@ -123,17 +124,18 @@ permissions. See [profile defaults](Documentation/Reference/Config.md#callers-an
 for App-created principals and explicit manifest profiles.
 
 An ungranted permission returns `permission.required` with a pending request.
-The owner answers **Only this time**, **Always**, or **Don’t Allow** in the App’s
-**Privacy & Security** page or through the local CLI. Project registration requests
-offer **Allow** and **Don’t Allow**. Always updates the shared profile; Only this
-time belongs to the exact invocation and its execution lifetime. Answering does not execute anything: the
-client explicitly retries. Explicit denies and managed exclusions do not prompt.
+Respond in **Privacy & Security** or through the local CLI. **Only This Time**
+covers the exact retry and its execution lifetime. **Always** updates the
+shared profile. Project registration offers **Allow** and **Don't Allow**.
+The client must retry after approval. Explicit denials and managed exclusions
+do not prompt.
 
 Execution mode is separate. Full access requires a profile configured for it
 and local owner consent; it does not supply missing host permissions.
 Where supported, Full access programs use the macOS user's operating-system
 authority, including accessible files and credentials. The App's **Client access** page and `computer-mcp clients` commands manage
-session consent and saved client trust. Editing permissions invalidates stale
+session consent and saved client trust. A Quick Tunnel limits Full access to
+**This Session**. Editing permissions invalidates stale
 consent and reconciles running executions against the new authority.
 
 The [execution availability matrix](Documentation/Architecture/SecurityAndPrivacy.md#execution-admission)
@@ -142,7 +144,8 @@ MCP/plugin launches. See [Client access](Documentation/Reference/CLI.md#client-a
 and [Remote management](Documentation/Reference/ControlPlaneCapabilities.md#remote-management)
 for owner controls.
 
-Credentials stay in the signed App's macOS Data Protection Keychain. Examples,
+The signed App stores saved tunnel credentials in the macOS Data Protection
+Keychain. Quick Tunnel credentials live in memory for one run. Examples,
 diagnostics, logs and audit contain placeholders or redacted summaries. Plugin
 callbacks pass through the same host permissions as direct calls.
 
@@ -189,8 +192,9 @@ vulnerability.
 
 | Status | Capability | Notes |
 | --- | --- | --- |
-| Stable | App-owned local gateway, project registration, profiles, permission requests and redacted audit | Default product control plane on macOS 14+ |
+| Stable | App-owned local gateway, project registration, profiles, permission requests and redacted audit | Default product control plane on macOS 15+ |
 | Stable | Local MCP, ChatGPT through OpenAI Secure MCP Tunnel, and Cloudflare named-tunnel connections | Each remote path has its own caller and profile boundary |
+| Trial | Authenticated Cloudflare Quick Tunnel | Temporary address and credentials, no live tool notifications |
 | Stable | Builtin, Skill, registered CLI, downstream MCP, Shell, and native AX fallback | Availability still depends on the selected profile, project, dependency, and macOS permission |
 | Stable | Governed project and Git operations | Calls require permissions and an enforceable execution context; no implicit push |
 | Stable | Plugin package lifecycle, direct/plugin MCP registration, verified CLI trees and configured Skills libraries | Host grants remain separate; external dependencies are not installed automatically |
@@ -226,7 +230,7 @@ interfaces, execution and authority, with official OpenAI sources checked on
 
 ## Quick start
 
-Computer MCP requires macOS 14 or later.
+Computer MCP requires macOS 15 or later.
 
 1. Download the notarized Universal 2 DMG and `SHA256SUMS` from the
    [latest release](https://github.com/computer-mcp/computer-mcp/releases/latest),
@@ -239,23 +243,37 @@ Computer MCP requires macOS 14 or later.
 2. Verify the checksum, drag **Computer MCP** to Applications, and open the
    installed App from Finder. macOS privacy grants belong to this signed App
    identity.
-3. On Welcome, choose **Connect a local MCP client** and start the Gateway.
-4. On Home, choose **Connect…** next to Codex, Claude Code or Claude Desktop,
+3. Choose a connection on Welcome or in the sidebar. **Overview** shows
+   gateway status and links to each connection.
+
+### Try a remote client
+
+Open **Cloudflare** and click **Start** next to **Quick start**. No Cloudflare
+account or domain is required. For Claude, scan the QR code next to
+**Add to Claude** with your phone or click the button on your Mac. Check
+the connector name and address. Match the code in **Client access**, choose a
+profile and approve the request. Ask Claude to call `system.time` on your
+Mac and check for **Connected** on the Cloudflare page.
+
+Click **Stop** to invalidate the temporary URL and credentials. For a fixed
+address, choose **Use your own domain** and review the tunnel and DNS changes
+before confirming. The [Cloudflare guide](Documentation/Reference/CloudflareRunbook.md#connect-a-client)
+also covers Gemini, Antigravity and clients that use a custom header.
+For ChatGPT, choose **ChatGPT** and use OpenAI Secure MCP Tunnel.
+
+### Connect a local client
+
+1. Open **Local Clients** and start the gateway if needed.
+2. Choose **Connect…** next to Codex, Claude Code or Claude Desktop,
    review the change and confirm. Quit Claude Desktop before confirming its
    change. The [registration commands](Documentation/Reference/CLI.md#local-client-registration)
    do the same from a terminal.
-5. Make the first read-only tool call:
+3. Start a new session or reopen Claude Desktop. Ask the client to call
+   `project.list` and check **Audit Log** for the successful request.
 
-   ```text
-   project.list
-   ```
-
-6. Refresh Home. The connection becomes Verified only after a matching,
-   successful audit event is observed.
-
-Optionally install the bundled CLI from Home. It creates
-`~/.local/bin/computer-mcp` without `sudo`. Check the same live readiness model
-from a terminal:
+Optionally choose **Install Command Line Tool** in **Local Clients**.
+It creates `~/.local/bin/computer-mcp` without `sudo`. Check readiness from
+a terminal with Doctor.
 
 ```sh
 computer-mcp doctor --journey local
@@ -275,21 +293,12 @@ use does not require TOML.
 The App owns the gateway, private control socket, registered project
 bookmarks, profiles, provider and tunnel lifecycles, Keychain credentials, and
 audit database. Local clients use an owner-only Unix-domain socket. ChatGPT
-uses OpenAI Secure MCP Tunnel. Reviewed public MCP consumers can use a
-loopback-only, bearer-protected origin behind a Cloudflare remotely managed
-named tunnel.
-
-Cloudflare connections support optional OAuth for public CIMD clients such as
-claude.ai. Turn on **Allow sign-in with OAuth** in the App's Cloudflare
-connection editor, or use the owner CLI or manifest. When a client signs in,
-compare the six-character pairing code on its browser page with the request in
-**Client access**, choose its profile and approve; `computer-mcp clients
-authorizations` and `computer-mcp clients authorize <code>` do the same from a
-terminal. The owner selects a profile; grants retain the separate local Full Access
-consent boundary. See the
+uses OpenAI Secure MCP Tunnel. Cloudflare routes public HTTPS to an authenticated
+loopback origin. A header client uses the connection's gateway profile.
+OAuth clients use the profile you select for each grant. Quick and guided
+setup enable OAuth. Manual setup defaults to OAuth off. Existing tunnels
+keep their settings. See the
 [OAuth setup and revocation steps](Documentation/Reference/CloudflareRunbook.md#oauth-client-pairing).
-Verified follows the current Access Token or a live OAuth grant; replacing or
-revoking that credential requires fresh verification for its replacement.
 
 The gateway then resolves the exact tool, binds caller/profile/project,
 evaluates permissions and managed limits, admits the execution context,
@@ -304,9 +313,9 @@ commands and schemas belong in [Reference](Documentation/Reference/README.md).
 
 ## Current limitations
 
-- The signed product is macOS-only and requires macOS 14 or later.
-- Remote setup depends on user-owned OpenAI or Cloudflare services and their
-  current account, administrator, network, and availability constraints.
+- The signed product is macOS-only and requires macOS 15 or later.
+- Remote access depends on network and service availability, client support
+  and account policy. A fixed Cloudflare address requires a domain you manage.
 - Accessibility and Screen Recording must be granted to the installed signed
   App for capabilities that need them; other capabilities remain available.
 - Computer MCP does not silently select a project when more than one eligible

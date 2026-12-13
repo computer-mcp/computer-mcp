@@ -175,10 +175,6 @@ private let distributed: [String: DistributedDefinition] = [
     licenseExpression: "MIT",
     legalFiles: ["LICENSE"]
   ),
-  "eventsource": DistributedDefinition(
-    licenseExpression: "MIT",
-    legalFiles: ["LICENSE.md"]
-  ),
   "swift-argument-parser": DistributedDefinition(
     licenseExpression: "Apache-2.0",
     legalFiles: ["LICENSE.txt"]
@@ -203,7 +199,7 @@ private let distributed: [String: DistributedDefinition] = [
     licenseExpression: "Apache-2.0",
     legalFiles: ["LICENSE.txt", "NOTICE.txt", "Sources/CNIOLLHTTP/LICENSE"]
   ),
-  "swift-sdk": DistributedDefinition(
+  "swift-mcp-sdk": DistributedDefinition(
     licenseExpression: "Apache-2.0 AND MIT",
     legalFiles: ["LICENSE"]
   ),

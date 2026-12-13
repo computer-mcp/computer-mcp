@@ -4,295 +4,257 @@ import SwiftUI
 
 struct HomeView: View {
   @EnvironmentObject private var model: ComputerMCPAppModel
+  @Environment(\.locale) private var locale
   @ObservedObject var localClients: LocalClientsModel
 
   var body: some View {
-    VStack(spacing: 0) {
-      ProjectHeader(
-        "Home",
-        subtitle: "Gateway runtime and local data plane"
-      ) {
-        HStack {
-          gatewayAction
-          RefreshButton {
-            model.refresh(.home)
-            Task { await localClients.reload(explicit: true) }
+    SettingsPage(refresh: model.refreshCurrentSection) {
+      SettingsGroup {
+        SettingsHero(title: "Computer MCP") {
+          AppIdentityIcon()
+        } detail: {
+          gatewayStatus
+        }
+      }
+
+      SettingsGroup {
+        SettingsRow(
+          "Gateway service", detail: "Let authorized clients use tools on this Mac.",
+          icon: SettingsIcon(systemImage: "server.rack", color: .gray)
+        ) {
+          GatewayAction()
+        }
+        if case .loaded(let snapshot) = model.status {
+          launchAtLogin(snapshot.launchAtLogin)
+        } else if case .failed(let message) = model.status {
+          LabeledContent {
+            Button("Retry") { model.refresh(.home) }
+          } label: {
+            Text(verbatim: message).foregroundStyle(.secondary)
           }
         }
       }
 
-      Divider()
+      SettingsGroup("Connections") {
+        SettingsLink(.localClients, detail: localClientNames, value: localClientSummary)
+        SettingsLink(
+          .chatgpt, detail: "OpenAI Secure MCP Tunnel", value: connectionStatus(.chatgpt))
+        SettingsLink(
+          .cloudflare, detail: "Claude, Gemini, and other remote clients",
+          value: connectionStatus(.cloudflare))
+      }
 
+      SettingsGroup("Management") {
+        SettingsLink(.profiles)
+        SettingsLink(
+          .gatewayDetails,
+          value: AppLocalization.string("Version and runtime information", locale: locale)
+        )
+      }
+    }
+  }
+
+  private var gatewayStatus: some View {
+    HStack(spacing: 6) {
+      Circle()
+        .fill(model.currentServiceState?.color ?? .secondary)
+        .frame(width: 7, height: 7)
+        .accessibilityHidden(true)
+      AppLocalization.verbatimText(
+        AppLocalization.formatted(
+          "Gateway %@", locale: locale,
+          AppLocalization.string(model.menuBarStatusText, locale: locale))
+      )
+    }
+    .font(.callout.weight(.medium))
+    .accessibilityIdentifier("home.gateway.status")
+  }
+
+  private func launchAtLogin(_ state: LoginItemState) -> some View {
+    SettingsRow("Launch at login", icon: SettingsIcon(systemImage: "power", color: .green)) {
+      if state == .requiresApproval || state == .unavailable {
+        AppLocalization.verbatimText(AppLocalization.string(state.label, locale: locale))
+          .font(.callout)
+          .foregroundStyle(state == .requiresApproval ? Color.orange : Color.secondary)
+      }
+      Toggle(
+        "Launch at login",
+        isOn: Binding(
+          get: { state == .enabled },
+          set: { model.setLaunchAtLoginEnabled($0) }
+        )
+      )
+      .toggleStyle(.switch)
+      .labelsHidden()
+      .disabled(state == .unavailable || model.isActionRunning("launch-at-login"))
+      .accessibilityIdentifier("home.launch-at-login")
+    }
+  }
+
+  private var localClientNames: String {
+    let names = RegistrationClient.allCases.map {
+      AppLocalization.string($0.displayName, locale: locale)
+    }
+    return names.formatted(.list(type: .and).locale(locale))
+  }
+
+  private var localClientSummary: String {
+    if !localClients.uncertainClients.isEmpty {
+      return AppLocalization.string("Result unknown", locale: locale)
+    }
+    if localClients.loadError != nil {
+      return AppLocalization.string("Unavailable", locale: locale)
+    }
+    let statuses = localClients.statuses
+    if statuses.isEmpty || localClients.callInFlight {
+      return AppLocalization.string("Checking…", locale: locale)
+    }
+    if statuses.contains(where: { $0.state == .unreadable || $0.state == .different }) {
+      return AppLocalization.string("Needs attention", locale: locale)
+    }
+    let count = statuses.filter { $0.state == .registered }.count
+    return count == 0
+      ? AppLocalization.string("Not configured", locale: locale)
+      : AppLocalization.formatted("%@ configured", locale: locale, String(count))
+  }
+
+  private func connectionStatus(_ journey: ProductJourney) -> String {
+    if journey == .cloudflare,
+      let quick = model.cloudflare.endpoints.first(where: { $0.temporary })
+    {
+      return AppLocalization.string(
+        quick.verification == nil ? "Waiting for a tool call" : "Connected", locale: locale)
+    }
+    switch model.readiness {
+    case .idle, .loading: return AppLocalization.string("Checking…", locale: locale)
+    case .failed: return AppLocalization.string("Unavailable", locale: locale)
+    case .loaded(let snapshots):
+      guard let status = snapshots.first(where: { $0.journey == journey })?.status else {
+        return AppLocalization.string("Unavailable", locale: locale)
+      }
+      return AppLocalization.string(
+        status == .verified ? "Connected" : status.label, locale: locale)
+    }
+  }
+}
+
+struct GatewayAction: View {
+  @EnvironmentObject private var model: ComputerMCPAppModel
+
+  var body: some View {
+    Group {
+      if model.isActionRunning("gateway.start") || model.isActionRunning("gateway.stop")
+        || model.currentServiceState == .starting || model.currentServiceState == .stopping
+      {
+        ProgressView().controlSize(.small).accessibilityLabel("Gateway state changing")
+      } else {
+        switch model.status {
+        case .idle, .loading:
+          ProgressView().controlSize(.small).accessibilityLabel("Loading gateway status")
+        case .loaded(let snapshot)
+        where snapshot.serviceState == .running || snapshot.serviceState == .degraded:
+          Button("Stop", action: model.stopGateway)
+            .accessibilityLabel("Stop Gateway")
+        case .failed, .loaded:
+          Button("Start", action: model.startGateway)
+            .accessibilityLabel("Start Gateway")
+        }
+      }
+    }
+    .buttonStyle(.bordered)
+    .buttonBorderShape(.capsule)
+  }
+}
+
+struct GatewayDetailsView: View {
+  @EnvironmentObject private var model: ComputerMCPAppModel
+
+  var body: some View {
+    SettingsPage(refresh: model.refreshCurrentSection) {
       switch model.status {
       case .idle, .loading:
         LoadingProjectView(title: "Loading gateway status")
       case .failed(let message):
-        FailedProjectView(message: message) {
-          model.refresh(.home)
-        }
+        FailedProjectView(message: message) { model.refresh(.gatewayDetails) }
       case .loaded(let snapshot):
-        statusContent(snapshot)
+        gateway(snapshot)
+        localDataPlane(snapshot)
       }
-    }
-    .sheet(item: $localClients.review) { review in
-      LocalClientReviewSheet(model: localClients, review: review)
-    }
-    .alert(
-      Text(verbatim: localClients.outcome?.title ?? ""),
-      isPresented: Binding(
-        get: { localClients.outcome != nil },
-        set: { if !$0 { localClients.outcome = nil } }
-      ),
-      presenting: localClients.outcome
-    ) { _ in
-      Button("OK") { localClients.outcome = nil }
-    } message: { outcome in
-      Text(verbatim: outcome.message)
-    }
-    .task { await localClients.reload() }
-  }
-
-  @ViewBuilder
-  private var gatewayAction: some View {
-    switch model.currentServiceState {
-    case .running, .degraded:
-      Button {
-        model.stopGateway()
-      } label: {
-        Label("Stop", systemImage: "stop.fill")
-      }
-      .disabled(model.isActionRunning("gateway.stop"))
-    case .starting, .stopping:
-      ProgressView()
-        .controlSize(.small)
-        .accessibilityLabel("Gateway state changing")
-    case .failed, .stopped, .none:
-      Button {
-        model.startGateway()
-      } label: {
-        Label("Start", systemImage: "play.fill")
-      }
-      .disabled(model.isActionRunning("gateway.start"))
-    }
-  }
-
-  private func statusContent(_ snapshot: AppStatusSnapshot) -> some View {
-    Form {
-      Section("Next step") {
-        if let recommendation = nextRecommendation {
-          HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-              Text(verbatim: AppLocalization.string(recommendation.title)).font(.headline)
-              Text(verbatim: AppLocalization.string(recommendation.detail))
-                .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button(
-              AppLocalization.string(recommendation.buttonLabel),
-              action: recommendation.action
-            )
-          }
-        } else {
-          Label("All configured connections are healthy.", systemImage: "checkmark.seal.fill")
-            .foregroundStyle(.green)
-        }
-      }
-
-      Section("Gateway") {
-        LabeledContent("State") {
-          StateBadge(
-            text: snapshot.serviceState.label,
-            color: snapshot.serviceState.color,
-            systemImage: snapshot.serviceState.systemImage
-          )
-        }
-
-        LabeledContent("Version", value: snapshot.version)
-
-        if let profile = snapshot.activeProfileName {
-          LabeledContent("Active profile") {
-            Text(verbatim: AppLocalization.string(profile))
-          }
-        }
-
-        if let startedAt = snapshot.startedAt {
-          LabeledContent(
-            "Started",
-            value: DateFormatter.computerMCPDateTime.string(from: startedAt)
-          )
-        }
-
-        if let processIdentifier = snapshot.processIdentifier {
-          LabeledContent("Process ID", value: String(processIdentifier))
-        }
-
-        LabeledContent("Launch at login") {
-          HStack(spacing: 10) {
-            if snapshot.launchAtLogin == .requiresApproval
-              || snapshot.launchAtLogin == .unavailable
-            {
-              Text(verbatim: AppLocalization.string(snapshot.launchAtLogin.label))
-                .font(.caption)
-                .foregroundStyle(
-                  snapshot.launchAtLogin == .requiresApproval ? Color.orange : Color.secondary
-                )
-            }
-            Toggle(
-              "Launch at login",
-              isOn: Binding(
-                get: { snapshot.launchAtLogin == .enabled },
-                set: { model.setLaunchAtLoginEnabled($0) }
-              )
-            )
-            .labelsHidden()
-            .disabled(
-              snapshot.launchAtLogin == .unavailable
-                || model.isActionRunning("launch-at-login")
-            )
-          }
-        }
-      }
-
-      Section("Local data plane") {
-        LabeledContent("Projects", value: String(snapshot.activeProjectCount))
-        LabeledContent(
-          "Providers",
-          value: AppLocalization.formatted(
-            "%@ of %@ running",
-            String(snapshot.runningProviderCount),
-            String(snapshot.providerCount)
-          )
-        )
-        LabeledContent("Tunnels", value: String(snapshot.runningTunnelCount))
-
-        if let socketPath = snapshot.socketPath {
-          LabeledContent("Socket") {
-            Text(socketPath)
-              .font(.system(.body, design: .monospaced))
-              .textSelection(.enabled)
-          }
-        }
-      }
-
-      Section("Command line tool") {
-        if let cli = model.cliInstallationStatus {
-          LabeledContent {
-            Text(verbatim: cli.state.localizedLabel)
-          } label: {
-            Text(verbatim: "~/.local/bin/computer-mcp")
-          }
-          if !cli.destinationDirectoryIsOnPath {
-            Label(
-              "Add ~/.local/bin to PATH to invoke computer-mcp by name.",
-              systemImage: "exclamationmark.triangle"
-            )
-            .foregroundStyle(.orange)
-          }
-        }
+      CommandLineToolGroup()
+      recommendation
+      SettingsGroup {
+        SettingsLink(.diagnostics, detail: "Runtime checks and redacted support bundle")
         Button {
-          model.installCommandLineTool()
+          model.showWelcome()
         } label: {
-          Label("Install Command Line Tool", systemImage: "terminal")
-        }
-        .disabled(model.isActionRunning("cli.install"))
-      }
-
-      Section("Connect a local MCP client") {
-        LabeledContent("App") {
-          StateBadge(text: "Running", color: .green, systemImage: "checkmark.circle.fill")
-        }
-        LabeledContent("Gateway") {
-          StateBadge(
-            text: snapshot.serviceState.label,
-            color: snapshot.serviceState.color,
-            systemImage: snapshot.serviceState.systemImage
-          )
-        }
-
-        LocalClientRows(model: localClients)
-
-        DisclosureGroup {
-          switch model.localMCPConnection {
-          case .idle, .loading:
-            ProgressView().accessibilityLabel("Preparing local MCP command")
-          case .failed(let message):
-            Label(AppLocalization.string(message), systemImage: "exclamationmark.triangle")
-              .foregroundStyle(.orange)
-            Button("Retry") { model.refresh(.home) }
-          case .loaded(let connection):
-            LabeledContent("CLI") {
-              Text(verbatim: connection.cliInstallation.state.localizedLabel)
-            }
-            LabeledContent("Command") {
-              Text(connection.command)
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .lineLimit(2)
-                .truncationMode(.middle)
-            }
-            LabeledContent("Arguments") {
-              Text(connection.arguments.joined(separator: " "))
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-            }
-            Button {
-              NSPasteboard.general.clearContents()
-              NSPasteboard.general.setString(connection.displayCommand, forType: .string)
-            } label: {
-              Label("Copy stdio Command", systemImage: "doc.on.doc")
-            }
-          }
-        } label: {
-          Text("Other MCP clients", bundle: AppLocalization.resourceBundle)
-        }
-
-        Text(
-          "Each client runs the App-owned bridge. Changes to a client's settings are shown for review first."
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      }
-
-      Section("Remote connections") {
-        readinessLink(.chatgpt, section: .chatgpt)
-        readinessLink(.cloudflare, section: .cloudflare)
-      }
-
-      if let lastError = snapshot.lastError {
-        Section("Last error") {
-          Label {
-            Text(verbatim: AppLocalization.errorDescription(lastError))
-          } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
-          }
-          .foregroundStyle(.red)
-          .textSelection(.enabled)
+          Label("Show Welcome", systemImage: "macwindow")
         }
       }
     }
-    .formStyle(.grouped)
   }
 
-  @ViewBuilder
-  private func readinessLink(_ journey: ProductJourney, section: AppSection) -> some View {
-    HStack {
-      Label(
-        journey == .chatgpt ? "ChatGPT" : "Cloudflare",
-        systemImage: section.systemImage
-      )
-      Spacer()
-      if case .loaded(let snapshots) = model.readiness,
-        let snapshot = snapshots.first(where: { $0.journey == journey })
-      {
+  private func gateway(_ snapshot: AppStatusSnapshot) -> some View {
+    SettingsGroup("Gateway") {
+      LabeledContent("State") {
         StateBadge(
-          text: snapshot.status.label,
-          color: snapshot.status.color,
-          systemImage: snapshot.status.systemImage
+          text: snapshot.serviceState.label,
+          color: snapshot.serviceState.color,
+          systemImage: snapshot.serviceState.systemImage
         )
-      } else {
-        ProgressView().controlSize(.small)
       }
-      Button("Open") { model.selectedSection = section }
+      LabeledContent("Version", value: snapshot.version)
+      if let profile = snapshot.activeProfileName {
+        LabeledContent("Active profile", value: AppLocalization.string(profile))
+      }
+      if let startedAt = snapshot.startedAt {
+        LabeledContent("Started", value: DateFormatter.computerMCPDateTime.string(from: startedAt))
+      }
+      if let processIdentifier = snapshot.processIdentifier {
+        LabeledContent("Process ID", value: String(processIdentifier))
+      }
+      if let lastError = snapshot.lastError {
+        LabeledContent("Last error") {
+          Text(verbatim: AppLocalization.errorDescription(lastError))
+            .foregroundStyle(.red)
+            .textSelection(.enabled)
+        }
+      }
+    }
+  }
+
+  private func localDataPlane(_ snapshot: AppStatusSnapshot) -> some View {
+    SettingsGroup("Local data plane") {
+      LabeledContent("Projects", value: String(snapshot.activeProjectCount))
+      LabeledContent(
+        "Providers",
+        value: AppLocalization.formatted(
+          "%@ of %@ running",
+          String(snapshot.runningProviderCount),
+          String(snapshot.providerCount)
+        )
+      )
+      LabeledContent("Tunnels", value: String(snapshot.runningTunnelCount))
+      if let socketPath = snapshot.socketPath {
+        LabeledContent("Socket") {
+          Text(verbatim: socketPath)
+            .font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled)
+        }
+      }
+    }
+  }
+
+  private var recommendation: some View {
+    SettingsGroup("Next step") {
+      if let recommendation = nextRecommendation {
+        SettingsRow(recommendation.title, detail: recommendation.detail) {
+          Button(
+            AppLocalization.string(recommendation.buttonLabel), action: recommendation.action)
+        }
+      } else {
+        Label("All configured connections are healthy.", systemImage: "checkmark.seal.fill")
+          .foregroundStyle(.green)
+      }
     }
   }
 
@@ -330,7 +292,10 @@ struct HomeView: View {
         title: local.nextAction?.label ?? "Finish local MCP setup",
         detail: "Prepare the App-owned CLI bridge for local MCP clients.",
         buttonLabel: "Review",
-        action: { model.refresh(.home) }
+        action: {
+          model.selectedSection = .localClients
+          model.refresh(.localClients)
+        }
       )
     }
 
@@ -349,12 +314,14 @@ struct HomeView: View {
       )
     }
 
-    if snapshots.contains(where: { $0.journey != .local && $0.status == .notConfigured }) {
+    if let remote = snapshots.first(where: { $0.journey != .local && $0.status == .notConfigured })
+    {
+      let isChatGPT = remote.journey == .chatgpt
       return HomeRecommendation(
         title: "Choose a remote connection when you need one",
         detail: "ChatGPT and Cloudflare each have a complete guided setup page.",
-        buttonLabel: "Connect ChatGPT",
-        action: { model.selectedSection = .chatgpt }
+        buttonLabel: isChatGPT ? "Connect ChatGPT" : "Connect through Cloudflare",
+        action: { model.selectedSection = isChatGPT ? .chatgpt : .cloudflare }
       )
     }
     return nil
@@ -366,6 +333,37 @@ private struct HomeRecommendation {
   let detail: String
   let buttonLabel: String
   let action: () -> Void
+}
+
+struct CommandLineToolGroup: View {
+  @EnvironmentObject private var model: ComputerMCPAppModel
+
+  var body: some View {
+    SettingsGroup("Command line tool") {
+      if let cli = model.cliInstallationStatus {
+        LabeledContent {
+          Text(verbatim: cli.state.localizedLabel)
+        } label: {
+          Text(verbatim: (cli.destination as NSString).abbreviatingWithTildeInPath)
+            .font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled)
+        }
+        if !cli.destinationDirectoryIsOnPath {
+          Label(
+            "Add ~/.local/bin to PATH to invoke computer-mcp by name.",
+            systemImage: "exclamationmark.triangle"
+          )
+          .foregroundStyle(.orange)
+        }
+      }
+      Button {
+        model.installCommandLineTool()
+      } label: {
+        Label("Install Command Line Tool", systemImage: "terminal")
+      }
+      .disabled(model.isActionRunning("cli.install"))
+    }
+  }
 }
 
 struct ProjectsView: View {
@@ -383,35 +381,29 @@ struct ProjectsView: View {
   }
 
   private var projectsPage: some View {
-    VStack(spacing: 0) {
-      ProjectHeader(
-        "Projects",
-        subtitle: "Folder grants and persistent bookmark health"
-      ) {
-        HStack {
+    SettingsPage(refresh: model.refreshCurrentSection) {
+      SettingsGroup {
+        SettingsRow(
+          "Projects", detail: "Folder grants and persistent bookmark health",
+          icon: SettingsIcon(.projects, size: 38)
+        ) {
           Button {
             presentProjectPicker()
           } label: {
             Label("Add", systemImage: "plus")
           }
+          .buttonStyle(.borderedProminent)
+          .buttonBorderShape(.capsule)
           .accessibilityIdentifier("project.add")
           .disabled(model.isActionRunning("project.add"))
-
-          RefreshButton {
-            model.refresh(.projects)
-          }
         }
       }
-
-      Divider()
 
       switch model.projects {
       case .idle, .loading:
         LoadingProjectView(title: "Loading projects")
       case .failed(let message):
-        FailedProjectView(message: message) {
-          model.refresh(.projects)
-        }
+        FailedProjectView(message: message) { model.refresh(.projects) }
       case .loaded(let projects) where projects.isEmpty:
         EmptyProjectView(
           title: "No registered projects",
@@ -419,14 +411,8 @@ struct ProjectsView: View {
           systemImage: "folder.badge.plus"
         )
       case .loaded(let projects):
-        ScrollView {
-          LazyVStack(spacing: 0) {
-            ForEach(projects) { project in
-              ProjectRow(project: project) { presentProjectPicker(repairing: project) }
-              Divider()
-            }
-          }
-          .padding(.horizontal, 16)
+        ForEach(projects) { project in
+          ProjectRow(project: project) { presentProjectPicker(repairing: project) }
         }
       }
     }
@@ -506,96 +492,103 @@ private struct ProjectRow: View {
   let repair: () -> Void
 
   var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: project.effectiveAccess.isGranted ? "folder.fill" : "folder")
-        .font(.title3)
-        .foregroundStyle(project.effectiveAccess.isGranted ? Color.accentColor : Color.secondary)
-        .frame(width: 24)
-
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(spacing: 8) {
-          NavigationLink(value: project) {
-            HStack(spacing: 5) {
-              Text(verbatim: project.displayName).fontWeight(.medium)
-              Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+    SettingsGroup {
+      HStack(spacing: 10) {
+        SettingsIcon(
+          systemImage: project.effectiveAccess.isGranted ? "folder.fill" : "folder",
+          color: project.effectiveAccess.isGranted ? .cyan : .gray, size: 30)
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(spacing: 8) {
+            NavigationLink(value: project) {
+              HStack(spacing: 5) {
+                Text(verbatim: project.displayName).fontWeight(.medium)
+                Image(systemName: "chevron.forward")
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                  .accessibilityHidden(true)
+              }
+              .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("project.\(project.id).worktrees")
+            .accessibilityHint(
+              AppLocalization.string(
+                "entry.projects.section_title", locale: locale, resources: resources))
+            StateBadge(text: project.health.label, color: project.health.color)
           }
-          .buttonStyle(.plain)
-          .accessibilityIdentifier("project.\(project.id).worktrees")
-          .accessibilityHint(
-            AppLocalization.string(
-              "entry.projects.section_title", locale: locale, resources: resources))
-          StateBadge(
-            text: project.health.label,
-            color: project.health.color
-          )
-        }
-
-        Text(project.path)
-          .font(.system(.caption, design: .monospaced))
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .truncationMode(.middle)
-          .help(project.path)
-
-        if let lastResolvedAt = project.lastResolvedAt {
-          AppLocalization.verbatimText(
-            AppLocalization.formatted(
-              "Resolved %@", locale: locale, bundle: resources,
-              lastResolvedAt.formatted(
-                Date.RelativeFormatStyle(presentation: .named, locale: locale))
+          Text(verbatim: project.path)
+            .font(.system(.caption, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(project.path)
+          if let lastResolvedAt = project.lastResolvedAt {
+            AppLocalization.verbatimText(
+              AppLocalization.formatted(
+                "Resolved %@", locale: locale, bundle: resources,
+                lastResolvedAt.formatted(
+                  Date.RelativeFormatStyle(presentation: .named, locale: locale))
+              )
             )
-          )
-          .font(.caption)
-          .foregroundStyle(.tertiary)
-        }
-        if let detail = project.healthDetail {
-          AppLocalization.verbatimText(detail)
             .font(.caption)
             .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-        }
-      }
-
-      Spacer()
-
-      VStack(alignment: .leading, spacing: 4) {
-        Picker(
-          selection: Binding(
-            get: { project.access },
-            set: { model.setProjectAccess($0, project: project) })
-        ) {
-          ForEach(ProjectAccess.allCases, id: \.self) { access in
-            Text(verbatim: access.localizedTitle).tag(access)
           }
-        } label: {
-          AppLocalization.verbatimText(
-            AppLocalization.formatted("Access for %@", project.activeProfileID))
+          if let detail = project.healthDetail {
+            AppLocalization.verbatimText(detail)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .textSelection(.enabled)
+          }
         }
-        .accessibilityIdentifier("project.\(project.id).access")
-        .disabled(model.isActionRunning("project.access.\(project.id)"))
-        .help(
-          Text(
-            "Ask uses the profile's default project rule. A wildcard rule still applies.",
-            bundle: AppLocalization.resourceBundle))
+        Spacer(minLength: 0)
+        projectActions
+      }
+      access
+    }
+  }
+
+  private var access: some View {
+    let title = AppLocalization.formatted("Access for %@", project.activeProfileID)
+    return HStack {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(verbatim: title)
         AppLocalization.verbatimText(
-          AppLocalization.formatted(
-            "Effective access: %@", project.effectiveAccess.localizedTitle)
+          AppLocalization.formatted("Effective access: %@", project.effectiveAccess.localizedTitle)
         )
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.callout).foregroundStyle(.secondary)
         AppLocalization.verbatimText(
           AppLocalization.formatted(
             "Profile revision: %@ · Permission revision: %@",
             String(project.profileRevision), String(project.permissionRevision))
         )
-        .font(.caption2).foregroundStyle(.secondary)
-      }.frame(width: 230)
+        .font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+      Picker(
+        title,
+        selection: Binding(
+          get: { project.access },
+          set: { model.setProjectAccess($0, project: project) })
+      ) {
+        ForEach(ProjectAccess.allCases, id: \.self) { access in
+          Text(verbatim: access.localizedTitle).tag(access)
+        }
+      }
+      .labelsHidden()
+      .fixedSize()
+      .accessibilityIdentifier("project.\(project.id).access")
+      .disabled(model.isActionRunning("project.access.\(project.id)"))
+      .help(
+        Text(
+          "Ask uses the profile's default project rule. A wildcard rule still applies.",
+          bundle: AppLocalization.resourceBundle))
+    }
+  }
 
+  private var projectActions: some View {
+    HStack(spacing: 10) {
       Button("Repair…", action: repair)
+        .buttonStyle(.bordered)
         .disabled(model.isActionRunning("project.repair.\(project.id)"))
         .accessibilityIdentifier("project.\(project.id).repair")
         .accessibilityLabel("Repair \(project.displayName)")
@@ -615,9 +608,9 @@ private struct ProjectRow: View {
         Image(systemName: "trash")
       }
       .buttonStyle(.borderless)
+      .disabled(model.isActionRunning("project.remove.\(project.id)"))
       .help("Remove project grant")
       .accessibilityLabel("Remove \(project.displayName)")
     }
-    .padding(.vertical, 6)
   }
 }

@@ -365,7 +365,9 @@ package actor AppGatewayService {
     }
   }
 
-  func makeHTTPSessions(profileID: GatewayProfileID, trace: GatewayTransportTrace)
+  func makeHTTPSessions(
+    profileID: GatewayProfileID, trace: GatewayTransportTrace, allowsPersistentAccess: Bool = true
+  )
     async throws -> GatewayHTTPManagedSessions
   {
     // A lifecycle owner can be waiting for the tunnel start task to finish.
@@ -382,7 +384,7 @@ package actor AppGatewayService {
     try Task.checkCancellation()
     let id = UUID()
     let sessions = GatewayTerminalSessions()
-    if let origin = trace.tunnelInstanceID {
+    if allowsPersistentAccess, let origin = trace.tunnelInstanceID {
       let permissions = try controlPlane.database.permissionRuntime(platform: platform)
       try await permissions.ready()
       try sessions.enablePersistence(
@@ -405,7 +407,8 @@ package actor AppGatewayService {
         let admitted = try await self.makeServingSession(
           key: RuntimeKey(
             principalID: principalID, profileID: profileID, caller: .cloudflareTunnel,
-            owner: .http(id)), epoch: id, trace: trace)
+            owner: .http(id)), epoch: id, trace: trace,
+          allowsPersistentAccess: allowsPersistentAccess)
         return admitted.serving
       },
       closeSession: { [weak self] sessionID in await self?.closeControlSession(id: sessionID) },
@@ -415,7 +418,8 @@ package actor AppGatewayService {
         let admitted = try await self.makeServingSession(
           key: RuntimeKey(
             principalID: principalID, profileID: grantProfileID, caller: .cloudflareTunnel,
-            owner: .http(id)), epoch: id, trace: trace)
+            owner: .http(id)), epoch: id, trace: trace,
+          allowsPersistentAccess: allowsPersistentAccess)
         return admitted.serving
       })
   }
@@ -471,6 +475,8 @@ package actor AppGatewayService {
 
   private func stopOwnedRuntime() async {
     guard state != .stopped && state != .stopping else {
+      // Cloudflare HTTP listeners can run independently of the gateway socket.
+      await controlPlane.stopCloudflareTunnels()
       await stopManifestMonitoring()
       await resumeManifestMonitoring()
       return
@@ -527,7 +533,9 @@ package actor AppGatewayService {
     }
   }
 
-  private func makeServingSession(key: RuntimeKey, epoch: UUID, trace: GatewayTransportTrace)
+  private func makeServingSession(
+    key: RuntimeKey, epoch: UUID, trace: GatewayTransportTrace, allowsPersistentAccess: Bool = true
+  )
     async throws -> (configuration: GatewayConfiguration, serving: GatewayControlSessionServing)
   {
     let admitted = try await admittedRuntime(key: key, epoch: epoch, trace: trace)
@@ -536,7 +544,8 @@ package actor AppGatewayService {
       throw GatewaySocketError.invalidConfiguration(
         "The gateway has reached its control session capacity.")
     }
-    let controlSession = try admitted.gateway.makeControlSession()
+    let controlSession = try admitted.gateway.makeControlSession(
+      allowsPersistentAccess: allowsPersistentAccess)
     controlSessionRecords[controlSession.id] = (key, controlSession)
     let dispatcher = SessionDispatcher(
       service: self, key: key, epoch: epoch, trace: trace,

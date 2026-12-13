@@ -267,19 +267,19 @@ build_slice() {
 }
 
 if [[ "$REUSE_EXISTING_SLICES" == "0" ]]; then
-  build_slice "arm64-apple-macosx14.0" "$ARM64_SCRATCH"
-  build_slice "x86_64-apple-macosx14.0" "$X86_64_SCRATCH"
+  build_slice "arm64-apple-macosx15.0" "$ARM64_SCRATCH"
+  build_slice "x86_64-apple-macosx15.0" "$X86_64_SCRATCH"
 fi
 
 ARM64_BIN_DIR=$("$SWIFT_EXECUTABLE" build \
   "${SWIFT_BUILD_ARGUMENTS[@]}" \
   --scratch-path "$ARM64_SCRATCH" \
-  --triple "arm64-apple-macosx14.0" \
+  --triple "arm64-apple-macosx15.0" \
   --show-bin-path)
 X86_64_BIN_DIR=$("$SWIFT_EXECUTABLE" build \
   "${SWIFT_BUILD_ARGUMENTS[@]}" \
   --scratch-path "$X86_64_SCRATCH" \
-  --triple "x86_64-apple-macosx14.0" \
+  --triple "x86_64-apple-macosx15.0" \
   --show-bin-path)
 
 for binary in \

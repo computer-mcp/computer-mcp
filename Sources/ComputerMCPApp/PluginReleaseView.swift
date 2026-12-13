@@ -28,9 +28,49 @@ struct PluginReleaseView: View {
   }
 
   private var releasePicker: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text("Choose release archive", bundle: AppLocalization.resourceBundle).font(.title2.bold())
-      Text(verbatim: selection.entry.repository).foregroundStyle(.secondary)
+    PluginSheetLayout(
+      title: "Choose release archive", error: management.errorMessage, refusal: management.refusal
+    ) {
+      releaseControls
+      if let result = model.result {
+        SettingsPage {
+          releaseSummary(result)
+          archives(result)
+        }
+        .id(result.tag)
+        .id(result.page)
+      } else {
+        Spacer()
+      }
+      installationNotice
+    } actions: {
+      Spacer()
+      Button {
+        dismiss()
+      } label: {
+        Text("Close", bundle: AppLocalization.resourceBundle)
+      }
+      .keyboardShortcut(.cancelAction)
+      .disabled(management.isSaving)
+      Button {
+        install()
+      } label: {
+        Text("Download and install", bundle: AppLocalization.resourceBundle)
+      }
+      .keyboardShortcut(.defaultAction)
+      .disabled(selectedArtifact == nil || !model.canInstall || stale || management.isSaving)
+    }
+    .frame(minWidth: 560, idealWidth: 720, minHeight: 480, idealHeight: 680)
+    .interactiveDismissDisabled(management.isSaving)
+    .task { if model.result == nil { await model.search() } }
+    .onDisappear { model.cancel() }
+  }
+
+  private var releaseControls: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(verbatim: selection.entry.repository)
+        .foregroundStyle(.secondary)
+        .textSelection(.enabled)
       HStack {
         Picker(selection: $model.tag) {
           Text("Latest compatible stable release", bundle: AppLocalization.resourceBundle).tag("")
@@ -60,112 +100,104 @@ struct PluginReleaseView: View {
         }
       }
       if let error = model.errorMessage {
-        // A refusal in a loaded release is shown with its issue; this one failed the request.
-        if let refusal = model.refusal {
-          PluginRefusalNotice(refusal: refusal)
-        } else {
-          Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
+        PluginErrorMessage(message: error, refusal: model.refusal)
+      }
+    }
+    .padding(.horizontal, 20)
+    .padding(.top, 10)
+  }
+
+  private func releaseSummary(_ result: GitHubPluginReleaseArtifacts) -> some View {
+    SettingsGroup {
+      HStack {
+        Text(
+          verbatim:
+            "\(result.declaration.pluginID) · \(result.declaration.version) · \(result.tag)")
+        if result.prerelease {
+          Text("Prerelease", bundle: AppLocalization.resourceBundle).foregroundStyle(.orange)
         }
       }
-      if let result = model.result {
-        let pageLabel = AppLocalization.formatted(
-          "Asset page %@", locale: locale, String(result.page))
-        HStack {
-          Text(
-            verbatim:
-              "\(result.declaration.pluginID) · \(result.declaration.version) · \(result.tag)")
-          if result.prerelease {
-            Text("Prerelease", bundle: AppLocalization.resourceBundle).foregroundStyle(.orange)
-          }
-        }
-        if !result.issues.isEmpty {
-          ForEach(Array(result.issues.enumerated()), id: \.offset) { _, issue in
-            switch PluginReleaseIssuePresentation(issue, locale: locale) {
-            case .refusal(let refusal):
-              PluginRefusalNotice(refusal: refusal)
-            case .message(let message):
-              Label {
-                Text(verbatim: message)
-              } icon: {
-                Image(systemName: "exclamationmark.triangle.fill")
-                  .symbolRenderingMode(.multicolor)
-              }
+      if !result.issues.isEmpty {
+        ForEach(Array(result.issues.enumerated()), id: \.offset) { _, issue in
+          switch PluginReleaseIssuePresentation(issue, locale: locale) {
+          case .refusal(let refusal):
+            PluginRefusalNotice(refusal: refusal)
+          case .message(let message):
+            Label {
+              Text(verbatim: message)
+            } icon: {
+              Image(systemName: "exclamationmark.triangle.fill")
+                .symbolRenderingMode(.multicolor)
             }
           }
         }
-        if let status = result.catalog, status.stale {
-          Text(
-            "Catalog could not be refreshed. Showing saved results.",
-            bundle: AppLocalization.resourceBundle
-          ).foregroundStyle(.orange)
-        }
-        if let version = result.versions.first(where: { $0.tag == result.tag }),
-          !version.dependencies.isEmpty
-        {
-          DisclosureGroup {
-            ForEach(version.dependencies, id: \.id) { dependency in
-              Text(verbatim: dependency.instructions).textSelection(.enabled)
-            }
-          } label: {
-            Text("Prerequisites", bundle: AppLocalization.resourceBundle)
-          }
-        }
-        List(result.artifacts, selection: $selectedID) { artifact in
-          let sizeLabel = ByteCountFormatter.string(fromByteCount: artifact.size, countStyle: .file)
-          VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: artifact.name).font(.headline)
-            Text(verbatim: sizeLabel)
-            Text(verbatim: "SHA-256: \(artifact.sha256)").font(.caption.monospaced())
-              .textSelection(.enabled)
-          }.padding(.vertical, 4).tag(artifact.id)
-        }.disabled(management.isSaving || !model.canInstall)
-        if result.artifacts.isEmpty {
-          Text(
-            "No installable archives on this release page.", bundle: AppLocalization.resourceBundle)
-        }
-        HStack {
-          Button {
-            page(result.page - 1)
-          } label: {
-            Text("Previous page", bundle: AppLocalization.resourceBundle)
-          }
-          .disabled(result.page <= 1)
-          Button {
-            if let next = result.nextPage { page(next) }
-          } label: {
-            Text("Next page", bundle: AppLocalization.resourceBundle)
-          }.disabled(result.nextPage == nil)
-          Spacer()
-          Text(verbatim: pageLabel)
-        }.disabled(model.isLoading || management.isSaving)
+      }
+      if result.catalog?.stale == true {
+        StalePluginCatalogNotice()
+      }
+      if let version = result.versions.first(where: { $0.tag == result.tag }),
+        !version.dependencies.isEmpty
+      {
         DisclosureGroup {
-          LabeledContent {
-            Text(verbatim: String(result.declaration.repositoryID))
-          } label: {
-            Text("Repository ID", bundle: AppLocalization.resourceBundle)
-          }
-          LabeledContent {
-            Text(verbatim: String(result.releaseID))
-          } label: {
-            Text("Release ID", bundle: AppLocalization.resourceBundle)
-          }
-          LabeledContent {
-            Text(verbatim: result.declaration.revision)
-          } label: {
-            Text("Commit", bundle: AppLocalization.resourceBundle)
-          }
-          LabeledContent {
-            Text(verbatim: result.declaration.manifestSHA256)
-          } label: {
-            Text("Manifest SHA-256", bundle: AppLocalization.resourceBundle)
+          ForEach(version.dependencies, id: \.id) { dependency in
+            Text(verbatim: dependency.instructions).textSelection(.enabled)
           }
         } label: {
-          Text("Source details", bundle: AppLocalization.resourceBundle)
+          Text("Prerequisites", bundle: AppLocalization.resourceBundle)
         }
-        .font(.caption).textSelection(.enabled)
-      } else {
-        Spacer()
       }
+    }
+  }
+
+  private func archives(_ result: GitHubPluginReleaseArtifacts) -> some View {
+    SettingsGroup {
+      if result.artifacts.isEmpty {
+        Text(
+          "No installable archives on this release page.", bundle: AppLocalization.resourceBundle
+        )
+        .foregroundStyle(.secondary)
+      } else {
+        List(result.artifacts, selection: $selectedID) { artifact in
+          VStack(alignment: .leading, spacing: 5) {
+            HStack {
+              Text(verbatim: artifact.name).fontWeight(.medium)
+              Spacer(minLength: 0)
+              AppLocalization.verbatimText(
+                ByteCountFormatter.string(fromByteCount: artifact.size, countStyle: .file)
+              )
+              .foregroundStyle(.secondary)
+              .fixedSize()
+            }
+            Text(verbatim: "SHA-256: \(artifact.sha256)")
+              .font(.caption.monospaced())
+              .fixedSize(horizontal: false, vertical: true)
+              .textSelection(.enabled)
+          }
+          .padding(.vertical, 4)
+          .tag(artifact.id)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 64)
+        .frame(height: CGFloat(min(result.artifacts.count, 3)) * 64 + 8)
+        .accessibilityLabel(Text("Choose release archive", bundle: AppLocalization.resourceBundle))
+        .disabled(management.isSaving || !model.canInstall)
+      }
+      HStack {
+        PluginPageButtons(page: result.page, nextPage: result.nextPage, navigate: page)
+        Spacer()
+        AppLocalization.verbatimText(
+          AppLocalization.formatted("Asset page %@", locale: locale, String(result.page))
+        )
+        .foregroundStyle(.secondary)
+      }
+      .disabled(model.isLoading || management.isSaving)
+      PluginSourceDetails(entry: result.declaration, releaseID: result.releaseID)
+    }
+  }
+
+  private var installationNotice: some View {
+    VStack(alignment: .leading, spacing: 5) {
       Text(
         "Choose an archive for your Mac. The App checks compatibility and source again before installation. Publisher provenance is not a signature.",
         bundle: AppLocalization.resourceBundle
@@ -176,11 +208,6 @@ struct PluginReleaseView: View {
         bundle: AppLocalization.resourceBundle
       )
       .font(.caption).foregroundStyle(.secondary)
-      if let refusal = management.refusal {
-        PluginRefusalNotice(refusal: refusal)
-      } else if let error = management.errorMessage {
-        Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
-      }
       if stale {
         Text(
           "Plugin settings changed. Close and reopen this window before installing.",
@@ -188,9 +215,8 @@ struct PluginReleaseView: View {
         )
         .foregroundStyle(.orange)
       }
-      Divider()
-      HStack {
-        if management.isSaving {
+      if management.isSaving {
+        HStack {
           ProgressView().controlSize(.small)
           if management.isCancelling {
             Text("Cancelling and checking the result…", bundle: AppLocalization.resourceBundle)
@@ -204,27 +230,11 @@ struct PluginReleaseView: View {
           }
           .disabled(management.isCancelling)
         }
-        Spacer()
-        Button {
-          dismiss()
-        } label: {
-          Text("Close", bundle: AppLocalization.resourceBundle)
-        }
-        .keyboardShortcut(.cancelAction)
-        .disabled(management.isSaving)
-        Button {
-          install()
-        } label: {
-          Text("Download and install", bundle: AppLocalization.resourceBundle)
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(selectedArtifact == nil || !model.canInstall || stale || management.isSaving)
       }
     }
-    .padding(24).frame(width: 720, height: 720)
-    .interactiveDismissDisabled(management.isSaving)
-    .task { if model.result == nil { await model.search() } }
-    .onDisappear { model.cancel() }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 20)
+    .padding(.bottom, 12)
   }
 
   private var stale: Bool { management.snapshot?.state.revision != selection.revision }

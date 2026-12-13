@@ -21,14 +21,14 @@ struct GatewayOAuthHTTPTests {
       "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp",
     ] {
       let response = await app.handle(fixture.request(path))
-      #expect(Self.status(response) == 200)
+      #expect(response.statusCode == 200)
       let object = try Self.object(response)
       #expect(object == fixture.configuration.protectedResourceMetadata)
     }
     let metadata = await app.handle(fixture.request("/.well-known/oauth-authorization-server"))
     #expect(try Self.object(metadata) == fixture.configuration.authorizationServerMetadata)
     let challenge = await app.handle(fixture.request("/mcp", method: "POST"))
-    #expect(Self.status(challenge) == 401)
+    #expect(challenge.statusCode == 401)
     #expect(
       challenge.headers["WWW-Authenticate"]
         == "Bearer resource_metadata=\"https://gateway.example/.well-known/oauth-protected-resource/mcp\", scope=\"mcp\""
@@ -40,6 +40,52 @@ struct GatewayOAuthHTTPTests {
       })
   }
 
+  @Test func credentialRejectionTracksExplicitCredentialsPerListener() async throws {
+    let fixture = try HTTPFixture()
+    let app = fixture.app()
+    let other = fixture.app()
+    #expect(await !app.credentialRejected)
+    #expect(await !other.credentialRejected)
+    for path in [
+      "/.well-known/oauth-protected-resource/mcp",
+      "/.well-known/oauth-authorization-server",
+    ] {
+      #expect((await app.handle(fixture.request(path))).statusCode == 200)
+      #expect(await !app.credentialRejected)
+    }
+    let anonymous = fixture.request("/mcp", method: "POST")
+    #expect((await app.handle(anonymous)).statusCode == 401)
+    #expect(await !app.credentialRejected)
+    #expect(
+      try fixture.database.auditEvents(limit: 100).contains {
+        $0.capabilityID == "oauth.authentication_failed"
+      })
+    let invalid = HTTPRequest(
+      method: "POST",
+      headers: ["Host": "gateway.example", "Authorization": "Bearer invalid-fixture"],
+      body: Data("{}".utf8), path: "/mcp")
+    #expect((await app.handle(invalid)).statusCode == 401)
+    #expect(await app.credentialRejected)
+    #expect(await !other.credentialRejected)
+    #expect((await app.handle(anonymous)).statusCode == 401)
+    #expect(await app.credentialRejected)
+    let valid = HTTPRequest(
+      method: "POST",
+      headers: [
+        "Host": "gateway.example", "Authorization": "Bearer static-fixture",
+        "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+      ], body: Data("{}".utf8), path: "/mcp")
+    switch await app.admit(valid) {
+    case .accepted(let admission):
+      #expect(admission.principalID?.hasPrefix("credential:") == true)
+      #expect(admission.oauthProfileID == nil)
+    case .rejected:
+      Issue.record("Expected the valid static credential to be admitted")
+    }
+    #expect(await !app.credentialRejected)
+    #expect(await !other.credentialRejected)
+  }
+
   @Test func everyOAuthPathRejectsWrongHostAndDisabledConfiguration() async throws {
     let fixture = try HTTPFixture()
     let app = fixture.app()
@@ -47,8 +93,8 @@ struct GatewayOAuthHTTPTests {
     for path in GatewayOAuthHTTP.paths {
       for method in ["GET", "POST", "OPTIONS"] {
         let wrongHost = HTTPRequest(method: method, headers: ["Host": "127.0.0.1:8765"], path: path)
-        #expect(Self.status(await app.handle(wrongHost)) == 404)
-        #expect(Self.status(await disabled.handle(fixture.request(path, method: method))) == 404)
+        #expect((await app.handle(wrongHost)).statusCode == 404)
+        #expect((await disabled.handle(fixture.request(path, method: method))).statusCode == 404)
       }
     }
   }
@@ -58,7 +104,7 @@ struct GatewayOAuthHTTPTests {
     let app = fixture.app()
     let page = await app.handle(
       fixture.request("/oauth/authorize?" + Self.form(fixture.authorizationFields)))
-    #expect(Self.status(page) == 200)
+    #expect(page.statusCode == 200)
     #expect(page.headers["Cache-Control"] == "no-store")
     #expect(page.headers["Content-Security-Policy"] == "frame-ancestors 'none'")
     let pending = try await fixture.server.pendingRequests(approver: .localApp)
@@ -87,7 +133,7 @@ struct GatewayOAuthHTTPTests {
     let tokenRequest = fixture.request(
       "/oauth/token", method: "POST", fields: fixture.codeFields(code))
     let tokenResponse = await app.handle(tokenRequest)
-    #expect(Self.status(tokenResponse) == 200)
+    #expect(tokenResponse.statusCode == 200)
     #expect(tokenResponse.headers["Cache-Control"] == "no-store")
     let tokens = try Self.object(tokenResponse)
     let access = try #require(tokens["access_token"]?.stringValue)
@@ -96,18 +142,17 @@ struct GatewayOAuthHTTPTests {
     #expect(
       try await fixture.server.authenticate(accessToken: access, address: "fixture")?.id == grant.id
     )
-    #expect(Self.status(await app.handle(tokenRequest)) == 400)
+    #expect((await app.handle(tokenRequest)).statusCode == 400)
     let revoke = await app.handle(
       fixture.request(
         "/oauth/revoke", method: "POST", fields: ["token": access, "client_id": fixture.clientID]))
-    #expect(Self.status(revoke) == 200)
+    #expect(revoke.statusCode == 200)
     #expect(try await fixture.server.authenticate(accessToken: access, address: "fixture") == nil)
     #expect(
-      Self.status(
-        await app.handle(
-          fixture.request(
-            "/oauth/revoke", method: "POST",
-            fields: ["token": "unknown", "client_id": fixture.clientID]))) == 200)
+      (await app.handle(
+        fixture.request(
+          "/oauth/revoke", method: "POST",
+          fields: ["token": "unknown", "client_id": fixture.clientID]))).statusCode == 200)
   }
 
   @Test func malformedFormsMethodsAndCredentialsFailClosed() async throws {
@@ -118,16 +163,16 @@ struct GatewayOAuthHTTPTests {
       headers: ["Host": "gateway.example", "Content-Type": "application/x-www-form-urlencoded"],
       body: Data("grant_type=refresh_token&grant_type=authorization_code".utf8),
       path: "/oauth/token")
-    #expect(Self.status(await app.handle(duplicated)) == 400)
-    #expect(Self.status(await app.handle(fixture.request("/oauth/token"))) == 405)
-    #expect(Self.status(await app.handle(fixture.request("/oauth/authorize?state=%ZZ"))) == 400)
+    #expect((await app.handle(duplicated)).statusCode == 400)
+    #expect((await app.handle(fixture.request("/oauth/token"))).statusCode == 405)
+    #expect((await app.handle(fixture.request("/oauth/authorize?state=%ZZ"))).statusCode == 400)
     #expect(
-      Self.status(await app.handle(fixture.request("/oauth/authorize/status?request=wrong"))) == 400
+      (await app.handle(fixture.request("/oauth/authorize/status?request=wrong"))).statusCode == 400
     )
     let empty = HTTPRequest(
       method: "POST", headers: ["Host": "gateway.example", "Content-Type": "application/json"],
       body: Data("{}".utf8), path: "/oauth/token")
-    #expect(Self.status(await app.handle(empty)) == 400)
+    #expect((await app.handle(empty)).statusCode == 400)
     #expect(
       try Self.object(
         await app.handle(
@@ -143,10 +188,10 @@ struct GatewayOAuthHTTPTests {
       _ = await app.handle(fixture.request("/.well-known/oauth-authorization-server"))
     }
     let limited = await app.handle(fixture.request("/.well-known/oauth-authorization-server"))
-    #expect(Self.status(limited) == 429)
+    #expect(limited.statusCode == 429)
     #expect(limited.headers["Retry-After"] != nil)
     let denied = await app.handle(fixture.request("/mcp", method: "POST"))
-    #expect(Self.status(denied) == 429)
+    #expect(denied.statusCode == 429)
     #expect(
       try fixture.database.auditEvents(limit: 100).filter {
         $0.capabilityID == "oauth.authentication_failed"
@@ -365,7 +410,7 @@ struct GatewayOAuthHTTPTests {
     fields[field] = "unsupported"
     let response = await fixture.app().handle(
       fixture.request("/oauth/authorize?" + Self.form(fields)))
-    #expect(Self.status(response) == 302)
+    #expect(response.statusCode == 302)
     let location = try #require(response.headers["Location"])
     let query = try GatewayOAuthHTTP.form(
       #require(URLComponents(string: location)?.percentEncodedQuery))
@@ -380,12 +425,12 @@ struct GatewayOAuthHTTPTests {
     let fixture = try HTTPFixture()
     let app = fixture.app()
     let request = fixture.request("/oauth/authorize?" + Self.form(fixture.authorizationFields))
-    for _ in 0..<3 { #expect(Self.status(await app.handle(request)) == 200) }
+    for _ in 0..<3 { #expect((await app.handle(request)).statusCode == 200) }
     try Self.expectError(await app.handle(request), "temporarily_unavailable", status: 429)
     let other = HTTPRequest(
       method: "GET", headers: ["Host": "gateway.example", "CF-Connecting-IP": "198.51.100.9"],
       path: request.path)
-    #expect(Self.status(await app.handle(other)) == 200)
+    #expect((await app.handle(other)).statusCode == 200)
   }
 
   @Test(arguments: ["app", "cli", "refresh_reuse", "refresh_revoke"])
@@ -525,7 +570,7 @@ struct GatewayOAuthHTTPTests {
   private static func expectError(_ response: HTTPResponse, _ error: String, status: Int = 400)
     throws
   {
-    #expect(Self.status(response) == status)
+    #expect(response.statusCode == status)
     #expect(try Self.object(response)["error"] == .string(error))
   }
 
@@ -554,9 +599,6 @@ struct GatewayOAuthHTTPTests {
     return fields.sorted { $0.key < $1.key }.map {
       $0.key + "=" + $0.value.addingPercentEncoding(withAllowedCharacters: allowed)!
     }.joined(separator: "&")
-  }
-  private static func status(_ response: HTTPResponse) -> Int {
-    response.headers["X-Computer-MCP-Status"].flatMap(Int.init) ?? response.statusCode
   }
   private static func object(_ response: HTTPResponse) throws -> [String: JSONValue] {
     try JSONDecoder().decode([String: JSONValue].self, from: response.bodyData ?? Data())

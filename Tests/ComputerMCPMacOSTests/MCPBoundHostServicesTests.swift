@@ -310,7 +310,16 @@ struct MCPBoundHostServicesTests {
       return try await .encoded(
         service.call(name: "host.diagnostics.snapshot", arguments: ["limit": .integer(1)]))
     }
-    #expect(result.objectValue?["isError"] == .bool(attack != "unchanged"))
+    if attack == "unchanged" {
+      let decoded = try JSONDecoder().decode(
+        MCP.CallTool.Result.self, from: JSONEncoder().encode(result))
+      let reply = try ProjectServiceCaller.reply(decoded)
+      #expect(!reply.isError)
+      #expect(reply.result?["owner"]?.objectValue?["project_id"] == .string("scope"))
+      #expect(reply.result?["recent_tool_audits"]?.arrayValue != nil)
+    } else {
+      #expect(result.objectValue?["isError"] == .bool(true))
+    }
     await fixture.close()
   }
 
@@ -480,7 +489,12 @@ struct MCPBoundHostServicesTests {
       return try await .encoded(
         service.call(name: "host.diagnostics.snapshot", arguments: arguments))
     }
-    #expect(result.objectValue?["isError"] == .bool(false))
+    let decoded = try JSONDecoder().decode(
+      MCP.CallTool.Result.self, from: JSONEncoder().encode(result))
+    let reply = try ProjectServiceCaller.reply(decoded)
+    #expect(!reply.isError)
+    #expect(reply.result?["owner"]?.objectValue?["project_id"] == .string("scope"))
+    #expect(reply.result?["recent_tool_audits"]?.arrayValue != nil)
     await fixture.close()
   }
 
@@ -1973,7 +1987,7 @@ private final class HostAuthorityFixture: @unchecked Sendable {
         try #require(context.admission?.hostInvocationID).uuidString)
       values["operation_id"] = .string(try #require(operationID).uuidString.lowercased())
     }
-    let client = MCP.Client(name: "fixture-provider", version: "1")
+    let client = MCP.Client(name: "fixture-provider", version: "1", configuration: .handshake)
     let outcome = HostCallbackOutcome()
     var invocationWork: ExecutionWorkLease?
     defer {
@@ -1990,7 +2004,7 @@ private final class HostAuthorityFixture: @unchecked Sendable {
       let transport = try MCPInheritedSocketTransport(
         takingOwnershipOf: try session.providerChannel.takeEndpoint())
       _ = try await client.connect(transport: transport)
-      let request: RequestContext<MCP.CallTool.Result> = try await client.callTool(
+      let request: RequestHandle<MCP.CallTool.Result> = try await client.startToolCall(
         name: name, arguments: values.mapValues(\.sdkValue))
       let pending = Task {
         do {
@@ -2153,8 +2167,7 @@ private enum ProjectServiceCaller {
     }
   }
 
-  /// Raw MCP initialization over the inherited endpoint; the SDK does not surface
-  /// experimental capabilities.
+  /// Raw MCP initialization over the inherited endpoint.
   static func initialize(_ handle: FileHandle) async throws -> [String: JSONValue] {
     let request =
       #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}"#
@@ -2663,9 +2676,15 @@ private struct PluginWorktreeConsumerHostBridge: Sendable {
     let socket = try MCPInheritedSocketTransport(
       takingOwnershipOf: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
     let server = MCP.Server(
-      name: "consumer-host-bridge", version: "1", capabilities: .init(tools: .init()))
+      name: "consumer-host-bridge", version: "1",
+      capabilities: .init(
+        tools: .init(),
+        experimental: [
+          MCPHostServiceContract.capabilityKey: .string(MCPHostServiceContract.identifier)
+        ]),
+      configuration: .handshake)
     let seen = PluginWorktreeConsumerCallbacks()
-    await server.withMethodHandler(MCP.CallTool.self) { [service, dropping] params in
+    await server.setHandler(for: MCP.CallTool.self) { [service, dropping] params, _ in
       let args = (params.arguments ?? [:]).mapValues(JSONValue.init(sdkValue:))
       guard let service else {
         await seen.append(params.name, arguments: args, isError: true)
@@ -2678,11 +2697,7 @@ private struct PluginWorktreeConsumerHostBridge: Sendable {
       return result
     }
     do {
-      if service == nil {
-        try await server.start(transport: socket)
-      } else {
-        try await server.start(transport: await MCPHostContractTransport(base: socket))
-      }
+      try await server.start(transport: socket)
       let deadline = ContinuousClock.now + .seconds(PluginConsumerTiming.protocolSeconds)
       while process.isRunning && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(20))

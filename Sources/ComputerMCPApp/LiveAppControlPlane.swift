@@ -29,7 +29,7 @@ final class LiveAppControlPlane: AppControlPlane {
   private var nextReconnectAt: [String: Date] = [:]
   private var maintenanceInProgress = false
 
-  init() throws {
+  init(networkPreferences: AppNetworkPreferences) throws {
     let identity = try AppDistributionIdentity.bundled()
     let directories = try AppControlPlaneServiceDirectories.standard(
       environment: identity.environment
@@ -38,7 +38,8 @@ final class LiveAppControlPlane: AppControlPlane {
       directories: directories,
       gatewayExecutablePath: Self.embeddedGatewayExecutablePath(),
       keychainService: identity.environment.keychainService,
-      keychainAccessGroup: identity.keychainAccessGroup
+      keychainAccessGroup: identity.keychainAccessGroup,
+      useSystemProxy: { networkPreferences.useSystemProxy }
     )
     self.controlPlane = controlPlane
     self.gatewayService = AppGatewayService.live(
@@ -139,6 +140,7 @@ final class LiveAppControlPlane: AppControlPlane {
   func fetchStatus() async throws -> AppStatusSnapshot {
     let service = await gatewayService.snapshot()
     let snapshot = try await controlPlane.snapshot()
+    let hasQuickTunnel = await controlPlane.cloudflareQuickConnection() != nil
     let providers = try await providerSummaries(service: service)
     let activeProfile = try await controlPlane.activeGatewayProfile()
     return AppStatusSnapshot(
@@ -150,7 +152,8 @@ final class LiveAppControlPlane: AppControlPlane {
       runningProviderCount: providers.filter { $0.state == .running }.count,
       runningTunnelCount:
         snapshot.openAITunnelStatuses.filter { $0.state == .running }.count
-        + snapshot.cloudflareStatuses.filter { $0.state == .running }.count,
+        + snapshot.cloudflareStatuses.filter { $0.state == .running }.count
+        + (hasQuickTunnel ? 1 : 0),
       socketPath: service.socketPath,
       processIdentifier: service.processIdentifier,
       startedAt: service.startedAt,
@@ -162,17 +165,11 @@ final class LiveAppControlPlane: AppControlPlane {
   func fetchReadiness() async throws -> [ProductReadinessSnapshot] {
     let gateway = await gatewayService.snapshot()
     let cliInstallation = try? EmbeddedCLIInstaller().status()
-    var snapshots = [ProductReadinessSnapshot]()
-    for journey in ProductJourney.allCases {
-      snapshots.append(
-        try await controlPlane.readinessSnapshot(
-          journey: journey,
-          gateway: gateway,
-          cliInstallation: cliInstallation
-        )
-      )
+    let input = try await controlPlane.readinessInput(
+      gateway: gateway, cliInstallation: cliInstallation)
+    return ProductJourney.allCases.map {
+      ProductReadinessEvaluator.evaluate(journey: $0, input: input)
     }
-    return snapshots
   }
 
   func fetchProjects() async throws -> [ProjectSummary] {
@@ -230,9 +227,12 @@ final class LiveAppControlPlane: AppControlPlane {
     let sessions = await operations.controlSessions()
     // Mirrors the authorization server's rule for profiles a tunnel client may receive.
     let remoteProfiles = try await controlPlane.oauthApprovalProfiles()
-    let tunnelHosts = Dictionary(
+    var tunnelHosts = Dictionary(
       try await controlPlane.cloudflareTunnelConfigurations().map { ($0.id, $0.publicHostname) },
       uniquingKeysWith: { first, _ in first })
+    if let connection = await controlPlane.cloudflareQuickConnection() {
+      tunnelHosts[connection.id] = connection.publicURL.host
+    }
     return try await ClientAccessSnapshot(
       sessions: sessions, trusts: operations.clientTrusts(),
       oauthRequests: controlPlane.oauthAuthorizations(),
@@ -435,7 +435,8 @@ final class LiveAppControlPlane: AppControlPlane {
           connectedAt: status?.startedAt,
           lastError: status?.lastError,
           oauthEnabled: profile.oauthEnabled,
-          oauthClientAllowlist: profile.oauthClientAllowlist
+          oauthClientAllowlist: profile.oauthClientAllowlist,
+          requiresRestart: status?.requiresRestart(for: profile) ?? false
         ))
     }
     return summaries
@@ -896,6 +897,90 @@ final class LiveAppControlPlane: AppControlPlane {
 
   func deleteOpenAITunnel(id: String) async throws {
     try await operations.deleteOpenAITunnelConfiguration(id: id)
+  }
+
+  func cloudflareConnections() async throws -> CloudflareConnections {
+    var warning: String?
+    var verifications: [String: CloudflareVerification] = [:]
+    var named: [CloudflareTunnelSummary] = []
+    // Keep Stop available even if a named profile or the audit store cannot be read.
+    do {
+      named = try await fetchCloudflareTunnels()
+      verifications = try await controlPlane.cloudflareVerifications()
+    } catch {
+      warning = AppLocalization.errorDescription(error)
+    }
+    let rejections = await controlPlane.cloudflareCredentialRejections()
+    let quick = await controlPlane.cloudflareQuickConnection()
+    var endpoints: [CloudflareEndpoint] = []
+    if let quick {
+      let verification = verifications[quick.id]
+      endpoints.append(
+        CloudflareEndpoint(
+          id: quick.id, mcpURL: quick.mcpURL, temporary: true,
+          oauthClients: quick.oauthClients,
+          verification: verification?.startedAt == quick.startedAt ? verification : nil,
+          credentialRejected: rejections[quick.id] == quick.startedAt))
+    }
+    for profile in named where profile.state == .running {
+      if profile.requiresRestart {
+        warning =
+          warning
+          ?? AppLocalization.string(
+            "The running tunnel still uses its previous settings. Stop and start it in Manage Tunnels."
+          )
+        continue
+      }
+      guard let url = URL(string: "https://" + profile.publicHostname + "/mcp") else { continue }
+      let verification = verifications[profile.id]
+      endpoints.append(
+        CloudflareEndpoint(
+          id: profile.id, mcpURL: url, temporary: false,
+          oauthClients: profile.oauthEnabled ? profile.oauthClientAllowlist : [],
+          verification: verification?.startedAt == profile.connectedAt ? verification : nil,
+          credentialRejected: profile.connectedAt != nil
+            && rejections[profile.id] == profile.connectedAt))
+    }
+    return CloudflareConnections(warning: warning, quick: quick, endpoints: endpoints)
+  }
+
+  func startQuickTunnel(customPath: String?) async throws -> CloudflareQuickConnection {
+    try await controlPlane.startCloudflareQuickTunnel(
+      gatewayService: gatewayService, customPath: customPath)
+  }
+
+  func stopQuickTunnel() async { await controlPlane.stopCloudflareQuickTunnel() }
+
+  func quickAccessToken(id: String) async throws -> String {
+    try await controlPlane.cloudflareQuickAccessToken(id: id)
+  }
+
+  func cloudflaredStatus(customPath: String?) async throws -> CloudflaredToolStatus {
+    await controlPlane.cloudflaredToolStatus(customPath: customPath)
+  }
+
+  func installCloudflared(customPath: String?) async throws {
+    _ = try await controlPlane.prepareCloudflared(customPath: customPath, update: true)
+  }
+
+  func rollbackCloudflared() async throws {
+    try await controlPlane.rollbackCloudflared()
+  }
+
+  func makeProvisioningSession(customPath: String?) async throws -> CloudflareProvisioning {
+    try await controlPlane.makeCloudflareProvisioning(customPath: customPath)
+  }
+
+  func validateDomain(_ preview: CloudflareProvisioningPreview, customPath: String?) async throws {
+    try await controlPlane.validateCloudflareSetup(preview, customPath: customPath)
+  }
+
+  func saveDomain(
+    _ preview: CloudflareProvisioningPreview, session: CloudflareProvisioning, customPath: String?
+  ) async throws -> (id: String, token: String?) {
+    let result = try await controlPlane.provisionCloudflareTunnel(
+      session: session, confirmed: preview, customPath: customPath)
+    return (result.profile.id, result.generatedAccessToken)
   }
 
   func startCloudflareTunnel(id: String) async throws {

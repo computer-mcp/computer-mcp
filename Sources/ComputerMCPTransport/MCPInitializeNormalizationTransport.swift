@@ -3,9 +3,13 @@ import Foundation
 import Logging
 import MCP
 
-/// Adapts open-ended MCP initialize capabilities to the narrower Swift SDK 0.12 model.
-package actor MCPInitializeNormalizationTransport: Transport {
-  private let underlying: any Transport
+/// Keeps string-valued experimental capabilities and shares one handshake per connection.
+package actor MCPInitializeNormalizationTransport: TransportWrapper {
+  package nonisolated let wrapped: any Transport
+  private typealias Incoming = AsyncThrowingStream<Data, any Error>
+  private var incoming: (stream: Incoming, continuation: Incoming.Continuation)?
+  private var generation = 0
+  private var disconnectTask: Task<Void, Never>?
   private var initialInitializeID: JSONValue?
   private var initializeResponse: JSONValue?
   private var pendingInitializeIDs: [JSONValue] = []
@@ -16,22 +20,38 @@ package actor MCPInitializeNormalizationTransport: Transport {
     wrapping underlying: any Transport,
     logger: Logger = Logger(label: "computer-mcp.mcp-initialize-normalization")
   ) {
-    self.underlying = underlying
+    self.wrapped = underlying
     self.logger = logger
   }
 
   package func connect() async throws {
-    try await underlying.connect()
+    let generation = self.generation
+    await disconnectTask?.value
+    guard generation == self.generation else { throw MCPError.connectionClosed }
+    disconnectTask = nil
+    try await wrapped.connect()
+    guard generation == self.generation else { throw MCPError.connectionClosed }
   }
 
   package func disconnect() async {
+    if let disconnectTask {
+      await disconnectTask.value
+      return
+    }
+    // Retire the reader and any suspended handshake writes before allowing a reconnect.
+    generation += 1
+    incoming?.continuation.finish()
+    incoming = nil
     initialInitializeID = nil
     initializeResponse = nil
     pendingInitializeIDs.removeAll()
-    await underlying.disconnect()
+    let task = Task { [wrapped] in await wrapped.disconnect() }
+    disconnectTask = task
+    await task.value
   }
 
-  package func send(_ data: Data) async throws {
+  package func send(_ data: Data, options: TransportSendOptions) async throws {
+    guard disconnectTask == nil else { throw MCPError.connectionClosed }
     guard
       let initialInitializeID,
       let response = MCPInitializeNormalization.initializationResponse(
@@ -39,7 +59,7 @@ package actor MCPInitializeNormalizationTransport: Transport {
         matching: initialInitializeID
       )
     else {
-      try await underlying.send(data)
+      try await wrapped.send(data, options: options)
       return
     }
 
@@ -49,53 +69,61 @@ package actor MCPInitializeNormalizationTransport: Transport {
     self.initialInitializeID = nil
     let pendingIDs = pendingInitializeIDs
     pendingInitializeIDs.removeAll()
+    let generation = self.generation
     do {
-      try await underlying.send(data)
+      try await wrapped.send(data, options: options)
       for id in pendingIDs {
-        try await underlying.send(
+        guard generation == self.generation else { throw MCPError.connectionClosed }
+        try await wrapped.send(
           MCPInitializeNormalization.replay(response: response, with: id)
         )
       }
     } catch {
-      await disconnect()
+      if generation == self.generation { await disconnect() }
       throw error
     }
   }
 
-  package func receive() -> AsyncThrowingStream<Data, Swift.Error> {
-    return AsyncThrowingStream { continuation in
-      Task {
-        await self.forwardMessages(to: continuation)
+  package func receive() async -> AsyncThrowingStream<Data, any Error> {
+    if let incoming { return incoming.stream }
+    guard disconnectTask == nil else { return Incoming { $0.finish() } }
+    let (stream, continuation) = Incoming.makeStream()
+    incoming = (stream, continuation)
+    let generation = self.generation
+    // Publish the stream before suspension so concurrent callers share its one reader.
+    let source = await wrapped.receive()
+    guard generation == self.generation else { return stream }
+    let forwarding = Task { [weak self] in
+      do {
+        for try await data in source {
+          guard let self, !Task.isCancelled else { break }
+          try await self.forwardMessage(data, generation: generation, to: continuation)
+        }
+        continuation.finish()
+      } catch {
+        continuation.finish(throwing: error)
       }
     }
-  }
-
-  private func forwardMessages(
-    to continuation: AsyncThrowingStream<Data, Swift.Error>.Continuation
-  ) async {
-    let stream = await underlying.receive()
-    do {
-      for try await data in stream {
-        try await forwardMessage(data, to: continuation)
-      }
-      continuation.finish()
-    } catch {
-      continuation.finish(throwing: error)
-    }
+    continuation.onTermination = { _ in forwarding.cancel() }
+    return stream
   }
 
   private func forwardMessage(
     _ data: Data,
+    generation: Int,
     to continuation: AsyncThrowingStream<Data, Swift.Error>.Continuation
   ) async throws {
+    guard generation == self.generation, !Task.isCancelled else { return }
     let normalized = MCPInitializeNormalization.normalize(data)
-    guard let requestID = MCPInitializeNormalization.initializeRequestID(in: normalized) else {
+    guard !isSessionless,
+      let requestID = MCPInitializeNormalization.initializeRequestID(in: normalized)
+    else {
       continuation.yield(normalized)
       return
     }
 
     if let initializeResponse {
-      try await underlying.send(
+      try await wrapped.send(
         MCPInitializeNormalization.replay(response: initializeResponse, with: requestID)
       )
     } else if initialInitializeID != nil {

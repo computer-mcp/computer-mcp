@@ -144,6 +144,107 @@ class SwiftTestPartition(unittest.TestCase):
                 self.assertEqual(actual_products, expected_products)
                 self.assertEqual(invoke.call_count, len(expected_products) + 1)
 
+    def test_remaining_debug_starts_when_either_initial_lane_finishes(self):
+        for first in ("macos", "capacity"):
+            with self.subTest(first=first):
+                debug_started = Event()
+                macos_finished = Event()
+                capacity_finished = Event()
+                deferred = []
+
+                def run(*arguments):
+                    if swift_tests.MACOS_PRODUCT in arguments:
+                        if first == "capacity":
+                            self.assertTrue(debug_started.wait(5))
+                    elif swift_tests.WORKTREES_PRODUCT in arguments:
+                        macos_finished.set()
+                    elif "--test-product" in arguments or "--disable-swift-testing" in arguments:
+                        self.assertTrue(macos_finished.is_set())
+                        self.assertTrue(capacity_finished.is_set())
+                        deferred.append(arguments)
+                    else:
+                        debug_started.set()
+
+                def optimized(report):
+                    if first == "macos":
+                        self.assertTrue(debug_started.wait(5))
+                    capacity_finished.set()
+
+                with patch.object(swift_tests, "run_tests", side_effect=run), patch.object(
+                    swift_tests, "run_optimized", side_effect=optimized,
+                ):
+                    swift_tests.main()
+                self.assertTrue(debug_started.is_set())
+                self.assertEqual(len(deferred), len(swift_tests.DEFERRED_DEBUG_PRODUCTS) + 1)
+
+    def test_first_finished_worker_failure_propagates_and_prevents_deferred_runs(self):
+        for failing in ("macos", "capacity"):
+            with self.subTest(failing=failing):
+                first_completed = Event()
+                calls = []
+                wait_for_workers = swift_tests.wait
+
+                def wait_and_release(*args, **kwargs):
+                    result = wait_for_workers(*args, **kwargs)
+                    first_completed.set()
+                    return result
+
+                def run(*arguments):
+                    calls.append(arguments)
+                    if swift_tests.MACOS_PRODUCT in arguments:
+                        if failing == "macos":
+                            raise swift_tests.subprocess.CalledProcessError(1, ["macos"])
+                        self.assertTrue(first_completed.wait(5))
+                    elif "--test-product" not in arguments and "--disable-swift-testing" not in arguments:
+                        self.assertTrue(first_completed.wait(5))
+
+                def optimized(report):
+                    if failing == "capacity":
+                        raise swift_tests.subprocess.CalledProcessError(2, ["capacity"])
+                    self.assertTrue(first_completed.wait(5))
+
+                with patch.object(swift_tests, "run_tests", side_effect=run), patch.object(
+                    swift_tests, "run_optimized", side_effect=optimized,
+                ), patch.object(swift_tests, "wait", side_effect=wait_and_release):
+                    with self.assertRaises(swift_tests.subprocess.CalledProcessError) as error:
+                        swift_tests.main()
+                self.assertEqual(error.exception.cmd, [failing])
+                self.assertFalse(any(
+                    any(product in args for product in swift_tests.DEFERRED_DEBUG_PRODUCTS)
+                    or "--disable-swift-testing" in args for args in calls
+                ))
+
+    def test_optimized_report_accepts_only_one_successful_exact_case(self):
+        suite_name, method = swift_tests.OPTIMIZED_TEST.split("/")
+        with tempfile.TemporaryDirectory() as work:
+            report = Path(work) / "report.xml"
+            for outcome in (None, "skipped", "failure", "error"):
+                with self.subTest(outcome=outcome):
+                    suite = ET.Element("testsuite")
+                    case = ET.SubElement(suite, "testcase", classname=suite_name, name=method)
+                    if outcome:
+                        ET.SubElement(case, outcome)
+                    ET.ElementTree(suite).write(report)
+                    if outcome:
+                        with self.assertRaises(ValueError):
+                            swift_tests.verify_optimized(report)
+                    else:
+                        swift_tests.verify_optimized(report)
+
+    def test_optimized_only_runs_and_verifies_capacity_without_debug(self):
+        suite_name, method = swift_tests.OPTIMIZED_TEST.split("/")
+
+        def run(*arguments):
+            suite = ET.Element("testsuite")
+            ET.SubElement(suite, "testcase", classname=suite_name, name=method)
+            ET.ElementTree(suite).write(arguments[-1])
+
+        with patch.object(swift_tests, "run_tests", side_effect=run) as invoke:
+            swift_tests.main(optimized_only=True)
+        self.assertEqual(invoke.call_count, 1)
+        arguments = invoke.call_args.args
+        self.assertEqual(arguments[:-1], ("--no-parallel", *swift_tests.optimized_arguments(Path(arguments[-1]))[:-1]))
+
     def test_optimized_only_run_requires_exactly_one_passing_case(self):
         module_suite, method = swift_tests.OPTIMIZED_TEST.split("/")
         for cases in ([], ["wrong()"], [method, "other()"], [method, method], [method, "skipped"]):

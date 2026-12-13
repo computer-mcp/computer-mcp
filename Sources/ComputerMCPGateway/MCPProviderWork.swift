@@ -59,8 +59,8 @@ package struct MCPProviderWork {
     init(contents: [MCP.Resource.Content]) throws {
       guard contents.count == 1, let content = contents.first,
         content.uri == MCPProviderWork.resourceURI,
-        content.mimeType == "application/json", content.blob == nil,
-        let text = content.text, text.utf8.count <= MCPProviderWork.maximumBytes
+        content.mimeType == "application/json",
+        case .text(let text) = content.body, text.utf8.count <= MCPProviderWork.maximumBytes
       else { throw MCPProviderWork.invalidReport() }
       let value: JSONValue
       do { value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) } catch {

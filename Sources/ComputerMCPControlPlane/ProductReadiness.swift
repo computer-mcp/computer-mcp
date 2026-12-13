@@ -189,6 +189,45 @@ package struct OpenAITunnelReadinessInput: Equatable, Sendable {
   }
 }
 
+package struct CloudflareVerification: Equatable, Sendable {
+  package let request: ProductVerifiedRequest
+  package let clientHost: String?
+  package let startedAt: Date
+}
+
+/// A bearer token proves use of the credential, but only an OAuth grant identifies a client.
+private struct CloudflarePrincipals {
+  var profiles: [String: GatewayProfileID] = [:]
+  var clientHosts: [String: String] = [:]
+
+  init(
+    bearer: String?, profile: GatewayProfileID, grants: [OAuthGrant], resource: String?,
+    allowlist: [String]
+  ) {
+    if let digest = AuditEvent.verifiedPrincipalDigest(bearer) {
+      profiles[digest] = profile
+    }
+    for grant in grants where grant.revokedAt == nil && grant.resource == resource {
+      if let digest = AuditEvent.verifiedPrincipalDigest(grant.principalID) {
+        profiles[digest] = grant.profileID
+        clientHosts[digest] = CIMDClientIdentifier.clientHost(for: grant, allowlist: allowlist)
+      }
+    }
+  }
+}
+
+private func completedCloudflareRequest(
+  _ event: AuditEvent, id: String, name: String, startedAt: Date,
+  profiles: [String: GatewayProfileID]
+) -> Bool {
+  event.caller == .cloudflareTunnel && event.tunnelInstanceID == id
+    && event.tunnelProfileID == name && event.occurredAt >= startedAt
+    && event.principalDigest.flatMap { profiles[$0] } == event.profileID
+    && event.decision == .allowed && event.errorCode == nil
+    && !event.capabilityID.hasPrefix("oauth.")
+    && event.errorDetails?.objectValue?["tool_result"] == .string("success")
+}
+
 package struct CloudflareTunnelReadinessInput: Equatable, Sendable {
   package var configuration: CloudflareTunnelConfiguration
   package var status: CloudflareTunnelStatus
@@ -364,7 +403,7 @@ package enum ProductReadinessEvaluator {
       )
       checks.append(credentials)
       blocked = blocked || credentials.status == .fail
-      checks.append(cloudflareTunnelStateCheck(tunnel.status))
+      checks.append(cloudflareTunnelStateCheck(tunnel))
       checks.append(projectCheck(count: input.projectCount))
       verifiedRequest = verifiedCloudflareRequest(tunnel, input: input)
     }
@@ -571,9 +610,19 @@ package enum ProductReadinessEvaluator {
   }
 
   private static func cloudflareTunnelStateCheck(
-    _ status: CloudflareTunnelStatus
+    _ tunnel: CloudflareTunnelReadinessInput
   ) -> ProductReadinessCheck {
-    tunnelStateCheck(
+    let status = tunnel.status
+    if status.requiresRestart(for: tunnel.configuration) {
+      return ProductReadinessCheck(
+        id: "cloudflare.tunnel_running", status: .fail, required: true,
+        summary: "Restart the tunnel to apply your changes.",
+        detail:
+          "The running tunnel still uses its previous settings. Stop and start it in Manage Tunnels.",
+        nextAction: ProductReadinessNextAction(
+          kind: .openApp, label: "Manage Tunnels", redactedTarget: "cloudflare"))
+    }
+    return tunnelStateCheck(
       id: "cloudflare.tunnel_running",
       state: status.state.rawValue,
       running: status.state == .running,
@@ -664,14 +713,11 @@ package enum ProductReadinessEvaluator {
     _ tunnel: CloudflareTunnelReadinessInput,
     input: ProductReadinessInput
   ) -> ProductVerifiedRequest? {
-    verifiedRequest(in: input.auditEvents) { event in
-      event.caller == .cloudflareTunnel
-        && event.principalDigest.flatMap { tunnel.credentialProfiles[$0] } == event.profileID
-        && !event.capabilityID.hasPrefix("oauth.")
-        && event.tunnelInstanceID == tunnel.configuration.id
-        && event.tunnelProfileID == tunnel.configuration.tunnelName
-        && event.decision == .allowed
-        && event.occurredAt >= (tunnel.status.startedAt ?? .distantFuture)
+    guard tunnel.status.state == .running, let start = tunnel.status.startedAt else { return nil }
+    return verifiedRequest(in: input.auditEvents) { event in
+      completedCloudflareRequest(
+        event, id: tunnel.configuration.id, name: tunnel.configuration.tunnelName,
+        startedAt: start, profiles: tunnel.credentialProfiles)
     }
   }
 
@@ -693,11 +739,86 @@ package enum ProductReadinessEvaluator {
 }
 
 extension AppControlPlaneService {
+  /// Match the listener start as well as the profile ID so a restart clears any warning.
+  package func cloudflareCredentialRejections() async -> [String: Date] {
+    var rejected: [String: Date] = [:]
+    for (id, runtime) in cloudflareRuntimes where runtime.state == .running {
+      guard let start = runtime.startedAt, await runtime.origin?.hasRejectedCredential() == true,
+        cloudflareRuntimes[id]?.startedAt == start, runtime.process?.isRunning == true
+      else { continue }
+      rejected[id] = start
+    }
+    if let runtime = quickRuntime, await runtime.origin.hasRejectedCredential(),
+      quickRuntime?.connection.id == runtime.connection.id, runtime.process.isRunning
+    {
+      rejected[runtime.connection.id] = runtime.connection.startedAt
+    }
+    return rejected
+  }
+
+  package func cloudflareVerifications() async throws -> [String: CloudflareVerification] {
+    guard !cloudflareRuntimes.isEmpty || quickRuntime != nil else { return [:] }
+    var results: [String: CloudflareVerification] = [:]
+    let events = try auditEvents(limit: 1_000)
+    func verification(
+      id: String, name: String, since start: Date, principals: CloudflarePrincipals
+    ) -> CloudflareVerification? {
+      guard
+        let event = events.first(where: {
+          completedCloudflareRequest(
+            $0, id: id, name: name, startedAt: start, profiles: principals.profiles)
+        })
+      else { return nil }
+      return CloudflareVerification(
+        request: ProductVerifiedRequest(
+          requestID: event.requestID, timestamp: event.occurredAt, capability: event.capabilityID),
+        clientHost: event.principalDigest.flatMap { principals.clientHosts[$0] }, startedAt: start)
+    }
+    for profile in try cloudflareTunnelConfigurations() {
+      guard let runtime = cloudflareRuntimes[profile.id], runtime.state == .running,
+        profile.matchesLaunch(runtime.profile.transportConfiguration),
+        runtime.process?.isRunning == true,
+        let start = runtime.startedAt
+      else { continue }
+      let grants =
+        profile.oauthEnabled
+        ? try await oauthServer(for: profile).grants(approver: .localApp) : []
+      guard cloudflareRuntimes[profile.id]?.startedAt == start, runtime.process?.isRunning == true
+      else { continue }
+      let principals = CloudflarePrincipals(
+        bearer: cloudflareAccessCredentials[profile.id]?.currentPrincipalID,
+        profile: profile.gatewayProfile, grants: grants, resource: profile.mcpURL?.absoluteString,
+        allowlist: profile.oauthClientAllowlist)
+      results[profile.id] = verification(
+        id: profile.id, name: profile.tunnelName, since: start, principals: principals)
+    }
+    if let runtime = quickRuntime, runtime.process.isRunning {
+      let connection = runtime.connection
+      let grants = try await runtime.server.grants(approver: .localApp)
+      guard quickRuntime?.connection.id == connection.id else { return results }
+      let principals = CloudflarePrincipals(
+        bearer: "credential:sha256:" + OAuthSecret.digest(runtime.admission.token),
+        profile: connection.profileID, grants: grants, resource: connection.mcpURL.absoluteString,
+        allowlist: connection.oauthClients)
+      results[connection.id] = verification(
+        id: connection.id, name: runtime.server.configuration.tunnelName,
+        since: connection.startedAt, principals: principals)
+    }
+    return results
+  }
+
   package func readinessSnapshot(
     journey: ProductJourney,
     gateway: AppGatewayServiceSnapshot,
     cliInstallation: EmbeddedCLIInstallationStatus? = try? EmbeddedCLIInstaller().status()
   ) async throws -> ProductReadinessSnapshot {
+    let input = try await readinessInput(gateway: gateway, cliInstallation: cliInstallation)
+    return ProductReadinessEvaluator.evaluate(journey: journey, input: input)
+  }
+
+  package func readinessInput(
+    gateway: AppGatewayServiceSnapshot, cliInstallation: EmbeddedCLIInstallationStatus?
+  ) async throws -> ProductReadinessInput {
     let snapshot = try await snapshot()
     let statusByOpenAIID = Dictionary(
       uniqueKeysWithValues: snapshot.openAITunnelStatuses.map { ($0.profileID, $0) }
@@ -745,47 +866,35 @@ extension AppControlPlaneService {
           lastError: nil
         )
       let credential = try await cloudflareCredentialState(for: configuration)
-      var credentialProfiles: [String: GatewayProfileID] = [:]
-      if let token = try await keychainSecretValue(for: configuration.accessTokenReference),
-        let digest = AuditEvent.verifiedPrincipalDigest(
-          "credential:sha256:" + OAuthSecret.digest(token))
-      {
-        credentialProfiles[digest] = configuration.gatewayProfile
-      }
-      if configuration.oauthEnabled {
-        for grant in try await oauthServer(for: configuration).grants(approver: .localApp)
-        where grant.revokedAt == nil && grant.resource == configuration.mcpURL?.absoluteString {
-          if let digest = AuditEvent.verifiedPrincipalDigest(grant.principalID) {
-            credentialProfiles[digest] = grant.profileID
-          }
-        }
-      }
+      let token = try await keychainSecretValue(for: configuration.accessTokenReference)
+      let grants =
+        configuration.oauthEnabled
+        ? try await oauthServer(for: configuration).grants(approver: .localApp) : []
+      let principals = CloudflarePrincipals(
+        bearer: token.map { "credential:sha256:" + OAuthSecret.digest($0) },
+        profile: configuration.gatewayProfile, grants: grants,
+        resource: configuration.mcpURL?.absoluteString,
+        allowlist: configuration.oauthClientAllowlist)
       cloudflareInputs.append(
         CloudflareTunnelReadinessInput(
           configuration: configuration,
           status: status,
           dependencyAvailable: status.state == .running
-            || Self.executableAvailable(
-              requestedPath: configuration.cloudflaredPath,
-              names: ["cloudflared"]
-            ),
+            ? true : await resolveCloudflared(configuration.cloudflaredPath) != nil,
           tunnelTokenPresent: credential.tunnelTokenPresent,
           accessTokenPresent: credential.accessTokenPresent,
-          credentialProfiles: credentialProfiles
+          credentialProfiles: principals.profiles
         )
       )
     }
 
-    return ProductReadinessEvaluator.evaluate(
-      journey: journey,
-      input: ProductReadinessInput(
-        gateway: gateway,
-        cliInstallation: cliInstallation,
-        projectCount: try projects().count,
-        openAITunnels: openAIInputs,
-        cloudflareTunnels: cloudflareInputs,
-        auditEvents: try auditEvents(limit: 1_000)
-      )
+    return ProductReadinessInput(
+      gateway: gateway,
+      cliInstallation: cliInstallation,
+      projectCount: try projects().count,
+      openAITunnels: openAIInputs,
+      cloudflareTunnels: cloudflareInputs,
+      auditEvents: try auditEvents(limit: 1_000)
     )
   }
 

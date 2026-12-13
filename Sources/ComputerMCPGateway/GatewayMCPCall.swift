@@ -125,11 +125,11 @@ package actor GatewayClientSession {
   private let client: Client
   private let transportName: String
   private let endpoint: String
-  private var initialization: Initialize.Result?
+  private var initialization: Client.ConnectionInfo?
   private var terminationObserver: Task<Void, Never>?
 
   private init(transportName: String, endpoint: String) {
-    self.client = Client(name: "computer-mcp-client", version: "1")
+    self.client = Client(name: "computer-mcp-client", version: "1", configuration: .handshake)
     self.transportName = transportName
     self.endpoint = endpoint
   }
@@ -184,7 +184,7 @@ package actor GatewayClientSession {
     arguments: JSONValue = .object([:]),
     generatedAt: Date = Date()
   ) async throws -> GatewayCallReport {
-    guard let initialization else {
+    guard let initialization, let serverInfo = initialization.serverInfo else {
       throw ConfigurationError.invalid("MCP client session is not connected.")
     }
     guard let argumentObject = arguments.objectValue else {
@@ -193,7 +193,7 @@ package actor GatewayClientSession {
       )
     }
 
-    let context: RequestContext<CallTool.Result> = try await client.callTool(
+    let context = try await client.startToolCall(
       name: toolName,
       arguments: argumentObject.mapValues(\.sdkValue)
     )
@@ -203,16 +203,11 @@ package actor GatewayClientSession {
       transport: transportName,
       endpoint: endpoint,
       protocolVersion: initialization.protocolVersion,
-      serverName: initialization.serverInfo.name,
-      serverVersion: initialization.serverInfo.version,
-      requestID: context.requestID.description,
+      serverName: serverInfo.name,
+      serverVersion: serverInfo.version,
+      requestID: context.id.description,
       toolName: toolName,
-      result: try JSONValue.sdkToolResult(
-        content: callResult.content,
-        structuredContent: callResult.structuredContent,
-        isError: callResult.isError,
-        meta: callResult._meta
-      )
+      result: try JSONValue.sdkToolResult(callResult)
     )
   }
 
@@ -248,7 +243,6 @@ package actor GatewayClientSession {
       terminationObserver = Task { [client] in
         for await _ in socket.termination {}
         guard !Task.isCancelled else { return }
-        // The SDK receive loop ending does not resolve pending initialize/tool requests.
         await client.disconnect()
       }
     }

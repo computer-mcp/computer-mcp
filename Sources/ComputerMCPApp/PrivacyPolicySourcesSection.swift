@@ -47,9 +47,7 @@ struct PrivacyOwnerPolicyTarget: Identifiable {
 }
 
 struct PrivacyPolicySourcesSection: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
-  private var l: PrivacyText { .init(locale: locale, resources: resources) }
+  @Environment(\.privacyText) private var l
   let snapshot: PrivacySnapshot
   let open: (PrivacyOwnerPolicyTarget) -> Void
 
@@ -57,23 +55,14 @@ struct PrivacyPolicySourcesSection: View {
     let readOnly = snapshot.managedSources.filter { $0.profileID == nil && $0.provider == nil }
     let targets = PrivacyOwnerPolicyTarget.all(in: snapshot, using: l)
     if !readOnly.isEmpty || !targets.isEmpty {
-      Section {
+      SettingsGroup(
+        "Managed Limits",
+        footer:
+          "Owner policies are saved in Computer MCP. Use the machine policy file or configuration profile to manage limits for this Mac."
+      ) {
         ForEach(readOnly) { source in
-          DisclosureGroup {
-            PolicySourceDetails(source: source)
-          } label: {
-            LabeledContent {
-              PolicySourceStatusText(state: source.state)
-            } label: {
-              Label {
-                Text(verbatim: l(source.name))
-              } icon: {
-                PrivacySymbol(
-                  name: source.name == "Machine Policy" ? "desktopcomputer" : "slider.horizontal.3")
-              }
-            }
-          }
-          .accessibilityIdentifier("privacy.policySource.\(source.id)")
+          PolicySourceDisclosure(source: source)
+            .accessibilityIdentifier("privacy.policySource.\(source.id)")
         }
         ForEach(targets) { target in
           let state = target.source(in: snapshot)?.state ?? .absent
@@ -90,33 +79,33 @@ struct PrivacyPolicySourcesSection: View {
                 .accessibilityIdentifier(target.actionID)
             }
           } label: {
-            Label {
-              Text(verbatim: target.title)
-            } icon: {
-              PrivacySymbol(name: target.symbol)
-            }
+            OwnerPolicyLabel(target: target)
           }
         }
-      } header: {
-        Text(verbatim: l("Managed Limits"))
-      } footer: {
-        Text(
-          verbatim: l(
-            "Owner policies are saved in Computer MCP. Use the machine policy file or configuration profile to manage limits for this Mac."
-          ))
       }
       .accessibilityIdentifier("privacy.policySources")
     }
   }
 }
 
+struct OwnerPolicyLabel: View {
+  let target: PrivacyOwnerPolicyTarget
+
+  var body: some View {
+    HStack(spacing: 11) {
+      SettingsIcon(systemImage: target.symbol, color: .gray)
+      Text(verbatim: target.title)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(minHeight: 25)
+  }
+}
+
 struct PolicySourceStatusText: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+  @Environment(\.privacyText) private var l
   let state: PrivacyManagedSource.State
 
   var body: some View {
-    let l = PrivacyText(locale: locale, resources: resources)
     let title =
       switch state {
       case .active: "Applied"
@@ -128,13 +117,26 @@ struct PolicySourceStatusText: View {
   }
 }
 
-struct PolicySourceDetails: View {
-  @Environment(\.locale) private var locale
-  @Environment(\.localizationResources) private var resources
+struct PolicySourceDisclosure: View {
+  @Environment(\.privacyText) private var l
   let source: PrivacyManagedSource
 
   var body: some View {
-    let l = PrivacyText(locale: locale, resources: resources)
+    DisclosureGroup {
+      details
+    } label: {
+      SettingsRow(
+        source.name,
+        icon: SettingsIcon(
+          systemImage: source.name == "Machine Policy" ? "desktopcomputer" : "slider.horizontal.3",
+          color: .gray)
+      ) {
+        PolicySourceStatusText(state: source.state)
+      }
+    }
+  }
+
+  private var details: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(verbatim: source.location)
         .font(.callout.monospaced())

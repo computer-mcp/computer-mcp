@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.2.3
 
 import PackageDescription
 
@@ -24,7 +24,10 @@ let loggingDependency: Package.Dependency =
   .package(url: "https://github.com/apple/swift-log.git", from: "1.14.0")
 
 let mcpDependency: Package.Dependency =
-  .package(url: "https://github.com/computer-mcp/swift-sdk.git", exact: "0.13.2-computer-mcp.1")
+  .package(
+    url: "https://github.com/swift-library/swift-mcp-sdk.git",
+    exact: "1.0.0-rc.1.swift-library.1"
+  )
 
 // Platform-neutral targets; they build on macOS and on Linux.
 let neutralTargets: [Target] =
@@ -273,7 +276,7 @@ let neutralTargets: [Target] =
         "ComputerMCPCore", "ComputerMCPConfiguration", "ComputerMCPPlatform",
         "ComputerMCPPlatformPOSIX",
         .product(name: "Crypto", package: "swift-crypto"),
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
         .product(name: "NIOCore", package: "swift-nio"),
@@ -286,7 +289,7 @@ let neutralTargets: [Target] =
         "ComputerMCPCore", "ComputerMCPConfiguration", "ComputerMCPPlatform",
         "ComputerMCPPlatformPOSIX", "ComputerMCPProcess", "ComputerMCPTransport",
         .product(name: "Crypto", package: "swift-crypto"),
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
         .product(name: "Logging", package: "swift-log"),
       ]
     ),
@@ -297,7 +300,7 @@ let neutralTargets: [Target] =
         "ComputerMCPDownstream", "ComputerMCPCore", "ComputerMCPConfiguration",
         "ComputerMCPPlatform",
         "ComputerMCPProcess", "ComputerMCPTestSupport",
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
       ]
     ),
     .target(
@@ -313,7 +316,7 @@ let neutralTargets: [Target] =
         "ComputerMCPTransport", "ComputerMCPTunnels", "ComputerMCPToolKit",
         .product(name: "Crypto", package: "swift-crypto"),
         .product(name: "GRDB", package: "GRDB.swift"),
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
         .product(name: "NIOCore", package: "swift-nio"),
@@ -352,7 +355,7 @@ let neutralTargets: [Target] =
         "ComputerMCPToolsSkills",
         .product(name: "Crypto", package: "swift-crypto"),
         .product(name: "GRDB", package: "GRDB.swift"),
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
         .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
         .product(name: "NIOCore", package: "swift-nio"),
         .product(name: "NIOHTTP1", package: "swift-nio"),
@@ -369,7 +372,7 @@ let neutralTargets: [Target] =
         "ComputerMCPPersistence", "ComputerMCPPlatform", "ComputerMCPPlatformPOSIX",
         "ComputerMCPProcess", "ComputerMCPTransport", "ComputerMCPTunnels",
         .product(name: "Crypto", package: "swift-crypto"),
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
       ]
     ),
     .testTarget(
@@ -420,7 +423,7 @@ let neutralTargets: [Target] =
       name: "ComputerMCPTransportTests",
       dependencies: [
         "ComputerMCPTransport", "ComputerMCPCore", "ComputerMCPTestSupport",
-        .product(name: "MCP", package: "swift-sdk"),
+        .product(name: "MCP", package: "swift-mcp-sdk"),
         .product(name: "Logging", package: "swift-log"),
       ]
     ),
@@ -476,7 +479,7 @@ let neutralTargets: [Target] =
     name: "computer-mcp",
     defaultLocalization: "en",
     platforms: [
-      .macOS(.v14)
+      .macOS(.v15)
     ],
     products: [
       .executable(
@@ -651,7 +654,7 @@ let neutralTargets: [Target] =
           "ComputerMCPTunnels",
           .product(name: "Crypto", package: "swift-crypto"),
           .product(name: "GRDB", package: "GRDB.swift"),
-          .product(name: "MCP", package: "swift-sdk"),
+          .product(name: "MCP", package: "swift-mcp-sdk"),
           .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
           .product(name: "ArgumentParser", package: "swift-argument-parser"),
         ],
@@ -718,7 +721,7 @@ let neutralTargets: [Target] =
           "ComputerMCPPlatform",
           "ComputerMCPPlatformDarwin", "ComputerMCPProcess", "ComputerMCPTransport",
           "ComputerMCPTestSupport",
-          .product(name: "MCP", package: "swift-sdk"),
+          .product(name: "MCP", package: "swift-mcp-sdk"),
         ]
       ),
       .testTarget(

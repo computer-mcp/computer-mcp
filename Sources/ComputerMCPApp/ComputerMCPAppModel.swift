@@ -38,18 +38,69 @@ struct ProfileConfirmation: Identifiable {
   let id = UUID()
 }
 
+enum RemoteTunnelTransportSelection: Hashable {
+  case openAI
+  case cloudflare
+}
+
 @MainActor
 final class ComputerMCPAppModel: ObservableObject {
   static let profileActivationRefresh: Set<AppSection> = [
     .profiles, .projects, .home, .providers, .tunnels,
   ]
 
-  @Published var selectedSection: AppSection? = .home
+  @Published private(set) var currentSection: AppSection = .home
+  @Published var selectedTunnelTransport: RemoteTunnelTransportSelection = .openAI {
+    didSet {
+      // Journey links preselect before entry. Only the picker changes the preference.
+      if currentSection == .tunnels { lastManualTunnelTransport = selectedTunnelTransport }
+    }
+  }
+  private var lastManualTunnelTransport: RemoteTunnelTransportSelection = .openAI
+  private var previousSections: [AppSection] = []
+  private var followingSections: [AppSection] = []
+
+  /// Filtering the sidebar may deselect a row. Only a new destination changes the detail.
+  var selectedSection: AppSection? {
+    get { currentSection }
+    set {
+      guard let newValue, newValue != currentSection else { return }
+      if newValue == .tunnels {
+        switch currentSection {
+        case .cloudflare: selectedTunnelTransport = .cloudflare
+        case .chatgpt: selectedTunnelTransport = .openAI
+        default: selectedTunnelTransport = lastManualTunnelTransport
+        }
+      }
+      previousSections.append(currentSection)
+      followingSections.removeAll()
+      currentSection = newValue
+    }
+  }
+
+  var canGoBack: Bool { !previousSections.isEmpty }
+  var canGoForward: Bool { !followingSections.isEmpty }
+
+  func goBack() {
+    guard let section = previousSections.popLast() else { return }
+    followingSections.append(currentSection)
+    currentSection = section
+  }
+
+  func goForward() {
+    guard let section = followingSections.popLast() else { return }
+    previousSections.append(currentSection)
+    currentSection = section
+  }
+
   @Published var projectRecoveryPath: [ProjectSummary] = []
   @Published private(set) var isPresentingWelcome: Bool
   @Published var pendingProjectRemoval: ProjectSummary?
   @Published var pendingProfileConfirmation: ProfileConfirmation?
   @Published var auditQuery = ""
+  @Published var useSystemProxy: Bool {
+    didSet { networkPreferences?.useSystemProxy = useSystemProxy }
+  }
 
   @Published private(set) var status: LoadState<AppStatusSnapshot> = .idle
   @Published private(set) var readiness: LoadState<[ProductReadinessSnapshot]> = .idle
@@ -78,6 +129,8 @@ final class ComputerMCPAppModel: ObservableObject {
   let privacySecurity: PrivacySecurityModel
   let worktreeRecovery: WorktreeRecoveryModel
   let localClients: LocalClientsModel
+  let cloudflare: CloudflareSetupModel
+  private let networkPreferences: AppNetworkPreferences?
   private let onboardingPreferences: any OnboardingPreferenceStoring
   private let permissionCoach = PermissionCoachWindowController()
   private var didStart = false
@@ -86,6 +139,8 @@ final class ComputerMCPAppModel: ObservableObject {
 
   init(
     controlPlane: any AppControlPlane,
+    cloudflarePreferences: UserDefaults? = nil,
+    networkPreferences: AppNetworkPreferences? = nil,
     onboardingPreferences: any OnboardingPreferenceStoring = UserDefaultsOnboardingPreferences()
   ) {
     let privacyService = LivePrivacySecurityService(controlPlane: controlPlane)
@@ -97,9 +152,18 @@ final class ComputerMCPAppModel: ObservableObject {
     self.mcpRegistrations = MCPRegistrationModel(controlPlane: controlPlane)
     self.clientAccess = clientAccess
     self.localClients = LocalClientsModel(controlPlane: controlPlane)
+    self.cloudflare = CloudflareSetupModel(
+      service: controlPlane, preferences: cloudflarePreferences)
+    self.networkPreferences = networkPreferences
+    self.useSystemProxy = networkPreferences?.useSystemProxy ?? false
     self.onboardingPreferences = onboardingPreferences
     self.isPresentingWelcome =
       onboardingPreferences.completedVersion < UserDefaultsOnboardingPreferences.currentVersion
+    cloudflare.onChange = { [weak self] in
+      self?.refresh(.home)
+      self?.refresh(.tunnels)
+    }
+    cloudflare.onNewCredential = { [weak self] token in self?.generatedAccessToken = token }
     privacyService.requestPermission = { [weak self] permission in
       self?.requestPermission(permission)
     }
@@ -184,30 +248,46 @@ final class ComputerMCPAppModel: ObservableObject {
     maintenanceTask = nil
     task?.cancel()
     await task?.value
+    await cloudflare.shutdown()
     await controlPlane.stopApplication()
   }
 
   func refreshAll() {
-    for section in AppSection.allCases {
+    // The overview already loads gateway details and the local bridge.
+    for section in AppSection.allCases where section != .gatewayDetails && section != .localClients
+    {
       refresh(section)
+    }
+  }
+
+  func refreshCurrentSection() {
+    refresh(currentSection)
+    // Probes can launch client processes. After an unconfirmed exit, only an explicit
+    // refresh may read their settings again.
+    if currentSection.showsClientRegistrations {
+      Task { await localClients.reload(explicit: true) }
     }
   }
 
   func refresh(_ section: AppSection) {
     switch section {
-    case .home:
+    case .home, .gatewayDetails, .localClients:
       Task {
+        if currentSection == .home && cloudflare.quick != nil { await cloudflare.refresh() }
         await loadStatus()
         await loadReadiness()
         await loadLocalMCPConnection()
       }
     case .chatgpt, .cloudflare:
       Task {
+        if section == .cloudflare && currentSection == .cloudflare { await cloudflare.refresh() }
         await loadReadiness()
         await loadProviders()
         await loadOpenAITunnels()
         await loadCloudflareTunnels()
       }
+    case .general:
+      break
     case .projects:
       Task { await loadProjects() }
     case .profiles:

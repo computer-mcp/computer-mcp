@@ -62,6 +62,7 @@ final class MCPProxyClientTests {
     _ = try await inspection.perform {
       try client.listTools(server: server, context: authority.context)
     }
+    let observationContext = try authority.context
     let call = Task {
       try await client.callToolAsync(
         server: server, name: "hang", arguments: .object([:]), requestID: "awaited",
@@ -72,7 +73,7 @@ final class MCPProxyClientTests {
     var observed = false
     repeat {
       observed = try await inspection.perform {
-        try client.activeRequests(server: server, context: authority.context).objectValue?[
+        try client.activeRequests(server: server, context: observationContext).objectValue?[
           "requests"]?
           .arrayValue?.count == 1
       }

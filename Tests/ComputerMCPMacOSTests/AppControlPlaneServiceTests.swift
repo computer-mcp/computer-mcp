@@ -1080,6 +1080,7 @@ final class AppControlPlaneServiceTests {
         })
       await client.disconnect()
       await service.stop()
+      try expectCatalogExecutionsReleased(database: fixture.database, providerHome: providerHome)
     } catch {
       await client.disconnect()
       await service.stop()
@@ -1156,7 +1157,12 @@ final class AppControlPlaneServiceTests {
       #expect(
         !FileManager.default.fileExists(atPath: providerHome.appendingPathComponent("expired").path)
       )
-      if ownerStop { await service.stop() } else { try Data().write(to: release) }
+      if ownerStop {
+        await service.stop()
+        try expectCatalogExecutionsReleased(database: fixture.database, providerHome: providerHome)
+      } else {
+        try Data().write(to: release)
+      }
       switch await pending.result {
       case .success(let report):
         #expect(
@@ -1167,6 +1173,7 @@ final class AppControlPlaneServiceTests {
       }
       await client.disconnect()
       await service.stop()
+      try expectCatalogExecutionsReleased(database: fixture.database, providerHome: providerHome)
       let pids = try FileManager.default.contentsOfDirectory(atPath: providerHome.path)
         .filter { $0.hasPrefix("pid-") }.compactMap { Int32($0.dropFirst(4)) }
       #expect(!pids.isEmpty)
@@ -1728,7 +1735,7 @@ final class AppControlPlaneServiceTests {
     let gateway = AppGatewayService.live(
       controlPlane: fixture.controlPlane, directories: fixture.directories)
     try await gateway.start(profile: .chatGPTOperate)
-    let client = Client(name: "plugin-client", version: "1")
+    let client = Client(name: "plugin-client", version: "1", configuration: .handshake)
     do {
       let transport = GatewaySocketTransport(
         configuration: .init(
@@ -1754,7 +1761,7 @@ final class AppControlPlaneServiceTests {
         .enabled(pluginID: "test-package", true), expectedRevision: 1)
       #expect(result.state.revision == 2)
       #expect(result.issues.count == 1)
-      let next = Client(name: "plugin-next", version: "1")
+      let next = Client(name: "plugin-next", version: "1", configuration: .handshake)
       _ = try await next.connect(
         transport: GatewaySocketTransport(
           configuration: .init(
@@ -2832,11 +2839,11 @@ final class AppControlPlaneServiceTests {
     let transport = GatewaySocketTransport(
       configuration: service.socketConfiguration
     )
-    let client = Client(name: "gateway-service-test", version: "1")
+    let client = Client(name: "gateway-service-test", version: "1", configuration: .handshake)
     let initialization = try await client.connect(transport: transport)
-    #expect((initialization.serverInfo.name) == ("computer-mcp-gateway-test"))
+    #expect((initialization.serverInfo?.name) == ("computer-mcp-gateway-test"))
 
-    let (tools, _) = try await client.listTools()
+    let tools = try await client.listTools().tools
     #expect(tools.map(\.name).contains("system.time"))
     let result = try await client.callTool(name: "system.time")
     #expect((result.isError) != (true))
@@ -2963,13 +2970,13 @@ final class AppControlPlaneServiceTests {
       }
     }
 
-    let client = Client(name: "fresh-install-test", version: "1")
+    let client = Client(name: "fresh-install-test", version: "1", configuration: .handshake)
     let initialization = try await client.connect(
       transport: GatewaySocketTransport(configuration: service.socketConfiguration)
     )
-    #expect((initialization.serverInfo.name) == ("computer-mcp-test"))
+    #expect((initialization.serverInfo?.name) == ("computer-mcp-test"))
 
-    let (tools, _) = try await client.listTools()
+    let tools = try await client.listTools().tools
     let onboarding: Set<String> = [
       "project.list", "project.describe", "profile.show", "plugin.list", "plugin.describe",
       "plugin.search", "plugin.artifacts",
@@ -2982,12 +2989,12 @@ final class AppControlPlaneServiceTests {
     let requirement = try JSONDecoder().decode(
       ToolRequirement.self, from: JSONEncoder().encode(metadata))
     #expect(requirement.permissions.contains { $0.permission == .desktopControl })
-    let privacyRequest: RequestContext<CallTool.Result> = try await client.callTool(
+    let privacyRequest: RequestHandle<CallTool.Result> = try await client.startToolCall(
       name: requestable.name, arguments: ["text": .string("Unadmitted input")])
     let privacy = try await privacyRequest.value
     let privacyEnvelope = try JSONValue.sdkToolResult(
       content: privacy.content, structuredContent: privacy.structuredContent,
-      isError: privacy.isError, meta: privacy._meta)
+      isError: privacy.isError, meta: privacy.meta)
     #expect(
       privacyEnvelope.objectValue?["structuredContent"]?.objectValue?["error"]?
         .objectValue?["code"] == .string("permission.required"), "\(privacyEnvelope)")

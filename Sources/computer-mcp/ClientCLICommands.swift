@@ -118,7 +118,9 @@ struct Clients: AsyncParsableCommand {
     var fullAccess = false
     @Flag(
       name: .long,
-      help: "Save approval for this authenticated client; otherwise allow only this session.")
+      help:
+        "Save approval for a persistent authenticated client. Temporary connections require session-only approval."
+    )
     var alwaysAllowClient = false
     @Option(
       name: .long,

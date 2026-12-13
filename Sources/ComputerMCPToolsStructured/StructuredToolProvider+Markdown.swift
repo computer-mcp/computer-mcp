@@ -283,6 +283,54 @@ extension StructuredToolProvider {
       throw GatewayToolError.invalidArguments("Markdown file is not valid UTF-8: \(path)")
     }
 
+    let section = markdownSectionInContent(
+      content,
+      heading: heading,
+      level: level,
+      occurrence: occurrence,
+      includeHeading: includeHeading,
+      maxSectionBytes: maxSectionBytes,
+      fileTruncated: fileTruncated
+    )
+    var result: [String: JSONValue] = [
+      "operation": .string("markdown.section"),
+      "path": .string(url.path),
+      "project_relative_path": .string(info.projectRelativePath),
+      "encoding": .string("utf-8"),
+      "heading": .string(heading),
+      "level": level.map { .integer(Int64($0)) } ?? .null,
+      "occurrence": .integer(Int64(occurrence)),
+      "include_heading": .bool(includeHeading),
+      "max_bytes": .integer(Int64(maxBytes)),
+      "max_section_bytes": .integer(Int64(maxSectionBytes)),
+      "bytes_scanned": .integer(Int64(contentData.count)),
+      "file_truncated": .bool(fileTruncated),
+      "outline_context": markdownSectionOutlineContext(info.projectRelativePath),
+    ]
+    if let line = section.headingLine {
+      result["read_context"] = .object([
+        "tool": .string("file.read_context"),
+        "arguments": .object([
+          "path": .string(info.projectRelativePath),
+          "line": .integer(Int64(line)),
+          "before": .number(2),
+          "after": .number(20),
+        ]),
+      ])
+    }
+    result.merge(section.fields) { current, _ in current }
+    return .object(result)
+  }
+
+  package func markdownSectionInContent(
+    _ content: String,
+    heading: String,
+    level: Int?,
+    occurrence: Int,
+    includeHeading: Bool,
+    maxSectionBytes: Int,
+    fileTruncated: Bool
+  ) -> (fields: [String: JSONValue], headingLine: Int?) {
     let lines = content.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     var insideFence = false
     var matchCount = 0
@@ -293,7 +341,7 @@ extension StructuredToolProvider {
 
     for (index, line) in lines.enumerated() {
       let trimmed = line.trimmingCharacters(in: .whitespaces)
-      if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+      if markdownFenceToggleLine(trimmed) {
         insideFence.toggle()
         continue
       }
@@ -322,27 +370,16 @@ extension StructuredToolProvider {
     }
 
     guard let selectedHeading, let selectedStartIndex else {
-      return .object([
-        "operation": .string("markdown.section"),
-        "path": .string(url.path),
-        "project_relative_path": .string(info.projectRelativePath),
-        "encoding": .string("utf-8"),
-        "heading": .string(heading),
-        "level": level.map { .integer(Int64($0)) } ?? .null,
-        "occurrence": .integer(Int64(occurrence)),
-        "include_heading": .bool(includeHeading),
-        "max_bytes": .integer(Int64(maxBytes)),
-        "max_section_bytes": .integer(Int64(maxSectionBytes)),
-        "bytes_scanned": .integer(Int64(contentData.count)),
-        "file_truncated": .bool(fileTruncated),
-        "match_count": .integer(Int64(matchCount)),
-        "matched": .bool(false),
-        "failure": .object([
-          "reason": .string("missing_heading")
-        ]),
-        "section": .null,
-        "outline_context": markdownSectionOutlineContext(info.projectRelativePath),
-      ])
+      return (
+        [
+          "match_count": .integer(Int64(matchCount)),
+          "matched": .bool(false),
+          "failure": .object([
+            "reason": .string("missing_heading")
+          ]),
+          "section": .null,
+        ], nil
+      )
     }
 
     let endIndex = selectedEndIndex ?? lines.count
@@ -360,46 +397,26 @@ extension StructuredToolProvider {
     let endLine =
       selectedLines.isEmpty ? selectedHeading.line : contentStartIndex + selectedLines.count
 
-    return .object([
-      "operation": .string("markdown.section"),
-      "path": .string(url.path),
-      "project_relative_path": .string(info.projectRelativePath),
-      "encoding": .string("utf-8"),
-      "heading": .string(heading),
-      "level": level.map { .integer(Int64($0)) } ?? .null,
-      "occurrence": .integer(Int64(occurrence)),
-      "include_heading": .bool(includeHeading),
-      "max_bytes": .integer(Int64(maxBytes)),
-      "max_section_bytes": .integer(Int64(maxSectionBytes)),
-      "bytes_scanned": .integer(Int64(contentData.count)),
-      "file_truncated": .bool(fileTruncated),
-      "match_count": .integer(Int64(matchCount)),
-      "matched": .bool(true),
-      "failure": .null,
-      "matched_heading": selectedHeading.json,
-      "following_heading": followingHeading?.json ?? .null,
-      "section": .object([
-        "start_line": .integer(Int64(startLine)),
-        "end_line": .integer(Int64(endLine)),
-        "heading_line": .integer(Int64(selectedHeading.line)),
-        "line_count": .integer(Int64(selectedLines.count)),
-        "content_bytes": .integer(Int64(rawSectionData.count)),
-        "returned_content_bytes": .integer(Int64(sectionData.count)),
-        "content_truncated": .bool(sectionContentTruncated),
-        "section_may_be_truncated": .bool(sectionMayBeTruncated),
-        "content": .string(String(decoding: sectionData, as: UTF8.self)),
-      ]),
-      "read_context": .object([
-        "tool": .string("file.read_context"),
-        "arguments": .object([
-          "path": .string(info.projectRelativePath),
-          "line": .integer(Int64(selectedHeading.line)),
-          "before": .number(2),
-          "after": .number(20),
+    return (
+      [
+        "match_count": .integer(Int64(matchCount)),
+        "matched": .bool(true),
+        "failure": .null,
+        "matched_heading": selectedHeading.json,
+        "following_heading": followingHeading?.json ?? .null,
+        "section": .object([
+          "start_line": .integer(Int64(startLine)),
+          "end_line": .integer(Int64(endLine)),
+          "heading_line": .integer(Int64(selectedHeading.line)),
+          "line_count": .integer(Int64(selectedLines.count)),
+          "content_bytes": .integer(Int64(rawSectionData.count)),
+          "returned_content_bytes": .integer(Int64(sectionData.count)),
+          "content_truncated": .bool(sectionContentTruncated),
+          "section_may_be_truncated": .bool(sectionMayBeTruncated),
+          "content": .string(String(decoding: sectionData, as: UTF8.self)),
         ]),
-      ]),
-      "outline_context": markdownSectionOutlineContext(info.projectRelativePath),
-    ])
+      ], selectedHeading.line
+    )
   }
 
   private func markdownSectionOutlineContext(_ path: String) -> JSONValue {
@@ -656,12 +673,52 @@ extension StructuredToolProvider {
       includeCodeBlocks: includeCodeBlocks,
       maxBytes: maxBytes
     )
-    let definitions = markdownReferenceDefinitions(inventory.links)
-    let linksToCheck = inventory.links.filter {
+    let checks = markdownLinkCheckFields(
+      inventory.links,
+      sourceURL: inventory.url,
+      includeReferenceDefinitions: includeReferenceDefinitions,
+      checkFragments: checkFragments,
+      maxLinks: maxLinks,
+      maxTargetBytes: maxTargetBytes,
+      fileTruncated: inventory.fileTruncated,
+      resolveTarget: { $0.target }
+    )
+    var result: [String: JSONValue] = [
+      "operation": .string("markdown.link_check"),
+      "path": .string(inventory.url.path),
+      "project_relative_path": .string(inventory.info.projectRelativePath),
+      "encoding": .string("utf-8"),
+      "include_images": .bool(includeImages),
+      "include_reference_definitions": .bool(includeReferenceDefinitions),
+      "include_autolinks": .bool(includeAutolinks),
+      "include_code_blocks": .bool(includeCodeBlocks),
+      "check_fragments": .bool(checkFragments),
+      "max_links": .integer(Int64(maxLinks)),
+      "max_bytes": .integer(Int64(maxBytes)),
+      "max_target_bytes": .integer(Int64(maxTargetBytes)),
+      "bytes_scanned": .integer(Int64(inventory.bytesScanned)),
+      "file_truncated": .bool(inventory.fileTruncated),
+    ]
+    result.merge(checks) { current, _ in current }
+    return .object(result)
+  }
+
+  package func markdownLinkCheckFields<Target: MarkdownLinkCheckTarget>(
+    _ links: [MarkdownLinkInfo],
+    sourceURL: URL,
+    includeReferenceDefinitions: Bool,
+    checkFragments: Bool,
+    maxLinks: Int,
+    maxTargetBytes: Int,
+    fileTruncated: Bool,
+    resolveTarget: (MarkdownLinkInfo) -> Target?
+  ) -> [String: JSONValue] {
+    let definitions = markdownReferenceDefinitions(links)
+    let linksToCheck = links.filter {
       includeReferenceDefinitions || $0.kind != "reference_definition"
     }
 
-    var checks: [MarkdownLinkCheckResult] = []
+    var checks: [MarkdownLinkCheckResult<Target>] = []
     var okCount = 0
     var brokenCount = 0
     var uncheckedCount = 0
@@ -673,10 +730,11 @@ extension StructuredToolProvider {
     for link in linksToCheck {
       let result = markdownLinkCheckResult(
         link: link,
-        sourceURL: inventory.url,
+        sourceURL: sourceURL,
         definitions: definitions,
         checkFragments: checkFragments,
-        maxTargetBytes: maxTargetBytes
+        maxTargetBytes: maxTargetBytes,
+        resolveTarget: resolveTarget
       )
       checks.append(result)
       switch result.category {
@@ -704,21 +762,7 @@ extension StructuredToolProvider {
     let returnedChecks = Array(checks.prefix(maxLinks))
     let resultTruncated = checks.count > returnedChecks.count
 
-    return .object([
-      "operation": .string("markdown.link_check"),
-      "path": .string(inventory.url.path),
-      "project_relative_path": .string(inventory.info.projectRelativePath),
-      "encoding": .string("utf-8"),
-      "include_images": .bool(includeImages),
-      "include_reference_definitions": .bool(includeReferenceDefinitions),
-      "include_autolinks": .bool(includeAutolinks),
-      "include_code_blocks": .bool(includeCodeBlocks),
-      "check_fragments": .bool(checkFragments),
-      "max_links": .integer(Int64(maxLinks)),
-      "max_bytes": .integer(Int64(maxBytes)),
-      "max_target_bytes": .integer(Int64(maxTargetBytes)),
-      "bytes_scanned": .integer(Int64(inventory.bytesScanned)),
-      "file_truncated": .bool(inventory.fileTruncated),
+    return [
       "check_count": .integer(Int64(checks.count)),
       "returned_count": .integer(Int64(returnedChecks.count)),
       "ok_count": .integer(Int64(okCount)),
@@ -730,9 +774,9 @@ extension StructuredToolProvider {
       "target_truncated_count": .integer(Int64(targetTruncatedCount)),
       "reference_definition_count": .integer(Int64(definitions.count)),
       "result_truncated": .bool(resultTruncated),
-      "truncated": .bool(inventory.fileTruncated || resultTruncated || targetTruncatedCount > 0),
+      "truncated": .bool(fileTruncated || resultTruncated || targetTruncatedCount > 0),
       "checks": .array(returnedChecks.map(\.json)),
-    ])
+    ]
   }
 
   private func readMarkdownLinkInventory(
@@ -846,23 +890,22 @@ extension StructuredToolProvider {
       .lowercased()
   }
 
-  private func markdownLinkCheckResult(
+  private func markdownLinkCheckResult<Target: MarkdownLinkCheckTarget>(
     link: MarkdownLinkInfo,
     sourceURL: URL,
     definitions: [String: MarkdownLinkInfo],
     checkFragments: Bool,
-    maxTargetBytes: Int
-  ) -> MarkdownLinkCheckResult {
-    var resolvedDestination = link.destination
-    var resolvedTarget = link.target
+    maxTargetBytes: Int,
+    resolveTarget: (MarkdownLinkInfo) -> Target?
+  ) -> MarkdownLinkCheckResult<Target> {
+    var resolvedLink = link
     var resolvedViaReferenceDefinition = false
     var referenceDefinitionLine: Int?
 
-    if resolvedDestination == nil, link.kind == "reference_link" || link.kind == "reference_image" {
+    if link.destination == nil, link.kind == "reference_link" || link.kind == "reference_image" {
       let key = markdownReferenceKey(link.referenceLabel ?? link.label ?? "")
       if let definition = definitions[key] {
-        resolvedDestination = definition.destination
-        resolvedTarget = definition.target
+        resolvedLink = definition
         resolvedViaReferenceDefinition = true
         referenceDefinitionLine = definition.line
       } else {
@@ -879,6 +922,8 @@ extension StructuredToolProvider {
       }
     }
 
+    let resolvedDestination = resolvedLink.destination
+    let resolvedTarget = resolveTarget(resolvedLink)
     guard let destination = resolvedDestination, !destination.isEmpty else {
       return MarkdownLinkCheckResult(
         link: link,
@@ -930,44 +975,33 @@ extension StructuredToolProvider {
         target: target
       )
 
-    case "fragment":
-      return markdownLocalLinkCheckResult(
-        link: link,
-        resolvedDestination: destination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        target: target,
-        targetURL: sourceURL,
-        fragment: target.fragment,
-        checkFragments: checkFragments,
-        maxTargetBytes: maxTargetBytes
-      )
-
-    case "relative_path", "absolute_path":
-      guard target.targetProjectContained == true, let targetPath = target.targetPath else {
+    case "fragment", "relative_path", "absolute_path":
+      switch target.localDestination(sourceURL: sourceURL) {
+      case .outside(let status, let issue):
         return MarkdownLinkCheckResult(
           link: link,
           resolvedDestination: destination,
           resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
           referenceDefinitionLine: referenceDefinitionLine,
-          status: "outside_project",
+          status: status,
           category: "broken",
-          issue: "Local link target is outside the configured project.",
+          issue: issue,
           target: target,
           isLocal: true
         )
+      case .contained(let url):
+        return markdownLocalLinkCheckResult(
+          link: link,
+          resolvedDestination: destination,
+          resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
+          referenceDefinitionLine: referenceDefinitionLine,
+          target: target,
+          targetURL: url,
+          fragment: target.fragment,
+          checkFragments: checkFragments,
+          maxTargetBytes: maxTargetBytes
+        )
       }
-      return markdownLocalLinkCheckResult(
-        link: link,
-        resolvedDestination: destination,
-        resolvedViaReferenceDefinition: resolvedViaReferenceDefinition,
-        referenceDefinitionLine: referenceDefinitionLine,
-        target: target,
-        targetURL: URL(fileURLWithPath: targetPath),
-        fragment: target.fragment,
-        checkFragments: checkFragments,
-        maxTargetBytes: maxTargetBytes
-      )
 
     default:
       return MarkdownLinkCheckResult(
@@ -983,17 +1017,17 @@ extension StructuredToolProvider {
     }
   }
 
-  private func markdownLocalLinkCheckResult(
+  private func markdownLocalLinkCheckResult<Target: MarkdownLinkCheckTarget>(
     link: MarkdownLinkInfo,
     resolvedDestination: String,
     resolvedViaReferenceDefinition: Bool,
     referenceDefinitionLine: Int?,
-    target: MarkdownLinkTargetInfo,
+    target: Target,
     targetURL: URL,
     fragment: String?,
     checkFragments: Bool,
     maxTargetBytes: Int
-  ) -> MarkdownLinkCheckResult {
+  ) -> MarkdownLinkCheckResult<Target> {
     var isDirectory = ObjCBool(false)
     let exists = FileManager.default.fileExists(atPath: targetURL.path, isDirectory: &isDirectory)
     guard exists else {
@@ -1676,7 +1710,21 @@ package struct MarkdownTableRowInfo {
   }
 }
 
-private struct MarkdownLinkCheckResult {
+package enum MarkdownLocalDestination {
+  case contained(URL)
+  case outside(status: String, issue: String)
+}
+
+package protocol MarkdownLinkCheckTarget {
+  var kind: String { get }
+  var fragment: String? { get }
+  var json: JSONValue { get }
+
+  // Each provider checks containment in its own scope before allowing a target read.
+  func localDestination(sourceURL: URL) -> MarkdownLocalDestination
+}
+
+private struct MarkdownLinkCheckResult<Target: MarkdownLinkCheckTarget> {
   var link: MarkdownLinkInfo
   var resolvedDestination: String?
   var resolvedViaReferenceDefinition: Bool
@@ -1684,7 +1732,7 @@ private struct MarkdownLinkCheckResult {
   var status: String
   var category: String
   var issue: String?
-  var target: MarkdownLinkTargetInfo?
+  var target: Target?
   var targetExists: Bool?
   var targetIsDirectory: Bool?
   var isLocal = false
@@ -1728,13 +1776,25 @@ private struct MarkdownLinkCheckResult {
   }
 }
 
-package struct MarkdownLinkTargetInfo {
+package struct MarkdownLinkTargetInfo: MarkdownLinkCheckTarget {
   package var kind: String
   package var scheme: String? = nil
   package var fragment: String? = nil
   package var targetPath: String? = nil
   package var targetProjectRelativePath: String? = nil
   package var targetProjectContained: Bool? = nil
+
+  package func localDestination(sourceURL: URL) -> MarkdownLocalDestination {
+    if kind == "fragment" {
+      return .contained(sourceURL)
+    }
+    guard targetProjectContained == true, let targetPath else {
+      return .outside(
+        status: "outside_project", issue: "Local link target is outside the configured project."
+      )
+    }
+    return .contained(URL(fileURLWithPath: targetPath))
+  }
 
   package var json: JSONValue {
     .object([

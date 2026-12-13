@@ -24,7 +24,7 @@ package struct GatewaySocketCatalogTool: Codable, Equatable, Sendable {
     self.destructiveHint = tool.annotations.destructiveHint
     self.idempotentHint = tool.annotations.idempotentHint
     self.openWorldHint = tool.annotations.openWorldHint
-    self.meta = tool._meta.map {
+    self.meta = tool.meta.map {
       .object($0.fields.mapValues(Self.jsonValue))
     }
   }
@@ -41,8 +41,6 @@ package struct GatewaySocketCatalogTool: Codable, Equatable, Sendable {
       return .number(value)
     case .string(let value):
       return .string(value)
-    case .data:
-      return .string(value.description)
     case .array(let value):
       return .array(value.map(jsonValue))
     case .object(let value):
@@ -132,10 +130,15 @@ package struct GatewaySocketCatalogInspector: Sendable {
     let transport = GatewaySocketTransport(
       configuration: configuration
     )
-    let client = Client(name: "computer-mcp-client", version: "1")
+    let client = Client(
+      name: "computer-mcp-client", version: "1",
+      configuration: .init(protocolMode: .handshake, multiRoundTrip: .disabled))
 
     do {
       let initialization = try await client.connect(transport: transport)
+      guard let serverInfo = initialization.serverInfo else {
+        throw MCPError.invalidRequest("Missing server information in initialize response.")
+      }
       var cursor: String?
       var sdkTools: [MCP.Tool] = []
       repeat {
@@ -153,8 +156,8 @@ package struct GatewaySocketCatalogInspector: Sendable {
         generatedAt: Self.timestamp(generatedAt),
         socketPath: configuration.socketURL.standardizedFileURL.path,
         protocolVersion: initialization.protocolVersion,
-        serverName: initialization.serverInfo.name,
-        serverVersion: initialization.serverInfo.version,
+        serverName: serverInfo.name,
+        serverVersion: serverInfo.version,
         tools: tools
       )
     } catch {

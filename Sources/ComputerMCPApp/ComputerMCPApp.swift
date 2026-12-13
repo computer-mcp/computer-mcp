@@ -34,9 +34,10 @@ struct ComputerMCPApp: App {
   @StateObject private var model: ComputerMCPAppModel
 
   init() {
+    let networkPreferences = AppNetworkPreferences(defaults: .standard)
     let controlPlane: any AppControlPlane
     do {
-      controlPlane = try LiveAppControlPlane()
+      controlPlane = try LiveAppControlPlane(networkPreferences: networkPreferences)
     } catch {
       controlPlane = UnavailableControlPlane(
         reason: AppLocalization.formatted(
@@ -45,14 +46,14 @@ struct ComputerMCPApp: App {
         )
       )
     }
-    _model = StateObject(
-      wrappedValue: ComputerMCPAppModel(controlPlane: controlPlane)
-    )
+    self.init(controlPlane: controlPlane, networkPreferences: networkPreferences)
   }
 
-  init(controlPlane: any AppControlPlane) {
+  init(controlPlane: any AppControlPlane, networkPreferences: AppNetworkPreferences? = nil) {
     _model = StateObject(
-      wrappedValue: ComputerMCPAppModel(controlPlane: controlPlane)
+      wrappedValue: ComputerMCPAppModel(
+        controlPlane: controlPlane, cloudflarePreferences: .standard,
+        networkPreferences: networkPreferences)
     )
   }
 
@@ -64,11 +65,13 @@ struct ComputerMCPApp: App {
           applicationDelegate.model = model
           model.start()
         }
-        .frame(minWidth: 980, minHeight: 640)
+        .frame(minWidth: 800, minHeight: 560)
     }
-    .defaultSize(width: 1120, height: 760)
+    .defaultSize(width: 840, height: 720)
+    .windowToolbarStyle(.unified)
     .windowResizability(.contentMinSize)
     .commands {
+      SidebarCommands()
       CommandGroup(after: .appInfo) {
         Button("Show Welcome") {
           model.showWelcome()

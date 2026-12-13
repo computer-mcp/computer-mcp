@@ -5,7 +5,6 @@ import ComputerMCPPersistence
 import ComputerMCPProcess
 import ComputerMCPTransport
 import Foundation
-import Logging
 import MCP
 
 /// Weak routing avoids extending the authority/lifetime of the originating gateway.
@@ -239,15 +238,20 @@ final class MCPHostSession: MCPHostSessionHandle {
     task = Task {
       let server = MCP.Server(
         name: "computer-mcp-host", version: ComputerMCPCLI.version,
-        capabilities: .init(tools: .init()))
-      await server.withMethodHandler(MCP.ListTools.self) { params in
+        capabilities: .init(
+          tools: .init(),
+          experimental: [
+            MCPHostServiceContract.capabilityKey: .string(MCPHostServiceContract.identifier)
+          ]),
+        configuration: .handshake)
+      await server.setHandler(for: MCP.ListTools.self) { params, _ in
         try execution.validateProviderLaunch()
         guard params.cursor == nil else { throw MCPError.invalidParams("Unknown tools cursor.") }
         let tools = try directory.resolve().hostToolCatalog(
           projectID: projectID, origin: origin)
         return .init(tools: tools.map(\.sdkTool) + (try await services.tools()))
       }
-      await server.withMethodHandler(MCP.CallTool.self) { params in
+      await server.setHandler(for: MCP.CallTool.self) { params, _ in
         // Correlation is not authority. IDs and provenance are generated/bound by the host.
         let arguments = (params.arguments ?? [:]).mapValues(JSONValue.init(sdkValue:))
         return try await admission.perform {
@@ -266,8 +270,8 @@ final class MCPHostSession: MCPHostSessionHandle {
         }
       }
       do {
-        try await server.start(transport: await MCPHostContractTransport(base: transport))
-        await server.waitUntilCompleted()
+        try await server.start(transport: transport)
+        try await server.waitUntilFinished()
       } catch {}
       await admission.close()
       await server.stop()
@@ -285,44 +289,6 @@ final class MCPHostSession: MCPHostSessionHandle {
   }
 
   func shutdownConfirmed() async -> Bool { await services.cleanupConfirmed }
-}
-
-/// Advertises the `projects-v1` marker in the private server's initialization result,
-/// which the SDK's server capabilities do not model. Other messages pass unchanged.
-actor MCPHostContractTransport: MCP.Transport {
-  nonisolated let logger: Logger
-  private let base: MCPInheritedSocketTransport
-  private let stream: AsyncThrowingStream<Data, Swift.Error>
-  private var advertised = false
-
-  init(base: MCPInheritedSocketTransport) async {
-    self.base = base
-    logger = base.logger
-    stream = await base.receive()
-  }
-
-  func connect() async throws { try await base.connect() }
-  func disconnect() async { await base.disconnect() }
-  func receive() -> AsyncThrowingStream<Data, Swift.Error> { stream }
-
-  func send(_ data: Data) async throws {
-    try await base.send(advertised ? data : advertising(data))
-  }
-
-  private func advertising(_ data: Data) -> Data {
-    guard var message = try? JSONDecoder().decode(JSONValue.self, from: data).objectValue,
-      var result = message["result"]?.objectValue, result["protocolVersion"] != nil,
-      result["serverInfo"] != nil, var capabilities = result["capabilities"]?.objectValue
-    else { return data }
-    var experimental = capabilities["experimental"]?.objectValue ?? [:]
-    experimental[MCPHostServiceContract.capabilityKey] = .string(MCPHostServiceContract.identifier)
-    capabilities["experimental"] = .object(experimental)
-    result["capabilities"] = .object(capabilities)
-    message["result"] = .object(result)
-    guard let encoded = try? JSONEncoder().encode(JSONValue.object(message)) else { return data }
-    advertised = true
-    return encoded
-  }
 }
 
 /// The SDK may dispatch requests concurrently; do not turn a bounded stream into an unbounded queue.

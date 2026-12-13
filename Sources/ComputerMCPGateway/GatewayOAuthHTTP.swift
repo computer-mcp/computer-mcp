@@ -25,7 +25,7 @@ package struct GatewayOAuthHTTP: Sendable {
 
   func configuration(for request: HTTPRequest) throws -> OAuthServerConfiguration? {
     guard let configuration = try enabledConfiguration(),
-      request.header("Host")?.lowercased() == configuration.hostname.lowercased()
+      request.value(forHeader: "Host")?.lowercased() == configuration.hostname.lowercased()
     else { return nil }
     return configuration
   }
@@ -73,11 +73,13 @@ package struct GatewayOAuthHTTP: Sendable {
         }
       case ("POST", "/oauth/token"), ("POST", "/oauth/revoke"):
         guard
-          request.header("Content-Type")?.lowercased().split(separator: ";").first?
+          request.value(forHeader: "Content-Type")?.lowercased().split(separator: ";").first?
             .trimmingCharacters(in: .whitespaces) == "application/x-www-form-urlencoded",
           let body = request.body, let text = String(data: body, encoding: .utf8)
         else { throw OAuthError.invalidRequest }
-        guard request.header("Authorization") == nil else { throw OAuthError.invalidClient }
+        guard request.value(forHeader: "Authorization") == nil else {
+          throw OAuthError.invalidClient
+        }
         let fields = try Self.form(text)
         if path == "/oauth/token" {
           return Self.response(try await server.token(fields, address: address, rateChecked: true))
@@ -95,8 +97,10 @@ package struct GatewayOAuthHTTP: Sendable {
       return Self.response(
         [String: String](), status: 302, extraHeaders: ["Location": redirect.location])
     } catch let error as OAuthError {
-      let scheme = request.header("Authorization")?.split(whereSeparator: { $0.isWhitespace })
-        .first.map(String.init)
+      let scheme = request.value(forHeader: "Authorization")?.split(whereSeparator: {
+        $0.isWhitespace
+      })
+      .first.map(String.init)
       return Self.failure(error, authorizationScheme: scheme)
     } catch {
       return Self.response(["error": "server_error"], status: 503)
@@ -125,9 +129,8 @@ package struct GatewayOAuthHTTP: Sendable {
     _ value: T, status: Int = 200, extraHeaders: [String: String] = [:]
   ) -> HTTPResponse {
     var headers = secureHeaders(contentType: "application/json")
-    headers["X-Computer-MCP-Status"] = String(status)
     headers.merge(extraHeaders) { _, value in value }
-    return .data((try? JSONEncoder().encode(value)) ?? Data(), headers: headers)
+    return .data((try? JSONEncoder().encode(value)) ?? Data(), statusCode: status, headers: headers)
   }
 
   private static func secureHeaders(contentType: String) -> [String: String] {

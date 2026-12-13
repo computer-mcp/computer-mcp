@@ -50,6 +50,7 @@ package final class GatewayControlSession: GatewaySessionAuthority, @unchecked S
   private var accessLimit = ManagedPolicy()
   private var fullAccessConsent: GatewayFullAccessConsent?
   private let database: GatewayDatabase?
+  private let allowsPersistentAccess: Bool
   private let permissionService: GatewayPermissionService?
   private var profile: GatewayControlProfile?
   private var ended = false
@@ -57,7 +58,8 @@ package final class GatewayControlSession: GatewaySessionAuthority, @unchecked S
   package init(
     principalID: String, profileID: GatewayProfileID, caller: GatewayCallerKind,
     database: GatewayDatabase? = nil, profile: GatewayControlProfile? = nil,
-    permissionService: GatewayPermissionService? = nil
+    permissionService: GatewayPermissionService? = nil,
+    allowsPersistentAccess: Bool = true
   ) {
     self.principalID = principalID
     self.profileID = profileID
@@ -65,11 +67,13 @@ package final class GatewayControlSession: GatewaySessionAuthority, @unchecked S
     self.database = database
     self.profile = profile
     self.permissionService = permissionService
+    self.allowsPersistentAccess = allowsPersistentAccess
   }
 
   func restoreTrustedAccess() throws {
     try lock.withLock {
-      guard !ended, currentRevision == 0, fullAccessConsent == nil, let database,
+      guard allowsPersistentAccess, !ended, currentRevision == 0, fullAccessConsent == nil,
+        let database,
         let trust = try database.clientTrust(
           principalID: principalID, profileID: profileID, caller: caller),
         trust.fullAccessAllowed,
@@ -100,6 +104,9 @@ package final class GatewayControlSession: GatewaySessionAuthority, @unchecked S
       guard !ended, currentRevision == expectedRevision, currentRevision < Int64.max,
         let database, !principalID.isEmpty, let current
       else { throw Self.denied("Reload the connected client before granting access.") }
+      guard allowsPersistentAccess || lifetime == .thisSession else {
+        throw Self.denied("A temporary connection can only be approved for this session.")
+      }
       // Persistence and audit must succeed before this session receives authority.
       guard current.grant.fullAccess, accessLimit.allowsFullAccess else {
         throw Self.denied("Enable Full access in the profile before granting local consent.")
@@ -196,7 +203,8 @@ package final class GatewayControlSession: GatewaySessionAuthority, @unchecked S
       return GatewayControlSessionSnapshot(
         id: id, principalID: principalID, profileID: profileID, caller: caller,
         revision: currentRevision, accessLimit: accessLimit, ended: ended,
-        fullAccessConsent: fullAccessConsent, profile: current)
+        fullAccessConsent: fullAccessConsent, profile: current,
+        maximumConsentLifetime: allowsPersistentAccess ? nil : .thisSession)
     }
   }
 
@@ -407,4 +415,5 @@ package struct GatewayControlSessionSnapshot: Codable, Equatable, Sendable, Iden
   package let ended: Bool
   package let fullAccessConsent: GatewayFullAccessConsent?
   package var profile: GatewayControlProfile? = nil
+  package var maximumConsentLifetime: GatewayFullAccessLifetime? = nil
 }

@@ -23,28 +23,38 @@ struct PluginArchiveInstallView: View {
   }
 
   private var archiveForm: some View {
-    VStack(spacing: 0) {
-      Form {
-        Section {
-          Text(
-            "Choose a ZIP, TAR or gzip package and enter its expected identity and SHA-256 from a trusted source.",
-            bundle: AppLocalization.resourceBundle
-          )
-          .foregroundStyle(.secondary)
-          Button {
-            importing = true
-          } label: {
-            Text("Choose archive", bundle: AppLocalization.resourceBundle)
+    PluginSheetLayout(title: "Install archive", error: model.errorMessage, refusal: model.refusal) {
+      SettingsPage {
+        SettingsGroup {
+          HStack(spacing: 12) {
+            Text(
+              "Choose a ZIP, TAR or gzip package and enter its expected identity and SHA-256 from a trusted source.",
+              bundle: AppLocalization.resourceBundle
+            )
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+              importing = true
+            } label: {
+              Text("Choose archive", bundle: AppLocalization.resourceBundle)
+            }
+            .fixedSize()
           }
-          if let archive { Text(verbatim: archive.path).textSelection(.enabled) }
+          if let archive {
+            Text(verbatim: archive.path)
+              .font(.callout.monospaced())
+              .fixedSize(horizontal: false, vertical: true)
+              .textSelection(.enabled)
+          }
+        }
+        SettingsGroup {
           TextField(text: $pluginID) { Text("Plugin ID", bundle: AppLocalization.resourceBundle) }
           TextField(text: $version) { Text("Version", bundle: AppLocalization.resourceBundle) }
           TextField(text: $sha256) { Text("SHA-256", bundle: AppLocalization.resourceBundle) }
             .font(.system(.body, design: .monospaced))
-        } header: {
-          Text("Install archive", bundle: AppLocalization.resourceBundle)
         }
-        Section {
+        SettingsGroup {
           Text(
             "A matching digest verifies the archive bytes, not an official publisher. New plugins start disabled. Updates keep host settings and earlier versions.",
             bundle: AppLocalization.resourceBundle
@@ -53,18 +63,12 @@ struct PluginArchiveInstallView: View {
             "External dependencies are not installed. Use an earlier source in the plugin details to roll back.",
             bundle: AppLocalization.resourceBundle
           )
-        }.foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
       }
-      .formStyle(.grouped)
       .disabled(model.isSaving)
-      if let refusal = model.refusal {
-        PluginRefusalNotice(refusal: refusal)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(16)
-      } else if let error = model.errorMessage {
-        Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled).padding(16)
-      }
-      Divider()
+    } actions: {
       HStack {
         if model.isSaving { ProgressView().controlSize(.small) }
         Spacer()
@@ -82,9 +86,9 @@ struct PluginArchiveInstallView: View {
         .keyboardShortcut(.defaultAction)
         .disabled(archive == nil || pluginID.isEmpty || version.isEmpty || sha256.isEmpty)
       }
-      .padding(16).disabled(model.isSaving)
+      .disabled(model.isSaving)
     }
-    .frame(width: 620, height: 480)
+    .frame(minWidth: 520, idealWidth: 620, minHeight: 440, idealHeight: 480)
     .interactiveDismissDisabled(model.isSaving)
     .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
       switch result {
@@ -124,12 +128,17 @@ struct InstalledPluginActivationView: View {
       }
     } else {
       VStack(alignment: .leading, spacing: 16) {
-        Text("Plugin installed", bundle: AppLocalization.resourceBundle).font(.headline)
-        Text(verbatim: installed.id)
-        if let refusal = model.refusal {
-          PluginRefusalNotice(refusal: refusal)
-        } else if let error = model.errorMessage {
-          Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled)
+        HStack(spacing: 12) {
+          SettingsIcon(systemImage: "checkmark", color: .green, size: 36)
+          VStack(alignment: .leading, spacing: 3) {
+            Text("Plugin installed", bundle: AppLocalization.resourceBundle)
+              .font(.headline)
+              .accessibilityAddTraits(.isHeader)
+            Text(verbatim: installed.id).foregroundStyle(.secondary).textSelection(.enabled)
+          }
+        }
+        if let error = model.errorMessage {
+          PluginErrorMessage(message: error, refusal: model.refusal)
         }
         HStack {
           if model.isSaving { ProgressView().controlSize(.small) }
@@ -161,7 +170,7 @@ struct InstalledPluginActivationView: View {
         .disabled(model.isSaving)
       }
       .padding(24)
-      .frame(minWidth: 440)
+      .frame(width: 460)
       .interactiveDismissDisabled(model.isSaving)
     }
   }

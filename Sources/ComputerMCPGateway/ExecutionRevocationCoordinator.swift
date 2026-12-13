@@ -193,7 +193,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
                 == authorizationID,
               context.providerContainer?.identity == provider.identity
             else { throw PermissionModelError.invalidAuthorization }
-            for id in provider.authorizationIDs { _ = try ledger.invocationAccess(id) }
+            try ledger.validateInvocationAccess(provider.authorizationIDs)
             if context.worktree != nil {
               _ = try ledger.prepareWorktreePermissions(compiledAuthorizationID)
             }
@@ -259,33 +259,33 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         return result
       }
     let (execution, initialConfiguration, projection) = try reserved.get()
-    // A provider session follows its recorded authority dependencies. Standing
-    // consent does not bind it to the transport that happened to start it.
-    let executionConnectionID = try store.readWithDatabase { _, ledger -> String? in
-      guard provider != nil || callback != nil, let connectionID else { return connectionID }
-      let proofs = execution.authorizationIDs.compactMap { ledger.authorizations[$0] }
-      let bound = proofs.contains { proof in
-        proof.basis.contains { element in
-          switch element {
-          case .consent(let identity):
-            guard let consent = ledger.environment.connections[connectionID]?.consent,
-              consent.identity == identity, case .fullAccess(.connection) = consent.mode
-            else { return false }
-            return true
-          default: return false
+    do {
+      // A provider session follows its recorded authority dependencies. Standing
+      // consent does not bind it to the transport that happened to start it.
+      let executionConnectionID = try store.readWithDatabase { _, ledger -> String? in
+        guard provider != nil || callback != nil, let connectionID else { return connectionID }
+        let proofs = execution.authorizationIDs.compactMap { ledger.authorizations[$0] }
+        let bound = proofs.contains { proof in
+          proof.basis.contains { element in
+            switch element {
+            case .consent(let identity):
+              guard let consent = ledger.environment.connections[connectionID]?.consent,
+                consent.identity == identity, case .fullAccess(.connection) = consent.mode
+              else { return false }
+              return true
+            default: return false
+            }
           }
         }
+        return bound ? connectionID : nil
       }
-      return bound ? connectionID : nil
-    }
-    let authority = GatewayExecutionAuthority(
-      coordinator: self, executionID: execution.id,
-      authorizationIDs: execution.authorizationIDs, principal: execution.owner,
-      connectionID: executionConnectionID,
-      discovery: mcpDiscovery && executionConnectionID == nil
-        ? provider.flatMap { GatewayDiscoverySelection(executionID: execution.id, binding: $0) }
-        : nil)
-    do {
+      let authority = GatewayExecutionAuthority(
+        coordinator: self, executionID: execution.id,
+        authorizationIDs: execution.authorizationIDs, principal: execution.owner,
+        connectionID: executionConnectionID,
+        discovery: mcpDiscovery && executionConnectionID == nil
+          ? provider.flatMap { GatewayDiscoverySelection(executionID: execution.id, binding: $0) }
+          : nil)
       if let worktree = context.worktree {
         guard worktreeAdmission == worktree.binding.admission else {
           throw PermissionModelError.invalidAuthorization
@@ -418,7 +418,10 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         validateProvider: validateLaunch)
       try validateLaunch()
       _ = try authority.access(execution.id, operation: .readResult)
-      lock.withLock {
+      try lock.withLock {
+        guard ready, !closedAdmissions.contains(execution.id) else {
+          throw PermissionModelError.invalidAuthorization
+        }
         contexts[execution.id] = WeakExecutionContext(prepared)
         if provider != nil, configuration.egress.access != .none {
           vendorEgress[execution.id] = configuration.egress
@@ -427,7 +430,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
       return prepared
     } catch {
       try? finishAdmission(execution.id)
-      try? await reconcile()
+      try? await reconcileAfterCleanup()
       throw error
     }
   }
@@ -560,7 +563,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         try await confirmOwnedChild(child, executionID: executionID)
       } catch { firstError = firstError ?? error }
     }
-    do { try await reconcile() } catch { firstError = firstError ?? error }
+    do { try await reconcileAfterCleanup() } catch { firstError = firstError ?? error }
     if let firstError { throw firstError }
   }
 
@@ -791,6 +794,13 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         }
       }
     }
+  }
+
+  private func reconcileAfterCleanup() async throws {
+    // A pass already in flight may have read its snapshot before admission
+    // closed or the last child was confirmed. Only a later pass can cover both.
+    await reconciliation.waitForCurrentPass()
+    try await reconcile()
   }
 
   package func reconcile(until deadline: ContinuousClock.Instant? = nil) async throws {
@@ -1294,7 +1304,6 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
         let terminate =
           snapshot.1.pendingExecutionTerminations.contains(record.id) || execution == nil
           || snapshot.1.pendingEpochRecovery?.executionsToTerminate.contains(record.id) == true
-        let proxy = lock.withLock { proxies[record.id] }
         if terminate {
           do {
             try store.transactionWithDatabase { database, _ in
@@ -1307,7 +1316,7 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
               try current.save(database)
             }
           } catch { if firstError == nil { firstError = error } }
-          try await proxy?.revoke()
+          try await lock.withLock { proxies[record.id] }?.revoke()
         }
         if terminate {
           for workID in record.workIDs ?? [] {
@@ -1414,7 +1423,9 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
             guard receipts.allSatisfy(\.completed) else { continue }
             try use.admission.acknowledge(use)
           }
-          // Ports cannot be recycled while any member remains unconfirmed.
+          // A factory may finish during revocation. Read the proxy after sealing
+          // admission, once no unconfirmed member can still use its ports.
+          let proxy = lock.withLock { proxies[completed.id] }
           try await proxy?.releaseAfterExecutionEnds()
           for (child, entry) in completed.children where !entry.released {
             if let recovery = entry.recovery { try launcher.releaseRecovery(recovery) }
@@ -1447,6 +1458,8 @@ package final class ExecutionRevocationCoordinator: ExecutionRecoveryAuthorizing
             }
           }
           lock.withLock {
+            // A preparation that lost the seal race owns a follow-up pass.
+            guard proxies[completed.id] === proxy else { return }
             proxies[completed.id] = nil
             if completed.children.values.allSatisfy(\.completed),
               completed.workIDs?.isEmpty ?? true,
@@ -1915,6 +1928,10 @@ struct ExecutionRuntimeRecord: Codable {
 
 private actor ExecutionReconciliation {
   private var current: (id: UUID, task: Task<Void, any Error>)?
+
+  func waitForCurrentPass() async {
+    _ = await current?.task.result
+  }
 
   func run(
     until deadline: ContinuousClock.Instant? = nil,

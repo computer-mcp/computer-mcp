@@ -120,11 +120,12 @@ The remote paths are:
 
 ```text
 ChatGPT -> OpenAI Secure MCP Tunnel -> local stdio bridge -> private user socket
-Remote MCP client -> Cloudflare named tunnel -> bearer-authenticated loopback HTTP
+Remote MCP client -> Cloudflare Quick or named tunnel -> authenticated loopback HTTP
 ```
 
-OpenAI and Cloudflare tokens and the Computer MCP Access Token are stored in
-the macOS Data Protection Keychain. Every operation sets
+The App stores OpenAI API keys, Cloudflare named-tunnel tokens and the
+corresponding Computer MCP Access Tokens in the macOS Data Protection
+Keychain. Every operation sets
 `kSecUseDataProtectionKeychain`, the provisioned private access group
 `<TeamID>.<BundleID>`, and an environment-specific service ending in
 `.secrets`. New items use `AfterFirstUnlockThisDeviceOnly` so desired tunnels
@@ -142,7 +143,7 @@ Ad-hoc artifacts therefore validate packaging in CI but cannot open the live
 App control plane or its secrets. Data Protection Keychain with the provisioned
 private access group is the sole App secret store.
 
-The App materializes the Cloudflare token only as a temporary `0600` file for
+The App materializes the named-tunnel token only as a temporary `0600` file for
 `cloudflared`. Consumer-owned Cloudflare Access service tokens are not stored
 by Computer MCP. Downstream CLI credentials, provider tokens, and Codex login
 state stay in their existing local stores. Secrets are not copied into TOML,
@@ -152,21 +153,45 @@ The private socket validates current-user ownership and peer credentials. The
 App is the sole service owner and cleans up its socket and owned processes on
 normal termination.
 
-Cloudflare release mode uses authenticated loopback HTTP and a remotely-managed
-named tunnel. Quick Tunnel and anonymous HTTP are development Validation Test Cases
-only. Header-capable consumers use the Computer MCP Access Token; replacing it
-through the owner control plane immediately updates the running listener.
+Both Cloudflare modes require Bearer authentication for MCP calls and apply
+the same `cloudflare-tunnel` caller, profile, project and audit checks.
+Production deployments use a remotely managed named tunnel. Rotating its
+Computer MCP Access Token immediately updates the running listener.
 
-OAuth is enabled per Cloudflare connection and defaults off. The gateway is both
-the protected resource and authorization server on that connection's public HTTPS
-origin. Its OAuth routes require the public Host; loopback Host requests cannot
-use them. Public clients identify through HTTPS Client ID Metadata Documents
-(CIMD), with exact hosts on the owner-managed allowlist (default `claude.ai` and
-`claude.com`). The credential-free fetch is bounded to 64 KiB and eight seconds,
-does not follow redirects, and pins a checked public numeric destination while
-URLSession performs TLS validation. Private, loopback and special-use destination
-addresses are refused. The document must bind its own URL and the exact redirect
-URI; registered loopback redirect ports are ignored during matching.
+Quick Tunnel is an App-managed trial. Each run has a fresh static token and
+an in-memory OAuth store for requests, grants, codes and tokens. Closing the
+run invalidates both authentication paths. Profile and project checks and
+redacted audit writes use the host database transaction. Saved profile edits
+persist. Quick limits Full access consent to **This Session** and disables
+terminal recovery across restarts.
+
+Quick and guided named setup enable OAuth. Manual named setup defaults to
+disabled OAuth. When enabled, the gateway serves the protected resource and
+authorization server on the connection's public HTTPS origin. OAuth routes
+require the public Host and a matching issuer. Public clients identify through
+HTTPS Client ID Metadata Documents (CIMD) on
+[allowed hosts](../Reference/Config.md#transport-definitions). Before a fetch,
+the gateway checks that a Gemini redirect carries the metadata URL's account
+identifier or, for Antigravity, that the exact metadata and callback URLs
+match the pinned pair. URLSession validates TLS for the original host and
+rejects redirects and other authentication challenges. The fetch uses no
+cookies or stored credentials and is limited to eight seconds and 64 KiB.
+The document must bind its own URL and the exact redirect URI. Matching
+ignores registered loopback redirect ports.
+
+Direct fetches pin a checked public IP address and reject private, loopback
+and special-use addresses. This is the default. Each new CIMD request on a
+Quick or named tunnel reads the App's **Use system proxy** preference. Only
+HTTPS requests on port 443 to an exact, canonical hostname on both the
+connection's allowlist and the [built-in list](../Reference/CloudflareRunbook.md#oauth-client-pairing)
+can use the proxy. Custom hosts and other supported ports stay direct.
+
+Only the first system route applies. An explicit direct route retains public
+address pinning. An HTTP or HTTPS proxy (CONNECT) or SOCKS5 proxy receives
+the hostname, resolves it and controls access to the destination. The App
+cannot independently verify the final IP address. Automatic proxy discovery,
+PAC scripts, credentials, malformed or unsupported routes and proxy failures
+stop the fetch without trying another route.
 
 The browser displays client and redirect hosts and a six-character pairing code.
 It can only poll a separate opaque status handle. Approval and denial require the
@@ -177,8 +202,8 @@ OAuth authenticates that identity; profile, project and local Full access
 consent still apply. Client secrets and Dynamic Client Registration are not part
 of this authorization surface.
 
-Authorization codes and tokens contain 256 random bits; GRDB stores their SHA-256
-digests and bindings, never their plaintext. Codes expire after 60 seconds and
+Authorization codes and tokens contain 256 random bits. Named tunnels persist
+their SHA-256 digests and bindings in GRDB. Codes expire after 60 seconds and
 bind client ID, exact redirect URI, S256 PKCE and resource. Access tokens last one
 hour and bind `https://<hostname>/mcp`. Refresh tokens rotate on every use and
 expire after 30 idle days. Reuse of a rotated refresh token revokes its grant.
@@ -187,12 +212,13 @@ token revocation invalidates that token; refresh token revocation invalidates th
 grant. Grant revocation from Client access, the owner CLI, refresh-token revocation
 or refresh-token reuse also ends the grant's active gateway sessions and open
 streams. Audit records `oauth.grant_revoked` and completion as
-`oauth.sessions_ended`, bound to the grant principal. OAuth credentials never enter
-Keychain. In-flight OAuth admissions retain principal revocation state until they
-drain, so revocation during idle cleanup or initialization cannot publish a new
-session. The service keeps one lock-protected Access Token digest per Cloudflare
-profile across listener startup and shutdown; rotation and rollback publish the
-digest synchronously after the corresponding Keychain write. Saves and deletion
+`oauth.sessions_ended`, bound to the grant principal. MCP OAuth credentials
+never enter Keychain. In-flight OAuth admissions retain principal revocation
+state until they drain. Revocation during idle cleanup or initialization
+prevents publication of a new session. The service keeps one lock-protected
+Access Token digest per named tunnel across listener startup and shutdown.
+Rotation and rollback publish the digest synchronously after the corresponding
+Keychain write. Saves and deletion
 serialize each profile's credential mutation from the initial secret reads
 through activation and rollback.
 
@@ -230,11 +256,14 @@ OAuth endpoints and failed Bearer requests use address token buckets, with grant
 buckets for grant-bound operations. OAuth audit records requests, local decisions,
 expiry, token issuance, refresh, token and grant revocation, and refresh reuse.
 Failed Bearer audit is limited to one summary event per minute per listener.
-No credential values enter these events. Cloudflare Verified requires an allowed
-tool audit event from the current Access Token or a live OAuth grant, bound to
-that credential's profile and the current tunnel start. OAuth protocol events
-cannot establish Verified; replacement or revocation removes the affected
-credential's verification evidence.
+No credential values enter these events. Cloudflare verification searches
+the latest 1,000 audit events for a successful tool call since tunnel startup.
+The event must match the tunnel instance and name, plus the principal digest
+and profile of the current static credential or an unrevoked OAuth grant
+for that resource.
+Pairing, initialization, listing tools and permission admission do not count.
+Rotation or revocation disqualifies the affected credential's evidence.
+Only a matching OAuth grant can identify a client host.
 
 ## Local Client Configuration
 
@@ -342,8 +371,8 @@ the host to dispatch the operation again.
 ## Persistence And Logging
 
 GRDB stores projects, profiles, provider health, manifest revisions,
-permission requests, execution authority, OAuth requests/grants and credential digests, bounded MCP execution receipts and redacted audit metadata. The Data Protection Keychain
-stores transport keys and access token values.
+permission requests, execution authority, named-tunnel OAuth records and
+credential digests, bounded MCP execution receipts and redacted audit metadata.
 App logs are JSONL, mode `0600`, rotated, bounded, and redact secret-like
 fields.
 

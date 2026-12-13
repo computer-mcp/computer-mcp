@@ -1,6 +1,210 @@
+import AppKit
 import ComputerMCPControlPlane
 import ComputerMCPCore
 import SwiftUI
+
+/// Native forms own the scrolling, section backgrounds, separators and control spacing.
+struct SettingsPage<Content: View>: View {
+  var refresh: (() -> Void)? = nil
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    Form { content }
+      .formStyle(.grouped)
+      .scrollContentBackground(.hidden)
+      .frame(maxWidth: 720)
+      .toolbar {
+        if let refresh {
+          ToolbarItem(placement: .primaryAction) {
+            RefreshButton(action: refresh)
+          }
+        }
+      }
+  }
+}
+
+extension AppLocalization {
+  static func text(_ key: String) -> Text {
+    .init(LocalizedStringKey(key), bundle: resourceBundle)
+  }
+}
+
+struct SettingsGroup<Content: View>: View {
+  let title: String?
+  let footer: String?
+  let content: Content
+
+  init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: () -> Content) {
+    self.title = title
+    self.footer = footer
+    self.content = content()
+  }
+
+  var body: some View {
+    Section {
+      content
+    } header: {
+      if let title {
+        AppLocalization.text(title)
+          .font(.headline)
+      }
+    } footer: {
+      if let footer {
+        AppLocalization.text(footer)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+}
+
+struct SettingsIcon: View {
+  let systemImage: String
+  let color: Color
+  let size: CGFloat
+
+  init(systemImage: String, color: Color, size: CGFloat = 23) {
+    self.systemImage = systemImage
+    self.color = color
+    self.size = size
+  }
+
+  init(_ section: AppSection, size: CGFloat = 23) {
+    self.init(systemImage: section.systemImage, color: section.iconColor, size: size)
+  }
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+    Image(systemName: systemImage)
+      .symbolRenderingMode(.monochrome)
+      .font(.system(size: size * 0.55, weight: .medium))
+      .foregroundStyle(.white)
+      .frame(width: size, height: size)
+      .background(color.gradient, in: shape)
+      .overlay { shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.5) }
+      .shadow(color: .black.opacity(0.16), radius: size * 0.055, y: size * 0.045)
+      .accessibilityHidden(true)
+  }
+}
+
+extension AppSection {
+  fileprivate var iconColor: Color {
+    switch self {
+    case .home, .profiles, .permissions: .blue
+    case .gatewayDetails, .localClients, .general, .audit: .gray
+    case .chatgpt: .mint
+    case .cloudflare: .orange
+    case .projects: .cyan
+    case .providers: .brown
+    case .plugins: .purple
+    case .tunnels: .indigo
+    case .diagnostics: .pink
+    }
+  }
+}
+
+struct SettingsHero<Icon: View, Detail: View>: View {
+  let title: String
+  @ViewBuilder let icon: Icon
+  @ViewBuilder let detail: Detail
+
+  var body: some View {
+    VStack(spacing: 8) {
+      icon
+      AppLocalization.text(title)
+        .font(.title2.weight(.bold))
+        .accessibilityAddTraits(.isHeader)
+      detail
+        .foregroundStyle(.secondary)
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity, minHeight: 128)
+    .padding(.vertical, 3)
+  }
+}
+
+struct AppIdentityIcon: View {
+  var body: some View {
+    Image(nsImage: NSApplication.shared.applicationIconImage)
+      .resizable()
+      .scaledToFit()
+      .frame(width: 68, height: 68)
+      .accessibilityHidden(true)
+  }
+}
+
+struct SettingsRow<Trailing: View>: View {
+  let title: String
+  let detail: String?
+  let icon: SettingsIcon?
+  let trailing: Trailing
+
+  init(
+    _ title: String,
+    detail: String? = nil,
+    icon: SettingsIcon? = nil,
+    @ViewBuilder trailing: () -> Trailing
+  ) {
+    self.title = title
+    self.detail = detail
+    self.icon = icon
+    self.trailing = trailing()
+  }
+
+  var body: some View {
+    HStack(spacing: 11) {
+      icon
+      VStack(alignment: .leading, spacing: 2) {
+        AppLocalization.text(title)
+        if let detail {
+          AppLocalization.text(detail)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+      }
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+      trailing
+    }
+    .frame(minHeight: detail == nil ? 25 : 37)
+    .contentShape(Rectangle())
+  }
+}
+
+struct SettingsLink: View {
+  @EnvironmentObject private var model: ComputerMCPAppModel
+  let section: AppSection
+  let detail: String?
+  let value: String?
+
+  init(_ section: AppSection, detail: String? = nil, value: String? = nil) {
+    self.section = section
+    self.detail = detail
+    self.value = value
+  }
+
+  var body: some View {
+    Button {
+      model.selectedSection = section
+    } label: {
+      SettingsRow(section.titleKey, detail: detail, icon: SettingsIcon(section)) {
+        if let value {
+          Text(verbatim: value)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.trailing)
+        }
+        Image(systemName: "chevron.forward")
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(.tertiary)
+          .accessibilityHidden(true)
+      }
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("settings.open.\(section.rawValue)")
+  }
+}
 
 struct ProjectHeader<Actions: View>: View {
   let title: String
@@ -18,22 +222,18 @@ struct ProjectHeader<Actions: View>: View {
   }
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 16) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(verbatim: AppLocalization.string(title))
-          .font(.title2.weight(.semibold))
-        Text(verbatim: AppLocalization.string(subtitle))
-          .foregroundStyle(.secondary)
+    AppLocalization.text(subtitle)
+      .foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 20)
+      .padding(.vertical, 12)
+      .navigationTitle(AppLocalization.text(title))
+      .toolbar {
+        ToolbarItemGroup(placement: .primaryAction) {
+          actions
+            .controlSize(.regular)
+        }
       }
-
-      Spacer(minLength: 24)
-
-      actions
-        .controlSize(.regular)
-    }
-    .padding(.horizontal, 24)
-    .padding(.top, 20)
-    .padding(.bottom, 14)
   }
 }
 
@@ -44,6 +244,10 @@ struct RefreshButton: View {
     Button(action: action) {
       Label("Refresh", systemImage: "arrow.clockwise")
     }
+    .labelStyle(.iconOnly)
+    .keyboardShortcut("r")
+    .help("Refresh")
+    .accessibilityIdentifier("navigation.refresh")
   }
 }
 

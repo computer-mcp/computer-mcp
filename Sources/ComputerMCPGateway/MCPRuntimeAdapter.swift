@@ -12,22 +12,25 @@ package enum MCPRuntimeAdapter: Sendable {
   package static func makeGatewayServer(
     configuration: GatewayConfiguration,
     registry: any GatewayAsyncToolServing,
-    transportTrace: GatewayTransportTrace? = nil
+    transportTrace: GatewayTransportTrace? = nil,
+    supportsNotifications: Bool = true
   ) async -> MCP.Server {
     let instructions = serverInstructions(for: configuration)
     let server = MCP.Server(
-      name: configuration.server.name,
-      version: ComputerMCPCLI.version,
-      title: "Computer MCP Gateway",
+      info: Implementation(
+        name: configuration.server.name, version: ComputerMCPCLI.version,
+        title: "Computer MCP Gateway"),
       instructions: instructions,
-      capabilities: .init(tools: .init(listChanged: true))
+      capabilities: .init(tools: .init(listChanged: supportsNotifications)),
+      configuration: .handshake
     )
 
     await registerGatewayHandlers(
       server: server,
       configuration: configuration,
       registry: registry,
-      transportTrace: transportTrace
+      transportTrace: transportTrace,
+      supportsNotifications: supportsNotifications
     )
     return server
   }
@@ -40,7 +43,7 @@ package enum MCPRuntimeAdapter: Sendable {
     let transport = MCPInitializeNormalizationTransport(wrapping: StdioTransport())
     do {
       try await server.start(transport: transport)
-      await server.waitUntilCompleted()
+      try await server.waitUntilFinished()
       await registry.shutdown()
     } catch {
       await registry.shutdown()
@@ -78,23 +81,26 @@ package enum MCPRuntimeAdapter: Sendable {
     server: MCP.Server,
     configuration: GatewayConfiguration,
     registry: any GatewayAsyncToolServing,
-    transportTrace: GatewayTransportTrace?
+    transportTrace: GatewayTransportTrace?,
+    supportsNotifications: Bool
   ) async {
-    let changes = registry.toolChanges(context: .empty)
-    let notifier = MCPToolCatalogNotifier(
-      registry: registry, changes: changes,
-      initialCatalog: try? await registry.listToolsAsync(context: .empty))
-    await server.onNotification(InitializedNotification.self) { [weak server] _ in
-      if let server { await notifier.start(server: server) }
+    if supportsNotifications {
+      let changes = registry.toolChanges(context: .empty)
+      let notifier = MCPToolCatalogNotifier(
+        registry: registry, changes: changes,
+        initialCatalog: try? await registry.listToolsAsync(context: .empty))
+      await server.addNotificationHandler(for: InitializedNotification.self) { [weak server] _ in
+        if let server { await notifier.start(server: server) }
+      }
     }
 
-    await server.withMethodHandler(MCP.ListTools.self) { _ in
+    await server.setHandler(for: MCP.ListTools.self) { _, _ in
       try await registry.refreshTools(context: .empty)
       return MCP.ListTools.Result(
         tools: try await registry.listToolsAsync(context: .empty).map(\.sdkTool))
     }
 
-    await server.withMethodHandler(MCP.CallTool.self) { params in
+    await server.setHandler(for: MCP.CallTool.self) { params, _ in
       try Task.checkCancellation()
       let arguments: JSONValue?
       if let sdkArguments = params.arguments {

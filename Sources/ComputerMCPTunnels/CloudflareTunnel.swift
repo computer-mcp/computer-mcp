@@ -112,6 +112,8 @@ package enum CloudflareTunnelLifecycleState: String, Codable, Equatable, Sendabl
 }
 
 package struct CloudflareTunnelStatus: Codable, Equatable, Sendable {
+  /// In-process comparison only. Local executable paths and client policy stay out of status JSON.
+  package var launchConfiguration: CloudflareTunnelTransportConfig?
   package var profileID: String
   package var state: CloudflareTunnelLifecycleState
   package var processID: Int32?
@@ -133,6 +135,7 @@ package struct CloudflareTunnelStatus: Codable, Equatable, Sendable {
   }
 
   package init(
+    launchConfiguration: CloudflareTunnelTransportConfig? = nil,
     profileID: String,
     state: CloudflareTunnelLifecycleState,
     processID: Int32?,
@@ -142,6 +145,7 @@ package struct CloudflareTunnelStatus: Codable, Equatable, Sendable {
     startedAt: Date?,
     lastError: String?
   ) {
+    self.launchConfiguration = launchConfiguration
     self.profileID = profileID
     self.state = state
     self.processID = processID
@@ -265,12 +269,35 @@ package struct CloudflareCredentialState: Codable, Equatable, Sendable {
   }
 }
 
+package struct CloudflaredLaunchContext: Sendable {
+  package let directory: URL
+
+  package init(directory: URL) {
+    self.directory = directory
+  }
+
+  package var environment: [String: String] {
+    [
+      "HOME": directory.path, "XDG_CONFIG_HOME": directory.path, "TMPDIR": directory.path,
+      "PATH": "/usr/bin:/bin",
+    ]
+  }
+
+  package func writeEmptyConfig() throws -> URL {
+    // An isolated HOME alone still permits cloudflared's system-wide config search.
+    let config = directory.appendingPathComponent("config.yml")
+    try Data("{}\n".utf8).write(to: config, options: .withoutOverwriting)
+    return config
+  }
+}
+
 package struct CloudflareRuntimeState {
   package var profile: CloudflareTunnelConfiguration
   package var state: CloudflareTunnelLifecycleState
   package var process: ManagedServiceProcess?
   package var origin: (any HTTPOriginLifecycle)?
   package var tokenFile: URL?
+  package var launchDirectory: URL?
   package var stdoutHandle: FileHandle?
   package var stderrHandle: FileHandle?
   package var startedAt: Date?

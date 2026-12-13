@@ -32,7 +32,9 @@ package final class GatewayDatabase: OAuthStore, @unchecked Sendable {
   private var permissionStoreCache: SQLitePermissionStore?
   private let transientCounter = TransientAuthorizationEpochCounter()
   let permissionRuntimeLock = NSLock()
-  var permissionRuntimeCache: GatewayPermissionRuntime?
+  // The lease spans gaps between runtime users. A live runtime retains this database.
+  var permissionRuntimeState: GatewayPermissionRuntimeState?
+  weak var permissionRuntimeCache: GatewayPermissionRuntime?
   private var authorityChangeHandler: (@Sendable () -> Void)?
 
   package var transientAuthorizationEpochCounter: any AuthorizationEpochCounter { transientCounter }
@@ -292,7 +294,7 @@ package final class GatewayDatabase: OAuthStore, @unchecked Sendable {
     _ body: (Database) throws -> Result
   ) throws -> Result {
     let store = try configuredPermissionStore()
-    let service = permissionRuntimeLock.withLock { permissionRuntimeCache?.service }
+    let service = permissionRuntimeLock.withLock { permissionRuntimeState?.service }
     guard
       (!requiresProfilePolicy && managementAuthorization == nil && providerActivation == nil)
         || service != nil
@@ -1612,7 +1614,7 @@ package final class GatewayDatabase: OAuthStore, @unchecked Sendable {
     let profileSource =
       try resolution.profileDeclarations.map(Self.profileSource) ?? expected.profileSource
     let sourceChanged = profileSource != expected.profileSource
-    guard !sourceChanged || permissionRuntimeLock.withLock({ permissionRuntimeCache != nil }) else {
+    guard !sourceChanged || permissionRuntimeLock.withLock({ permissionRuntimeState != nil }) else {
       throw GatewayPermissionError.invalidPolicySnapshot
     }
     let proposed = ConfigurationState(

@@ -42,8 +42,6 @@ extension JSONValue {
       self = .number(value)
     case .string(let value):
       self = .string(value)
-    case .data:
-      self = .string(sdkValue.description)
     case .array(let value):
       self = .array(value.map(JSONValue.init(sdkValue:)))
     case .object(let value):
@@ -56,12 +54,12 @@ extension MCPTool {
   package var sdkTool: MCP.Tool {
     MCP.Tool(
       name: name,
-      title: title,
       description: description,
       inputSchema: inputSchema.sdkValue,
-      annotations: annotations?.sdkAnnotations ?? nil,
+      title: title,
+      annotations: annotations?.sdkAnnotations ?? [],
       outputSchema: outputSchema?.sdkValue,
-      _meta: exportedMetadata?.sdkMetadata
+      meta: exportedMetadata?.sdkMetadata
     )
   }
 }
@@ -82,17 +80,25 @@ extension JSONValue {
     guard let object = objectValue else {
       return nil
     }
-    return MCP.Metadata(additionalFields: object.mapValues(\.sdkValue))
+    return MCP.Metadata(fields: object.mapValues(\.sdkValue))
   }
 }
 
 extension JSONValue {
+  package static func sdkToolResult(_ result: MCP.CallTool.Result) throws -> JSONValue {
+    try validateResultType(result.resultType)
+    return try sdkToolResult(
+      content: result.content, structuredContent: result.structuredContent,
+      isError: result.isError, meta: result.meta)
+  }
+
   package static func sdkToolResult(
     content: [MCP.Tool.Content],
     structuredContent: MCP.Value?,
     isError: Bool?,
     meta: MCP.Metadata?
   ) throws -> JSONValue {
+    try validateContent(content)
     var object: [String: JSONValue] = [
       "content": .array(try content.map { try JSONValue.encoded($0) }),
       "isError": isError.map(JSONValue.bool) ?? .null,
@@ -107,34 +113,38 @@ extension JSONValue {
   }
 
   package func sdkCallToolResult() throws -> MCP.CallTool.Result {
-    guard let object = objectValue else {
-      return MCP.CallTool.Result(
-        content: [.text(text: encodedText(), annotations: nil, _meta: nil)]
-      )
-    }
-
-    let isError = object["isError"]?.boolValue
-    let structuredContent = object["structuredContent"]?.sdkValue
-    let meta = object["_meta"]?.sdkMetadata
-    if let values = object["content"]?.arrayValue {
-      // Decode the complete protocol content; unsupported or malformed items must
-      // fail instead of silently turning a partial result into a successful reply.
-      let content = try JSONDecoder().decode(
-        [MCP.Tool.Content].self, from: JSONEncoder().encode(values))
-      return MCP.CallTool.Result(
-        content: content,
-        structuredContent: structuredContent,
-        isError: isError,
-        _meta: meta
-      )
+    let object = objectValue
+    if object?["content"]?.arrayValue != nil {
+      var result = try JSONDecoder().decode(
+        MCP.CallTool.Result.self, from: JSONEncoder().encode(self))
+      try Self.validateResultType(result.resultType)
+      try Self.validateContent(result.content)
+      if object?["structuredContent"] == .null { result.structuredContent = .null }
+      return result
     }
 
     return MCP.CallTool.Result(
-      content: [.text(text: encodedText(), annotations: nil, _meta: nil)],
-      structuredContent: structuredContent,
-      isError: isError,
-      _meta: meta
+      content: [.text(encodedText())],
+      structuredContent: object?["structuredContent"]?.sdkValue,
+      isError: object?["isError"]?.boolValue ?? false,
+      meta: object?["_meta"]?.sdkMetadata
     )
+  }
+
+  private static func validateResultType(_ type: MCP.ResultType) throws {
+    // Task and input-required results can have empty content and a false error flag.
+    guard type == .complete else {
+      throw DecodingError.dataCorrupted(
+        .init(codingPath: [], debugDescription: "Expected a completed MCP tool result."))
+    }
+  }
+
+  private static func validateContent(_ content: [MCP.Tool.Content]) throws {
+    // The SDK retains unknown blocks. The host must reject the entire result in either direction.
+    for case .unknown in content {
+      throw DecodingError.dataCorrupted(
+        .init(codingPath: [], debugDescription: "Unknown MCP tool content type."))
+    }
   }
 
   private func encodedText() -> String {

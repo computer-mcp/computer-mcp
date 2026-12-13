@@ -1,15 +1,6 @@
 {
-  "originHash" : "730cbbfa3e19898ac28b5acf731ec0779389e76fd16041d04affa03bf278162d",
+  "originHash" : "2ade16fab2cacf2ee4cf87dcfda7198e02efdad2750c9fcb8bd11ce41567a526",
   "pins" : [
-    {
-      "identity" : "eventsource",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/mattt/eventsource.git",
-      "state" : {
-        "revision" : "a3a85a85214caf642abaa96ae664e4c772a59f6e",
-        "version" : "1.4.1"
-      }
-    },
     {
       "identity" : "grdb.swift",
       "kind" : "remoteSourceControl",
@@ -74,21 +65,21 @@
       }
     },
     {
+      "identity" : "swift-mcp-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swift-library/swift-mcp-sdk.git",
+      "state" : {
+        "revision" : "bf9229eb39aea1b9d8a2e6c473592181b3c0c406",
+        "version" : "1.0.0-rc.1.swift-library.1"
+      }
+    },
+    {
       "identity" : "swift-nio",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",
       "state" : {
         "revision" : "cd3e1152083706d77b223fb29110e590efcc70c0",
         "version" : "2.101.2"
-      }
-    },
-    {
-      "identity" : "swift-sdk",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/computer-mcp/swift-sdk.git",
-      "state" : {
-        "revision" : "0603094e1c1a6fe249ebb1a1fd71c499cc2c55a3",
-        "version" : "0.13.2-computer-mcp.1"
       }
     },
     {

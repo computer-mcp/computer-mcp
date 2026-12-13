@@ -14,6 +14,8 @@
 	<string>%@ 字节</string>
 	<key>%@ can't be read. Until it can, nothing it limits is allowed; the settings below apply again once it can be read.</key>
 	<string>无法读取%@。在能读取之前，它所限制的一切都不允许；能读取后，下面的设置会重新生效。</string>
+	<key>%@ configured</key>
+	<string>已配置 %@ 个</string>
 	<key>%@ isn't available: it isn't installed, or its command didn't respond.</key>
 	<string>%@ 不可用：未安装，或其命令没有响应。</string>
 	<key>%@ ms</key>
@@ -68,6 +70,10 @@
 	<string>权限不可用</string>
 	<key>Accessibility</key>
 	<string>辅助功能</string>
+	<key>Account</key>
+	<string>账号</string>
+	<key>Account ID</key>
+	<string>账号 ID</string>
 	<key>Account availability and organization policy are managed in ChatGPT.</key>
 	<string>账号可用性和组织策略由 ChatGPT 管理。</string>
 	<key>Activate</key>
@@ -120,12 +126,22 @@
 	<string>在 Computer MCP 中添加一个 Cloudflare 连接以继续。</string>
 	<key>Add owner policy for %@</key>
 	<string>为“%@”添加所有者策略</string>
+	<key>Add the MCP address as an HTTP server. Paste the secret value into the Authorization header. Anyone with this value can access the connection until it stops.</key>
+	<string>使用 MCP 地址添加 HTTP 服务器，然后将复制的密钥粘贴到 Authorization 请求头中。在连接停止前，任何持有此密钥的人都可以使用该连接。</string>
+	<key>Add the MCP address as an HTTP server. Set the Authorization header to Bearer followed by a space and your Computer MCP access token. To generate a replacement, edit the named tunnel below.</key>
+	<string>用 MCP 地址添加 HTTP 服务器。将 Authorization 请求头设为 Bearer，后接一个空格和你的 Computer MCP 访问令牌。如需重新生成令牌，请编辑下方的命名隧道。</string>
+	<key>Add the MCP address in the local app, CLI, or IDE, then sign in with OAuth.</key>
+	<string>在本机应用、命令行或 IDE 中添加 MCP 地址，然后通过 OAuth 登录。</string>
 	<key>Add the hostname and named-tunnel token. Computer MCP will create an access token for the protected loopback origin when requested.</key>
 	<string>添加主机名和命名隧道令牌。需要时，Computer MCP 会为受保护的本地回环源创建访问令牌。</string>
 	<key>Add the tunnel ID, tunnel-client profile, gateway profile, and OpenAI API key. The API key is stored in Keychain.</key>
 	<string>添加隧道 ID、tunnel-client 配置方案、网关配置方案和 OpenAI API 密钥。API 密钥会存储在钥匙串中。</string>
+	<key>Add to Claude</key>
+	<string>添加到 Claude</string>
 	<key>Add ~/.local/bin to PATH to invoke computer-mcp by name.</key>
 	<string>将 ~/.local/bin 添加到 PATH，即可按名称调用 computer-mcp。</string>
+	<key>Address ready. Waiting for a successful tool call.</key>
+	<string>地址已就绪，等待客户端成功调用工具。</string>
 	<key>Add…</key>
 	<string>添加…</string>
 	<key>Advanced</key>
@@ -208,16 +224,26 @@
 	<string>选择为空时不暴露任何工具。</string>
 	<key>An empty whitelist permits no tools.</key>
 	<string>空白名单不允许任何工具。</string>
+	<key>Another Cloudflare setup operation is in progress.</key>
+	<string>另一项 Cloudflare 设置操作正在进行中。</string>
+	<key>Another Cloudflare tool operation is in progress. Try again.</key>
+	<string>另一项 Cloudflare 工具操作正在进行中。请稍后重试。</string>
 	<key>Another client change is in progress. Try again shortly.</key>
 	<string>另一项客户端更改正在进行，请稍后再试。</string>
 	<key>Another gateway configuration change is in progress. Retry after it finishes.</key>
 	<string>另一项网关配置变更正在进行。请待其完成后重试。</string>
+	<key>Antigravity</key>
+	<string>Antigravity 客户端</string>
+	<key>Antigravity successfully used a tool on this Mac.</key>
+	<string>Antigravity 已成功调用这台 Mac 上的工具。</string>
 	<key>Any Host</key>
 	<string>任意主机</string>
 	<key>App</key>
 	<string>应用</string>
 	<key>App Server, Exec, and MCP paths are independently isolated.</key>
 	<string>App Server、Exec 和 MCP 路径相互独立隔离。</string>
+	<key>App-managed version %@</key>
+	<string>应用管理的版本 %@</string>
 	<key>Apple silicon</key>
 	<string>Apple 芯片</string>
 	<key>Application support</key>
@@ -252,14 +278,22 @@
 	<string>询问</string>
 	<key>Ask uses the profile's default project rule. A wildcard rule still applies.</key>
 	<string>“询问”使用配置方案的默认项目规则。通配规则仍然生效。</string>
+	<key>Ask your client to run a tool on this Mac. A successful call confirms the connection.</key>
+	<string>请让客户端调用这台 Mac 上的工具。调用成功即可确认连接正常。</string>
 	<key>Asset ID</key>
 	<string>归档 ID</string>
 	<key>Asset page %@</key>
 	<string>归档页 %@</string>
 	<key>Audit</key>
 	<string>审计</string>
+	<key>Audit Log</key>
+	<string>审计日志</string>
+	<key>Authentication failed. Reconnect or check the access token.</key>
+	<string>认证失败。请重新连接或检查访问令牌。</string>
 	<key>Available</key>
 	<string>可用</string>
+	<key>Back</key>
+	<string>后退</string>
 	<key>Background</key>
 	<string>后台</string>
 	<key>Bearer token</key>
@@ -278,6 +312,8 @@
 	<string>禁止读取的位置</string>
 	<key>Bookmark stale</key>
 	<string>书签已失效</string>
+	<key>Both options use the same tools and permissions. Temporary connections don’t support live notifications.</key>
+	<string>两种方式使用相同的工具和权限。临时连接不支持实时通知。</string>
 	<key>Broken link</key>
 	<string>符号链接已损坏</string>
 	<key>Built-in Tools</key>
@@ -306,6 +342,8 @@
 	<string>取消搜索</string>
 	<key>Cancelling and checking the result…</key>
 	<string>正在取消并核对结果…</string>
+	<key>Cancelling…</key>
+	<string>正在取消…</string>
 	<key>Capability</key>
 	<string>能力</string>
 	<key>Capability decision recorded</key>
@@ -346,14 +384,24 @@
 	<string>检查连接健康状态</string>
 	<key>Check for Request</key>
 	<string>检查请求</string>
+	<key>Check ownership and permissions of the private Cloudflare tools directory.</key>
+	<string>请检查 Cloudflare 工具专用目录的所有者和权限。</string>
 	<key>Check package</key>
 	<string>检查插件包</string>
+	<key>Check the connector name and URL in Claude, then authorize access.</key>
+	<string>在 Claude 中核对连接器名称和地址，然后授权。</string>
+	<key>Check these resources in Cloudflare. To resume, review the same account, hostname, and port. Canceling won’t delete any remote resources.</key>
+	<string>请在 Cloudflare 中核对这些资源。如需继续设置，请使用相同的账号、主机名和端口重新审查变更。取消不会删除任何远程资源。</string>
 	<key>Checked at</key>
 	<string>检查时间</string>
 	<key>Checking client access…</key>
 	<string>正在检查客户端权限…</string>
+	<key>Checking cloudflared…</key>
+	<string>正在检查 cloudflared…</string>
 	<key>Checking connection readiness</key>
 	<string>正在检查连接就绪状态</string>
+	<key>Checking the domain and tunnel…</key>
+	<string>正在检查域名和隧道…</string>
 	<key>Checking this connection</key>
 	<string>正在检查此连接</string>
 	<key>Checking…</key>
@@ -366,16 +414,28 @@
 	<string>检查此 MCP 的配置、凭据和进程记录。此版本暂不支持连接和工具目录检查。</string>
 	<key>Choose a ZIP, TAR or gzip package and enter its expected identity and SHA-256 from a trusted source.</key>
 	<string>选择 ZIP、TAR 或 gzip 包，并填入从可信来源获得的预期标识和 SHA-256。</string>
+	<key>Choose a client</key>
+	<string>选择客户端</string>
+	<key>Choose a connection</key>
+	<string>选择连接方式</string>
+	<key>Choose a domain</key>
+	<string>选择域名</string>
 	<key>Choose a profile</key>
 	<string>选择配置方案</string>
 	<key>Choose a project</key>
 	<string>选择项目</string>
 	<key>Choose a remote connection when you need one</key>
 	<string>需要时选择远程连接</string>
+	<key>Choose an absolute path to an executable cloudflared file or clear the path.</key>
+	<string>请选择 cloudflared 可执行文件的绝对路径，或清除路径。</string>
+	<key>Choose an account</key>
+	<string>选择账号</string>
 	<key>Choose an archive for your Mac. The App checks compatibility and source again before installation. Publisher provenance is not a signature.</key>
 	<string>请选择适合此 Mac 的归档包。安装前会重新检查兼容性和来源；发布者来源证明不等于签名。</string>
 	<key>Choose archive</key>
 	<string>选择归档包</string>
+	<key>Choose cloudflared</key>
+	<string>选择 cloudflared</string>
 	<key>Choose path…</key>
 	<string>选择路径…</string>
 	<key>Choose release archive</key>
@@ -386,12 +446,18 @@
 	<string>为 %@ 选择文件夹。现有项目权限将适用于此文件夹。</string>
 	<key>Choose what connected clients can do</key>
 	<string>选择已连接客户端可以执行的操作</string>
+	<key>Claude</key>
+	<string>Claude 客户端</string>
 	<key>Claude Code</key>
 	<string>Claude Code</string>
 	<key>Claude Desktop</key>
 	<string>Claude Desktop</string>
 	<key>Claude Desktop must be closed before applying this plan.</key>
 	<string>应用此更改前必须先退出 Claude Desktop。</string>
+	<key>Claude successfully used a tool on this Mac.</key>
+	<string>Claude 已成功调用这台 Mac 上的工具。</string>
+	<key>Claude, Gemini, and other remote clients</key>
+	<string>Claude、Gemini 等远程客户端</string>
 	<key>Clear Policy</key>
 	<string>清除策略</string>
 	<key>Clear Policy…</key>
@@ -414,6 +480,8 @@
 	<string>客户端权限状态不可用</string>
 	<key>Client profile unavailable</key>
 	<string>客户端配置不可用</string>
+	<key>Clients</key>
+	<string>客户端</string>
 	<key>Clients and Plugins</key>
 	<string>客户端与插件</string>
 	<key>Clients and plugins with access to a project can read it. With Read &amp; Write they can change it in worktrees and merge their work back.</key>
@@ -448,10 +516,24 @@
 	<string>Cloudflare 隧道诊断失败</string>
 	<key>Cloudflare connection is not configured</key>
 	<string>尚未配置 Cloudflare 连接</string>
+	<key>Cloudflare device authorization failed or expired.</key>
+	<string>Cloudflare 设备授权失败或已过期。</string>
 	<key>Cloudflare named tunnel</key>
 	<string>Cloudflare 命名隧道</string>
 	<key>Cloudflare named tunnel setup, protected origin, and real-request verification</key>
 	<string>Cloudflare 命名隧道设置、受保护源站与真实请求验证</string>
+	<key>Cloudflare returned an unexpected response.</key>
+	<string>Cloudflare 返回了意外的响应。</string>
+	<key>Cloudflare setup could not use its private local storage.</key>
+	<string>设置 Cloudflare 时无法访问本机的专用存储空间。</string>
+	<key>Cloudflare sign-out needs attention. Check the device authorization in your account.</key>
+	<string>退出 Cloudflare 登录时遇到问题。请检查账号中的设备授权。</string>
+	<key>Cloudflare tool installation requires an Apple silicon or Intel Mac.</key>
+	<string>安装 Cloudflare 工具需要配备 Apple 芯片或 Intel 处理器的 Mac。</string>
+	<key>Cloudflare tool version verification failed.</key>
+	<string>Cloudflare 工具版本验证失败。</string>
+	<key>Cloudflare tunnel 'Quick Tunnel' is already running.</key>
+	<string>Cloudflare 临时隧道已在运行。</string>
 	<key>Codex</key>
 	<string>Codex</string>
 	<key>Command</key>
@@ -534,6 +616,8 @@
 	<string>将 %@ 连接到 Computer MCP？</string>
 	<key>Connect ChatGPT</key>
 	<string>连接 ChatGPT</string>
+	<key>Connect Claude, Gemini, and other remote clients to this Mac.</key>
+	<string>让 Claude、Gemini 等远程客户端连接这台 Mac。</string>
 	<key>Connect Codex, Claude Code or Claude Desktop, or copy the stdio command for another client.</key>
 	<string>连接 Codex、Claude Code 或 Claude Desktop，或为其他客户端复制 stdio 命令。</string>
 	<key>Connect a local MCP client</key>
@@ -584,16 +668,34 @@
 	<string>组件需求</string>
 	<key>Control plane unavailable</key>
 	<string>控制平面不可用</string>
+	<key>Copied</key>
+	<string>已复制</string>
 	<key>Copy</key>
 	<string>复制</string>
+	<key>Copy Secret Header Value</key>
+	<string>复制授权请求头值</string>
+	<key>Copy URL</key>
+	<string>复制地址</string>
+	<key>Copy and Open</key>
+	<string>复制并打开</string>
+	<key>Copy failed</key>
+	<string>复制失败</string>
 	<key>Copy stdio Command</key>
 	<string>复制 stdio 命令</string>
 	<key>Copy this once into the external consumer. Computer MCP stores it only in Keychain.</key>
 	<string>请一次性复制到外部消费者。Computer MCP 只会将它存储在钥匙串中。</string>
+	<key>Copying the authorization header value…</key>
+	<string>正在复制 Authorization 请求头的值…</string>
+	<key>Could not copy the authorization header value.</key>
+	<string>无法复制 Authorization 请求头的值。</string>
 	<key>Could not create diagnostics archive.</key>
 	<string>无法创建诊断归档。</string>
+	<key>Could not download the official Cloudflare tool release.</key>
+	<string>无法下载 Cloudflare 工具的官方发行版。</string>
 	<key>Couldn't change %@</key>
 	<string>无法更改 %@</string>
+	<key>Create Tunnel and DNS Record</key>
+	<string>创建隧道和 DNS 记录</string>
 	<key>Create a remotely managed named tunnel</key>
 	<string>创建远程管理的命名隧道</string>
 	<key>Credential endpoint</key>
@@ -618,8 +720,12 @@
 	<string>自定义网络访问</string>
 	<key>Custom manifest-defined profile.</key>
 	<string>由自定义清单定义的配置方案。</string>
+	<key>Custom path</key>
+	<string>自定义路径</string>
 	<key>Custom…</key>
 	<string>自定义…</string>
+	<key>DNS record ID</key>
+	<string>DNS 记录 ID</string>
 	<key>Database</key>
 	<string>数据库</string>
 	<key>Declaration digest</key>
@@ -682,6 +788,8 @@
 	<string>搜索不会安装插件包或授予权限。</string>
 	<key>Documents</key>
 	<string>文稿</string>
+	<key>Domain</key>
+	<string>域名</string>
 	<key>Don't Allow</key>
 	<string>不允许</string>
 	<key>Done</key>
@@ -746,6 +854,8 @@
 	<string>结束访问</string>
 	<key>Enter a TOML policy to set limits for this owner.</key>
 	<string>输入 TOML 策略，为此所有者设置限制。</string>
+	<key>Enter a valid subdomain and a local port between 1 and 65535.</key>
+	<string>请输入有效的子域名和本地端口号（1 至 65535）。</string>
 	<key>Enter one host per line or separate hosts with commas. Use *. to include subdomains.</key>
 	<string>每行输入一个主机，或用逗号分隔。使用 *. 前缀以包含子域名。</string>
 	<key>Enter valid host names or IP addresses for custom network access.</key>
@@ -826,6 +936,8 @@
 	<string>仅适用于可信的标准输入输出适配器。调用沿用当前连接的项目和授权，不会获得本机审批权。</string>
 	<key>Foreground</key>
 	<string>前台</string>
+	<key>Forward</key>
+	<string>前进</string>
 	<key>Found in host PATH</key>
 	<string>在宿主 PATH 中找到</string>
 	<key>Found in installed application</key>
@@ -834,6 +946,8 @@
 	<string>完全访问</string>
 	<key>Full Access Allowed</key>
 	<string>允许完全访问</string>
+	<key>Full Access ends when this temporary session closes.</key>
+	<string>本次临时会话结束时，完全访问权限将失效。</string>
 	<key>Full Access for This Connection</key>
 	<string>仅本次连接完全访问</string>
 	<key>Full Access for This Session</key>
@@ -848,10 +962,16 @@
 	<string>完全访问</string>
 	<key>Gateway</key>
 	<string>网关</string>
+	<key>Gateway %@</key>
+	<string>网关：%@</string>
+	<key>Gateway Details</key>
+	<string>网关详情</string>
 	<key>Gateway Manifest</key>
 	<string>网关清单</string>
 	<key>Gateway calls</key>
 	<string>网关调用</string>
+	<key>Gateway configuration, projects, profiles, or plugins changed during discovery. Refresh before trying again.</key>
+	<string>网关配置、项目、配置方案或插件在服务发现期间发生了变化。请刷新后重试。</string>
 	<key>Gateway failed to start</key>
 	<string>网关启动失败</string>
 	<key>Gateway is running</key>
@@ -860,12 +980,24 @@
 	<string>网关已停止</string>
 	<key>Gateway profile</key>
 	<string>网关配置方案</string>
+	<key>Gateway profile 'cloudflare-observe' does not allow the cloudflare-tunnel caller.</key>
+	<string>“Cloudflare 观察”网关配置方案不允许通过 Cloudflare 隧道连接。</string>
+	<key>Gateway profile 'cloudflare-operate' does not allow the cloudflare-tunnel caller.</key>
+	<string>“Cloudflare 控制”网关配置方案不允许通过 Cloudflare 隧道连接。</string>
 	<key>Gateway runtime and local data plane</key>
 	<string>网关运行状态与本地数据平面</string>
+	<key>Gateway service</key>
+	<string>网关服务</string>
 	<key>Gateway state changing</key>
 	<string>网关状态正在变化</string>
 	<key>Gateway state is changing</key>
 	<string>网关状态正在变化</string>
+	<key>Gemini</key>
+	<string>Gemini 客户端</string>
+	<key>Gemini successfully used a tool on this Mac.</key>
+	<string>Gemini 已成功调用这台 Mac 上的工具。</string>
+	<key>General</key>
+	<string>通用</string>
 	<key>Generate a new Computer MCP Access Token</key>
 	<string>生成新的 Computer MCP 访问令牌</string>
 	<key>Generated</key>
@@ -886,6 +1018,8 @@
 	<string>仅适用于 HTTP。绑定完整服务器地址并保存设置，再通过“管理凭据”保存令牌。地址变更需要重新绑定；不接受重定向。</string>
 	<key>HTTP proxy</key>
 	<string>HTTP 代理</string>
+	<key>Header value copied. Keep it private.</key>
+	<string>已复制请求头的值，请妥善保管。</string>
 	<key>Headers: %@</key>
 	<string>请求头：%@</string>
 	<key>High</key>
@@ -910,10 +1044,10 @@
 	<string>主机</string>
 	<key>I understand and consent on this Mac to run this provider with Full Access.</key>
 	<string>我了解并同意在这台 Mac 上以“完全访问”模式运行此提供方。</string>
+	<key>If available, add a custom app on the web and paste the URL. Requires a personal account in the US, age 18+, English, and activity history turned on.</key>
+	<string>如果网页版支持自定义应用，请添加一个应用并粘贴地址。你需年满 18 岁，在美国使用个人账号，将语言设为英语并开启活动记录。</string>
 	<key>Include trusted hosts</key>
 	<string>包含可信主机</string>
-	<key>Independent OpenAI Secure MCP and Cloudflare named tunnel lifecycles</key>
-	<string>相互独立的 OpenAI Secure MCP 与 Cloudflare 命名隧道生命周期</string>
 	<key>Inherited from project %@</key>
 	<string>继承自项目%@</string>
 	<key>Input %@</key>
@@ -944,10 +1078,24 @@
 	<string>已安装</string>
 	<key>Installed archive</key>
 	<string>已安装的归档包</string>
+	<key>Installed on first use if needed. You can also choose a local executable.</key>
+	<string>首次使用时按需安装，也可以选择本机已有的可执行文件。</string>
+	<key>Installing cloudflared…</key>
+	<string>正在安装 cloudflared…</string>
 	<key>Intel</key>
 	<string>Intel 处理器</string>
+	<key>Invalid Cloudflare profile: cloudflared path must be absolute.</key>
+	<string>Cloudflare 配置中的 cloudflared 路径必须是绝对路径。</string>
+	<key>Invalid Cloudflare profile: origin and metrics ports are invalid.</key>
+	<string>Cloudflare 配置中的源站端口或指标端口无效。请使用两个不同的端口。</string>
+	<key>Invalid Cloudflare profile: public hostname is invalid.</key>
+	<string>Cloudflare 配置中的公共主机名无效。</string>
+	<key>Invalid Cloudflare profile: tunnel name is invalid.</key>
+	<string>Cloudflare 配置中的隧道名称无效。</string>
 	<key>Invalid TOML</key>
 	<string>TOML 无效</string>
+	<key>Invalid local gateway socket configuration: The gateway has reached its HTTP listener capacity.</key>
+	<string>网关的 HTTP 监听器数量已达上限。</string>
 	<key>Invalid plugin request. Check repository identity, tag, query length and page bounds.</key>
 	<string>插件请求无效。请检查仓库标识、发布标签、搜索长度及页码范围。</string>
 	<key>It now shows: %@.</key>
@@ -972,6 +1120,8 @@
 	<string>留空以使用已配置的提供方或 PATH。</string>
 	<key>Leave the API key blank to keep the existing Keychain value.</key>
 	<string>API 密钥留空即可保留钥匙串中的现有值。</string>
+	<key>Let authorized clients use tools on this Mac.</key>
+	<string>允许已授权的客户端使用这台 Mac 上的工具。</string>
 	<key>Load Built-in Defaults</key>
 	<string>载入内置默认值</string>
 	<key>Load release</key>
@@ -990,6 +1140,8 @@
 	<string>正在加载所有者策略…</string>
 	<key>Loading audit log</key>
 	<string>正在加载审计日志</string>
+	<key>Loading domains…</key>
+	<string>正在加载域名…</string>
 	<key>Loading gateway status</key>
 	<string>正在加载网关状态</string>
 	<key>Loading plugins</key>
@@ -1012,6 +1164,8 @@
 	<string>本地应用与 CLI 管理，绝不通过隧道暴露。</string>
 	<key>Local CLI</key>
 	<string>本机命令行</string>
+	<key>Local Clients</key>
+	<string>本地客户端</string>
 	<key>Local MCP</key>
 	<string>本机 MCP</string>
 	<key>Local MCP Server</key>
@@ -1030,6 +1184,8 @@
 	<string>本地开发</string>
 	<key>Local only</key>
 	<string>仅限本地</string>
+	<key>Local origin</key>
+	<string>本地源站</string>
 	<key>Local process</key>
 	<string>本地进程</string>
 	<key>Local socket</key>
@@ -1046,6 +1202,8 @@
 	<string>MCP 注册</string>
 	<key>MCP Servers</key>
 	<string>MCP 服务器</string>
+	<key>MCP address</key>
+	<string>MCP 地址</string>
 	<key>MCP credentials require an exact endpoint binding using HTTPS or loopback HTTP, and a valid Keychain account.</key>
 	<string>MCP 凭据必须绑定完整的 HTTPS 或本机回环 HTTP 地址，并使用有效的钥匙串账户。</string>
 	<key>MCP enabled</key>
@@ -1060,36 +1218,52 @@
 	<string>发起一次测试 MCP 请求</string>
 	<key>Manage MCP</key>
 	<string>管理 MCP</string>
+	<key>Manage Tunnels</key>
+	<string>管理隧道</string>
 	<key>Manage credential</key>
 	<string>管理凭据</string>
 	<key>Managed Limits</key>
 	<string>托管限制</string>
+	<key>Managed by Computer MCP</key>
+	<string>由 Computer MCP 管理</string>
 	<key>Managed limits cap what can be granted here. A source that can't be read limits everything it could limit until it can be read.</key>
 	<string>托管限制决定这里最多能授予什么。无法读取的来源，在能读取之前，会把它可以限制的设置全部按最严处理。</string>
 	<key>Managed limits prevent Full Access.</key>
 	<string>受管限制禁止完全访问。</string>
 	<key>Managed limits restrict these choices.</key>
 	<string>受管限制缩小了此处的可选范围。</string>
+	<key>Management</key>
+	<string>管理</string>
 	<key>Manifest</key>
 	<string>清单</string>
 	<key>Manifest SHA-256</key>
 	<string>清单 SHA-256</string>
 	<key>Manual registration</key>
 	<string>手动注册</string>
+	<key>Manual setup</key>
+	<string>手动设置</string>
 	<key>Memory</key>
 	<string>内存</string>
 	<key>Metrics port</key>
 	<string>指标端口</string>
 	<key>Missing</key>
 	<string>缺失</string>
+	<key>More options</key>
+	<string>更多选项</string>
 	<key>Named tunnel</key>
 	<string>命名隧道</string>
 	<key>Named tunnel credentials are incomplete</key>
 	<string>命名隧道凭据不完整</string>
 	<key>Named tunnel credentials are ready</key>
 	<string>命名隧道凭据已就绪</string>
+	<key>Named tunnel diagnostics</key>
+	<string>命名隧道诊断</string>
+	<key>Named tunnel must not be empty.</key>
+	<string>命名隧道名称不能为空。</string>
 	<key>Named-tunnel token</key>
 	<string>命名隧道令牌</string>
+	<key>Named-tunnel token is required when creating the Tunnel configuration.</key>
+	<string>创建隧道配置时需要提供命名隧道令牌。</string>
 	<key>Need help?</key>
 	<string>需要帮助？</string>
 	<key>Needs a Computer MCP update</key>
@@ -1120,10 +1294,20 @@
 	<string>新连接将使用此配置方案。现有连接保留当前方案，进行中的工作不会停止。</string>
 	<key>New plugins start disabled. Updates keep host settings and earlier versions. External dependencies are not installed.</key>
 	<string>新插件默认停用。更新会保留宿主设置和先前版本，不会安装外部依赖。</string>
+	<key>New tunnel</key>
+	<string>新建隧道</string>
 	<key>Next page</key>
 	<string>下一页</string>
 	<key>Next step</key>
 	<string>下一步</string>
+	<key>No Cloudflare account or domain needed. The address expires when you stop.</key>
+	<string>无需 Cloudflare 账号或域名。停止后地址失效。</string>
+	<key>No Cloudflare accounts are available.</key>
+	<string>没有可用的 Cloudflare 账号。</string>
+	<key>No Cloudflare accounts are available. Cancel and sign in with another account.</key>
+	<string>没有可用的 Cloudflare 账号。请取消并改用其他账号登录。</string>
+	<key>No MCP registrations</key>
+	<string>尚未注册 MCP 服务器</string>
 	<key>No Policy Ceiling</key>
 	<string>策略未设上限</string>
 	<key>No approval</key>
@@ -1142,6 +1326,8 @@
 	<string>尚未观察到本次端到端请求</string>
 	<key>No diagnostic checks were returned.</key>
 	<string>未返回诊断检查结果。</string>
+	<key>No domains available for this account.</key>
+	<string>此账号下没有可用的域名。</string>
 	<key>No executable was resolved for this dependency. Follow its setup instructions or set a host binding.</key>
 	<string>未能为此依赖找到可执行文件，请按依赖说明配置，或在宿主中绑定路径。</string>
 	<key>No installable archives on this release page.</key>
@@ -1218,6 +1404,10 @@
 	<string>未验证</string>
 	<key>Not verified: tool execution, remote profile permissions, system permissions and persistent host services.</key>
 	<string>未验证：工具执行、远程配置权限、系统权限及持久化宿主服务。</string>
+	<key>OAuth client access requires the local owner and a remote profile.</key>
+	<string>授权 OAuth 客户端访问需要本机所有者使用远程配置方案。</string>
+	<key>OAuth client metadata</key>
+	<string>OAuth 客户端元数据</string>
 	<key>OK</key>
 	<string>好</string>
 	<key>Observe</key>
@@ -1236,6 +1426,8 @@
 	<string>只移除此安装记录所属的文件，保留宿主设置、其他版本和外部依赖。</string>
 	<key>Only this reviewed record will be retired. No process or downstream action will be started.</key>
 	<string>仅清理这条已查看的记录，不会启动进程或执行下游操作。</string>
+	<key>Only used to fetch Gemini, Claude, and Antigravity client details at sign-in over HTTPS (port 443). Custom hosts and nonstandard ports still connect directly.</key>
+	<string>仅用于登录时通过 HTTPS（443 端口）获取 Gemini、Claude 和 Antigravity 的客户端信息。自定义主机和非标准端口仍直连。</string>
 	<key>Open</key>
 	<string>打开</string>
 	<key>Open %@ once, then try again.</key>
@@ -1244,10 +1436,14 @@
 	<string>打开高级诊断</string>
 	<key>Open ChatGPT</key>
 	<string>打开 ChatGPT</string>
+	<key>Open Cloudflare</key>
+	<string>打开 Cloudflare</string>
 	<key>Open Cloudflare install documentation</key>
 	<string>打开 Cloudflare 安装文档</string>
 	<key>Open Cloudflare installation documentation</key>
 	<string>打开 Cloudflare 安装文档</string>
+	<key>Open Cloudflare or scan the code with your phone. Confirm this code before approving access.</key>
+	<string>打开 Cloudflare 网页或用手机扫码。批准访问前，请核对下方的验证码。</string>
 	<key>Open Computer MCP</key>
 	<string>打开 Computer MCP</string>
 	<key>Open Computer MCP and inspect the command line tool installation.</key>
@@ -1260,6 +1456,8 @@
 	<string>打开 OpenAI MCP 文档</string>
 	<key>Open OpenAI setup documentation</key>
 	<string>打开 OpenAI 设置文档</string>
+	<key>Open Overview</key>
+	<string>打开概览</string>
 	<key>Open System Settings</key>
 	<string>打开系统设置</string>
 	<key>Open pinned declaration</key>
@@ -1268,6 +1466,8 @@
 	<string>OpenAI</string>
 	<key>OpenAI API key</key>
 	<string>OpenAI API 密钥</string>
+	<key>OpenAI Secure MCP Tunnel</key>
+	<string>OpenAI Secure MCP 隧道</string>
 	<key>OpenAI Secure MCP connection</key>
 	<string>OpenAI Secure MCP 连接</string>
 	<key>OpenAI Secure MCP setup, lifecycle, and real-request verification</key>
@@ -1300,6 +1500,8 @@
 	<string>未完成调用的结果可能不明。重新连接后，请先核验结果再决定是否重试。</string>
 	<key>Override process arguments</key>
 	<string>自定义启动参数</string>
+	<key>Overview</key>
+	<string>概览</string>
 	<key>Owner Policy</key>
 	<string>所有者策略</string>
 	<key>Owner Policy for %@</key>
@@ -1382,6 +1584,8 @@
 	<string>策略来源的快照缺失或不明确。</string>
 	<key>Prepare the App-owned CLI bridge for local MCP clients.</key>
 	<string>为本地 MCP 客户端准备由应用管理的 CLI 桥接。</string>
+	<key>Prepared</key>
+	<string>已准备</string>
 	<key>Preparing local MCP command</key>
 	<string>正在准备本地 MCP 命令</string>
 	<key>Prerelease</key>
@@ -1390,6 +1594,8 @@
 	<string>运行前提</string>
 	<key>Preserve downstream tool names</key>
 	<string>保留下游工具原名</string>
+	<key>Preview the current changes and confirm them again.</key>
+	<string>请预览当前变更并重新确认。</string>
 	<key>Previous MCP cleanup is unconfirmed. Review the process records before starting another connection.</key>
 	<string>之前的 MCP 清理尚未确认。请先查看进程记录，再启动连接。</string>
 	<key>Previous page</key>
@@ -1412,6 +1618,10 @@
 	<string>权限方案</string>
 	<key>Profile ID</key>
 	<string>配置方案 ID</string>
+	<key>Profile ID must not be empty.</key>
+	<string>配置方案 ID 不能为空。</string>
+	<key>Profile authorization changed. Reload the profile and review it before approving.</key>
+	<string>配置方案的授权已更改。请重新加载并审查配置方案，再批准请求。</string>
 	<key>Profile grants are unchanged. A registration cannot grant itself permissions.</key>
 	<string>权限配置的授权保持不变，注册不能自行获取权限。</string>
 	<key>Profile revision: %@ · Permission revision: %@</key>
@@ -1452,18 +1662,26 @@
 	<string>提供方</string>
 	<key>Provision or update the tunnel-client profile</key>
 	<string>预配或更新 tunnel-client 配置方案</string>
+	<key>Proxied CNAME</key>
+	<string>已启用代理的 CNAME 记录</string>
 	<key>Public hostname</key>
 	<string>公共主机名</string>
+	<key>Public hostname must not be empty.</key>
+	<string>公共主机名不能为空。</string>
 	<key>Publish the access-token-protected gateway through your named tunnel.</key>
 	<string>通过命名隧道发布由访问令牌保护的网关。</string>
 	<key>Published %@</key>
 	<string>发布于 %@</string>
 	<key>Publisher ID</key>
 	<string>发布者标识</string>
+	<key>QR code unavailable. Open the link on this Mac.</key>
+	<string>无法生成二维码。请在这台 Mac 上打开链接。</string>
 	<key>Query the macOS unified log, which can reveal activity on this Mac.</key>
 	<string>查询 macOS 统一日志，其中可能记录这台 Mac 上的活动。</string>
 	<key>Quick Tunnel and unauthenticated origins are not supported for this journey.</key>
 	<string>此连接路径不支持 Quick Tunnel 或未认证源站。</string>
+	<key>Quick start</key>
+	<string>快速开始</string>
 	<key>Quit %@, then try again.</key>
 	<string>请退出 %@，然后再试。</string>
 	<key>Quit Computer MCP</key>
@@ -1612,12 +1830,18 @@
 	<string>已解析文件夹：%@</string>
 	<key>Resolved registrations do not confirm a working connection. Caller permissions still apply.</key>
 	<string>解析成功不代表连接可用。调用方仍须具备相应权限。</string>
+	<key>Restart the tunnel to apply your changes.</key>
+	<string>重新启动隧道以应用更改。</string>
+	<key>Restoring cloudflared…</key>
+	<string>正在恢复旧版 cloudflared…</string>
 	<key>Result unknown</key>
 	<string>结果未知</string>
 	<key>Result unknown — refresh to check</key>
 	<string>结果未知，请刷新确认</string>
 	<key>Results for</key>
 	<string>搜索条件</string>
+	<key>Resume Setup</key>
+	<string>继续设置</string>
 	<key>Retained Output</key>
 	<string>保留的输出</string>
 	<key>Retention</key>
@@ -1634,6 +1858,8 @@
 	<string>还原</string>
 	<key>Review</key>
 	<string>检查</string>
+	<key>Review Cloudflare changes</key>
+	<string>审查 Cloudflare 变更</string>
 	<key>Review Current Source</key>
 	<string>查看当前来源</string>
 	<key>Review MCP change</key>
@@ -1722,6 +1948,8 @@
 	<string>已保存的客户端授权</string>
 	<key>Saved permissions are revoked and running programs that depend on them end.</key>
 	<string>已保存的授权将被撤销，依赖这些授权的程序将结束。</string>
+	<key>Scan with your phone to add the connector in Claude.</key>
+	<string>用手机扫码，在 Claude 中添加连接器。</string>
 	<key>Scoped host services</key>
 	<string>受限宿主服务</string>
 	<key>Screen</key>
@@ -1742,6 +1970,8 @@
 	<string>正在搜索官方目录</string>
 	<key>Secure Tunnel</key>
 	<string>安全隧道</string>
+	<key>Select an account and a zone belonging to that account.</key>
+	<string>请选择账号及该账号下的域名。</string>
 	<key>Selected</key>
 	<string>已选择</string>
 	<key>Selected by</key>
@@ -1756,18 +1986,24 @@
 	<string>服务器版本</string>
 	<key>Set by %@</key>
 	<string>由“%@”设置</string>
+	<key>Setting up your tunnel…</key>
+	<string>正在设置隧道…</string>
 	<key>Settings can't be read</key>
 	<string>无法读取设置</string>
 	<key>Settings file</key>
 	<string>设置文件</string>
 	<key>Settings link unavailable</key>
 	<string>设置链接不可用</string>
+	<key>Setup Guide</key>
+	<string>设置指南</string>
 	<key>Shared profile: %@</key>
 	<string>共享配置：%@</string>
 	<key>Show %@ in Finder</key>
 	<string>在访达中显示%@</string>
 	<key>Show Cloudflare logs</key>
 	<string>显示 Cloudflare 日志</string>
+	<key>Show QR code for Claude</key>
+	<string>显示 Claude 连接二维码</string>
 	<key>Show Tunnel logs</key>
 	<string>显示隧道日志</string>
 	<key>Show Welcome</key>
@@ -1776,6 +2012,12 @@
 	<string>在访达中显示</string>
 	<key>Showing bounded log tails</key>
 	<string>正在显示限定长度的日志末尾</string>
+	<key>Sign in to Cloudflare first.</key>
+	<string>请先登录 Cloudflare。</string>
+	<key>Sign in to Cloudflare…</key>
+	<string>登录 Cloudflare…</string>
+	<key>Sign in with a browser or scan a code to set up a fixed address.</key>
+	<string>在浏览器中登录或用手机扫码，设置固定地址。</string>
 	<key>Sign-in for clients such as claude.ai</key>
 	<string>供 claude.ai 等客户端登录</string>
 	<key>Sign-in requests</key>
@@ -1784,6 +2026,10 @@
 	<string>等待批准的登录请求：%@</string>
 	<key>Signed-in remote clients</key>
 	<string>已登录的远程客户端</string>
+	<key>Signing in to Cloudflare…</key>
+	<string>正在登录 Cloudflare…</string>
+	<key>Signing out…</key>
+	<string>正在退出登录…</string>
 	<key>Skills</key>
 	<string>技能</string>
 	<key>Skills enabled</key>
@@ -1822,16 +2068,24 @@
 	<string>启动隧道</string>
 	<key>Start a new Claude Code session.</key>
 	<string>启动新的 Claude Code 会话。</string>
+	<key>Start a new Cloudflare sign-in session.</key>
+	<string>请重新登录 Cloudflare。</string>
 	<key>Start a new Codex session.</key>
 	<string>启动新的 Codex 会话。</string>
 	<key>Start the Gateway before connecting an MCP consumer.</key>
 	<string>连接 MCP 消费者前，请先启动网关。</string>
 	<key>Start the gateway</key>
 	<string>启动网关</string>
+	<key>Start, stop, or edit OpenAI tunnels and Cloudflare named tunnels.</key>
+	<string>启动、停止或编辑 OpenAI 隧道和 Cloudflare 命名隧道。</string>
 	<key>Started</key>
 	<string>启动时间</string>
 	<key>Starting</key>
 	<string>正在启动</string>
+	<key>Starting a temporary connection…</key>
+	<string>正在启动临时连接…</string>
+	<key>Starting the named tunnel…</key>
+	<string>正在启动命名隧道…</string>
 	<key>State</key>
 	<string>状态</string>
 	<key>Static capability boundaries for local and remote callers</key>
@@ -1846,18 +2100,30 @@
 	<string>已停止</string>
 	<key>Stopping</key>
 	<string>正在停止</string>
+	<key>Stopping invalidates this address and its credentials. Update your client each time you restart.</key>
+	<string>停止后，地址和凭据都会失效。每次重新启动后，请在客户端更新连接信息。</string>
+	<key>Stopping the temporary connection…</key>
+	<string>正在关闭临时连接…</string>
 	<key>Streamable HTTP</key>
 	<string>流式 HTTP</string>
+	<key>Subdomain</key>
+	<string>子域名</string>
 	<key>Support</key>
 	<string>支持</string>
 	<key>Switching to Full Access clears this server’s saved sandbox settings.</key>
 	<string>切换到完全访问会清除该服务器已保存的沙盒设置。</string>
+	<key>System installation</key>
+	<string>系统安装的版本</string>
 	<key>System permissions</key>
 	<string>系统权限</string>
 	<key>TCC permissions are checked without prompting.</key>
 	<string>TCC 权限检查不会触发系统提示。</string>
 	<key>Take screenshots and read windows, displays and accessibility information.</key>
 	<string>截屏，读取窗口、显示器和辅助功能信息。</string>
+	<key>Temporary HTTP endpoints require IPv4 loopback.</key>
+	<string>临时 HTTP 端点必须使用 IPv4 回环地址。</string>
+	<key>Temporary connection</key>
+	<string>临时连接</string>
 	<key>The App owns the gateway process; tunnel-client connects through its local bridge.</key>
 	<string>应用管理网关进程；tunnel-client 通过本地桥接连接。</string>
 	<key>The App's embedded plugin archive worker is unavailable. Check the App installation; no PATH executable was used.</key>
@@ -1866,10 +2132,20 @@
 	<string>由应用管理的 CLI 链接已安装，其目录也位于 PATH 中。</string>
 	<key>The App-owned CLI link is installed. Add ~/.local/bin to PATH to use it by name.</key>
 	<string>由应用管理的 CLI 链接已安装。将 ~/.local/bin 添加到 PATH 后即可按名称调用。</string>
+	<key>The Cloudflare command failed. Check your connection and account permissions.</key>
+	<string>Cloudflare 命令执行失败。请检查网络连接和账号权限。</string>
+	<key>The Cloudflare operation timed out.</key>
+	<string>Cloudflare 操作超时。</string>
+	<key>The Cloudflare tool archive could not be safely extracted.</key>
+	<string>无法安全解压 Cloudflare 工具压缩包。</string>
+	<key>The Computer MCP Access Token is missing from Keychain.</key>
+	<string>钥匙串中缺少 Computer MCP 访问令牌。</string>
 	<key>The MCP bearer token must be nonempty printable ASCII without whitespace, at most 16 KiB.</key>
 	<string>MCP Bearer 令牌必须为不含空白的非空可打印 ASCII，且不超过 16 KiB。</string>
 	<key>The MCP credential is missing. Save it through the host before connecting.</key>
 	<string>缺少 MCP 凭据。请先通过宿主保存，再连接。</string>
+	<key>The OAuth request is invalid or no longer pending.</key>
+	<string>OAuth 请求无效或已不再等待批准。</string>
 	<key>The catalog cache could not be read or saved. Current results remain available in this process.</key>
 	<string>无法读取或保存目录缓存；当前结果在本次运行中仍可使用。</string>
 	<key>The change couldn't be made.</key>
@@ -1890,6 +2166,10 @@
 	<string>清单允许当前宿主版本与架构。</string>
 	<key>The declared Skills directory passed package path validation. Skill contents and scripts were not executed.</key>
 	<string>声明的技能目录已通过插件包路径验证，未执行技能内容或脚本。</string>
+	<key>The downloaded executable does not match this Mac's architecture.</key>
+	<string>下载的可执行文件与这台 Mac 的处理器架构不兼容。</string>
+	<key>The downloaded package failed SHA-256 verification.</key>
+	<string>下载的软件包未通过 SHA-256 校验。</string>
 	<key>The embedded computer-mcp bridge executable is missing. Reinstall Computer MCP.app.</key>
 	<string>缺少内嵌的 computer-mcp 桥接可执行文件。请重新安装 Computer MCP.app。</string>
 	<key>The executable header could not be safely read; check access and retry.</key>
@@ -1904,6 +2184,8 @@
 	<string>现有条目包含替换失败时 Computer MCP 无法还原的设置。请先在 %@ 中移除它。</string>
 	<key>The host cannot access the MCP credential. Check the App's Keychain identity and unlock state.</key>
 	<string>宿主无法访问 MCP 凭据。请检查应用的钥匙串身份和解锁状态。</string>
+	<key>The hostname, tunnel or recovery details conflict. Check the resources in Cloudflare before continuing.</key>
+	<string>主机名、隧道或恢复信息有冲突。请先在 Cloudflare 中核对相关资源，再继续操作。</string>
 	<key>The journey becomes Verified only when the audit event matches this tunnel, profile, caller identity, and current start time.</key>
 	<string>仅当审计事件与此隧道、配置方案、调用方身份及本次启动时间匹配时，此路径才会变为“已验证”。</string>
 	<key>The local Computer MCP control plane is not connected. Runtime integration must inject an AppControlPlane implementation.</key>
@@ -1916,6 +2198,8 @@
 	<string>本地命名隧道配置方案及其钥匙串凭据将被移除。Cloudflare 账号中的隧道仍归用户所有。</string>
 	<key>The managed tunnel process is running.</key>
 	<string>受管隧道进程正在运行。</string>
+	<key>The named tunnel token is missing from Keychain.</key>
+	<string>钥匙串中缺少命名隧道令牌。</string>
 	<key>The named-tunnel token and Computer MCP Access Token are stored in Keychain.</key>
 	<string>命名隧道令牌和 Computer MCP 访问令牌已存储在钥匙串中。</string>
 	<key>The official catalog could not be refreshed. Previously verified discovery data is shown.</key>
@@ -1954,10 +2238,14 @@
 	<string>无法还原原来的条目，请检查 %@ 的设置。</string>
 	<key>The previous entry was restored.</key>
 	<string>已还原原来的条目。</string>
+	<key>The private Cloudflare tool installation failed integrity verification.</key>
+	<string>专用目录中的 Cloudflare 工具未通过完整性验证。</string>
 	<key>The profile for this sign-in changed. Review it and approve again.</key>
 	<string>此登录请求的配置方案已变化，请重新检查后再批准。</string>
 	<key>The provider source changed since your previous approval. Review and confirm its permissions before enabling.</key>
 	<string>自上次批准以来，此提供方的来源已发生变化。启用前请重新审查并确认其权限。</string>
+	<key>The proxied CNAME routes this hostname to the tunnel. Existing records won’t be overwritten. Canceling leaves any resources already created in Cloudflare.</key>
+	<string>启用代理的 CNAME 记录会将此主机名指向隧道。已有记录不会被覆盖。取消后，已在 Cloudflare 创建的资源会保留。</string>
 	<key>The registration is disabled; no connection was started.</key>
 	<string>此注册已禁用，未启动连接。</string>
 	<key>The registration will be removed. External dependencies are retained.</key>
@@ -1968,6 +2256,8 @@
 	<string>该请求已与当前网关或隧道的启动边界关联。</string>
 	<key>The required credential is stored in Keychain or this profile does not require one.</key>
 	<string>所需凭据已存储在钥匙串中，或此配置方案不需要凭据。</string>
+	<key>The running tunnel still uses its previous settings. Stop and start it in Manage Tunnels.</key>
+	<string>正在运行的隧道仍使用原来的设置。请前往“管理隧道”，先停止再启动此隧道。</string>
 	<key>The saved policy has no readable limits.</key>
 	<string>已保存的策略没有可读取的限制。</string>
 	<key>The saved policy sets no limits for this context.</key>
@@ -1978,10 +2268,14 @@
 	<string>所选 MCP 未完成连接和目录发现。请检查启动配置、端点认证及系统权限。</string>
 	<key>The selected MCP initialized and returned its tool catalog. Tool execution and production permissions were not checked.</key>
 	<string>所选 MCP 已初始化并返回工具目录。尚未检查工具执行和生产权限。</string>
+	<key>The temporary connection closed. Start a new one to reconnect.</key>
+	<string>临时连接已关闭。如需重新连接，请启动新的临时连接。</string>
 	<key>The token is stored only in the host Keychain. New requests read the current value; changing it does not cancel already issued requests.</key>
 	<string>令牌仅保存在宿主钥匙串中。新请求读取当前值；更改凭据不会取消已发出的请求。</string>
 	<key>The transport is healthy. Send a real request to verify it.</key>
 	<string>传输链路运行正常。发送一次真实请求进行验证。</string>
+	<key>There is no previous private cloudflared installation to restore.</key>
+	<string>应用没有保留可供恢复的旧版 cloudflared。</string>
 	<key>These ceilings combine the applicable policy sources. Grants and individual connections can restrict access further.</key>
 	<string>这些上限综合了适用的策略来源。授权和单个连接可进一步限制访问。</string>
 	<key>This Mac</key>
@@ -2024,6 +2318,10 @@
 	<string>在恢复读取前，此来源会阻止其管控范围内的所有访问。</string>
 	<key>Through %@</key>
 	<string>经由 %@</string>
+	<key>To sign in, edit this tunnel, turn on OAuth, and add %@ to Allowed client hosts.</key>
+	<string>如需登录，请编辑此隧道，开启 OAuth，并将 %@ 添加到允许的客户端主机。</string>
+	<key>Tool Providers</key>
+	<string>工具提供方</string>
 	<key>Tool exposure</key>
 	<string>工具暴露方式</string>
 	<key>Tool names, one per line</key>
@@ -2138,6 +2436,8 @@
 	<string>不可用</string>
 	<key>Unbounded</key>
 	<string>无上限</string>
+	<key>Unfinished Cloudflare setup</key>
+	<string>尚未完成的 Cloudflare 设置</string>
 	<key>Unified Logs</key>
 	<string>统一日志</string>
 	<key>Uninstall</key>
@@ -2156,6 +2456,8 @@
 	<string>更新 %@ 中的 Computer MCP？</string>
 	<key>Update Computer MCP to use this plugin</key>
 	<string>更新 Computer MCP 后才能使用此插件</string>
+	<key>Update the selected executable yourself or clear the custom path.</key>
+	<string>请手动更新所选的可执行文件，或清除自定义路径。</string>
 	<key>Updated Computer MCP in %@</key>
 	<string>已更新 %@ 中的 Computer MCP</string>
 	<key>Update…</key>
@@ -2166,20 +2468,32 @@
 	<string>使用文件夹</string>
 	<key>Use Sandbox</key>
 	<string>使用沙盒</string>
+	<key>Use a proxy you trust. It sees and resolves the hostname and controls access. This app can’t independently verify the final IP address.</key>
+	<string>请使用可信代理。代理能看到并解析主机名，也能控制访问。应用无法独立核实最终 IP 地址。</string>
+	<key>Use a temporary address or connect your own domain.</key>
+	<string>使用临时地址，或绑定自己的域名。</string>
+	<key>Use an Authorization header with an HTTP client.</key>
+	<string>在 HTTP 客户端中设置 Authorization 请求头。</string>
 	<key>Use bundled fallback</key>
 	<string>恢复内置来源</string>
 	<key>Use sandbox</key>
 	<string>使用沙盒</string>
+	<key>Use system proxy</key>
+	<string>使用系统代理</string>
 	<key>Use the MCP servers you registered.</key>
 	<string>使用你登记的 MCP 服务器。</string>
 	<key>Use the keyboard and pointer, perform accessibility actions and open files in apps. This acts on your whole desktop, outside any sandbox.</key>
 	<string>使用键盘和指针、执行辅助功能操作、在应用中打开文件。它作用于整个桌面，不受沙盒限制。</string>
+	<key>Use the token for an existing remotely managed Cloudflare tunnel.</key>
+	<string>使用现有 Cloudflare 隧道的令牌。该隧道须由 Cloudflare 远程管理。</string>
 	<key>Use the tools and skills that plugins contribute.</key>
 	<string>使用插件提供的工具和技能。</string>
 	<key>Use this source</key>
 	<string>使用此来源</string>
 	<key>Use wildcard setting (%@)</key>
 	<string>使用通配设置（%@）</string>
+	<key>Use your own domain</key>
+	<string>使用自己的域名</string>
 	<key>Uses the default project network setting</key>
 	<string>使用默认项目网络设置</string>
 	<key>Uses the package's startup arguments.</key>
@@ -2200,16 +2514,22 @@
 	<string>版本</string>
 	<key>Version %@</key>
 	<string>版本 %@</string>
+	<key>Version and runtime information</key>
+	<string>版本和运行信息</string>
 	<key>Wait for the Gateway to finish changing state, then run the check again.</key>
 	<string>等待网关完成状态变更，然后重新检查。</string>
 	<key>Wait for the tunnel to finish changing state, then run the check again.</key>
 	<string>等待隧道完成状态变更，然后重新检查。</string>
+	<key>Waiting for a tool call</key>
+	<string>等待调用工具</string>
 	<key>Waiting for process cleanup</key>
 	<string>等待进程清理</string>
 	<key>Warning</key>
 	<string>警告</string>
 	<key>Welcome to Computer MCP</key>
 	<string>欢迎使用 Computer MCP</string>
+	<key>When signing in, match the pairing code on this Mac and choose permissions. Then ask your client to run a tool.</key>
+	<string>登录时，请在这台 Mac 上核对配对码并选择权限，然后让客户端调用一次工具。</string>
 	<key>Without a matching bundled package, contributions remain unavailable.</key>
 	<string>若没有匹配的内置包，集成功能将保持不可用。</string>
 	<key>Working directory</key>
@@ -2224,16 +2544,38 @@
 	<string>无需重新创建连接即可重试任意步骤。密钥始终保留在钥匙串中，绝不会出现在诊断信息里。</string>
 	<key>Your draft is preserved. Review the current source before saving or clearing.</key>
 	<string>草稿已保留。请在保存或清除之前查看当前来源。</string>
+	<key>Zone ID</key>
+	<string>区域 ID</string>
+	<key>[policy.control_session_denied] A temporary connection can only be approved for this session.</key>
+	<string>临时连接的授权仅限本次会话。</string>
 	<key>adding the new entry</key>
 	<string>添加新条目</string>
 	<key>checking its command</key>
 	<string>检查其命令</string>
+	<key>cloudflared</key>
+	<string>cloudflared 工具</string>
+	<key>cloudflared 2025.4.0 or newer is required for token-file; the installed version could not be determined.</key>
+	<string>使用令牌文件需要 cloudflared 2025.4.0 或更高版本。无法确定已安装的版本。</string>
 	<key>cloudflared PID %@</key>
 	<string>cloudflared PID %@</string>
 	<key>cloudflared executable</key>
 	<string>cloudflared 可执行文件</string>
+	<key>cloudflared failed to launch: Could not start Quick Tunnel.</key>
+	<string>无法通过 cloudflared 启动临时隧道。</string>
+	<key>cloudflared failed to launch: Invalid Quick Tunnel launch context.</key>
+	<string>无法启动 cloudflared。临时隧道的启动环境无效。</string>
+	<key>cloudflared failed to launch: Invalid Quick Tunnel output.</key>
+	<string>无法启动 cloudflared。临时隧道返回的内容无效。</string>
+	<key>cloudflared failed to launch: No loopback listener.</key>
+	<string>无法启动 cloudflared。没有可用的本地回环监听器。</string>
+	<key>cloudflared failed to launch: Quick Tunnel exited during startup.</key>
+	<string>无法启动 cloudflared。临时隧道在启动过程中退出。</string>
+	<key>cloudflared failed to launch: Quick Tunnel startup timed out.</key>
+	<string>无法启动 cloudflared。临时隧道启动超时。</string>
 	<key>cloudflared is available</key>
 	<string>cloudflared 可用</string>
+	<key>cloudflared is not installed or executable.</key>
+	<string>cloudflared 未安装或无法执行。</string>
 	<key>cloudflared is unavailable</key>
 	<string>cloudflared 不可用</string>
 	<key>commits.action.review</key>
@@ -2370,6 +2712,8 @@
 	<string>要撤销“%2$@”的“%1$@”权限吗？</string>
 	<key>saving the entry</key>
 	<string>保存条目</string>
+	<key>stdio</key>
+	<string>标准输入输出</string>
 	<key>storage.action.reclaim</key>
 	<string>回收存储空间…</string>
 	<key>storage.allocation</key>
@@ -2396,6 +2740,12 @@
 	<string>存储空间回收</string>
 	<key>the change</key>
 	<string>这项更改</string>
+	<key>transports.cloudflare.id may only contain ASCII letters, digits, '_', '-'.</key>
+	<string>Cloudflare 配置方案 ID 只能包含英文字母、数字、下划线和连字符。</string>
+	<key>transports.cloudflare.id must contain between 1 and 128 UTF-8 bytes.</key>
+	<string>Cloudflare 配置方案 ID 的长度必须为 1 到 128 个 UTF-8 字节。</string>
+	<key>transports.cloudflare.oauth_client_allowlist must contain exact lowercase hostnames.</key>
+	<string>Cloudflare 的 OAuth 客户端允许列表只能包含完整的小写主机名。</string>
 	<key>tunnel-client executable</key>
 	<string>tunnel-client 可执行文件</string>
 	<key>worktree.action.remove</key>

@@ -15,6 +15,17 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized)
 final class ProjectToolProviderTests {
+  private func makeProvider(enabled: [String], directory: URL) -> ProjectToolProvider {
+    ProjectToolProvider(
+      environment: ToolEnvironment(
+        launcher: testExecutionLauncher(),
+        configuration: GatewayConfiguration(
+          builtin: BuiltinConfig(enabled: enabled),
+          projectDirectory: directory
+        )
+      ))
+  }
+
   @Test
   func testProjectInfoReturnsNonSecretGatewaySummary() throws {
     let directory = try temporaryDirectory()
@@ -83,14 +94,7 @@ final class ProjectToolProviderTests {
       withDestinationURL: directory.appendingPathComponent("README.md")
     )
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.status"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.status"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -144,14 +148,7 @@ final class ProjectToolProviderTests {
       withIntermediateDirectories: true
     )
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.manifests"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.manifests"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -210,14 +207,7 @@ final class ProjectToolProviderTests {
     try FileManager.default.setAttributes(
       [.modificationDate: Date(timeIntervalSince1970: 3_000)], ofItemAtPath: hiddenFile.path)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.recent_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.recent_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -298,14 +288,7 @@ final class ProjectToolProviderTests {
       withDestinationURL: appFile
     )
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.directory_stats"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.directory_stats"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -383,14 +366,7 @@ final class ProjectToolProviderTests {
     try "doc-secret".write(
       to: docs.appendingPathComponent("guide.md"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.artifact_directories"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.artifact_directories"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -502,14 +478,7 @@ final class ProjectToolProviderTests {
       withDestinationURL: empty
     )
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.empty_directories"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.empty_directories"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -655,14 +624,7 @@ final class ProjectToolProviderTests {
     try "secret".write(
       to: directory.appendingPathComponent(".secret.json"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.file_types"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.file_types"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -717,14 +679,7 @@ final class ProjectToolProviderTests {
     try String(repeating: "2", count: 20).write(to: largeFile, atomically: true, encoding: .utf8)
     try String(repeating: "3", count: 30).write(to: hiddenFile, atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.large_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.large_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -786,14 +741,7 @@ final class ProjectToolProviderTests {
       withDestinationURL: target
     )
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.symlinks"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.symlinks"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -857,14 +805,7 @@ final class ProjectToolProviderTests {
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: regular.path)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hidden.path)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.executable_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.executable_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -917,14 +858,7 @@ final class ProjectToolProviderTests {
       to: directory.appendingPathComponent(".hidden.md"), atomically: true, encoding: .utf8)
     try Data([0, 84, 79, 68, 79]).write(to: sources.appendingPathComponent("Binary.dat"))
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.todos"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.todos"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1020,14 +954,7 @@ final class ProjectToolProviderTests {
     try "PLAIN=ignored\n".write(
       to: directory.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.env_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.env_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1128,14 +1055,7 @@ final class ProjectToolProviderTests {
     try "ignored".write(
       to: directory.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.dependency_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.dependency_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1231,14 +1151,7 @@ final class ProjectToolProviderTests {
     try "{}".write(
       to: nodeModules.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.project_roots"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.project_roots"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1344,14 +1257,7 @@ final class ProjectToolProviderTests {
     try "hidden-secret".write(
       to: hidden.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.documentation_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.documentation_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1474,14 +1380,7 @@ final class ProjectToolProviderTests {
     try "dependency-secret".write(
       to: dependency.appendingPathComponent("AGENTS.md"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.agent_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.agent_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1590,14 +1489,7 @@ final class ProjectToolProviderTests {
     try "print(\"hello\")\n".write(
       to: sources.appendingPathComponent("Feature.swift"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.instructions"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.instructions"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1721,14 +1613,7 @@ final class ProjectToolProviderTests {
     try "hidden-secret".write(
       to: hidden.appendingPathComponent("test_hidden.py"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.test_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.test_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1834,14 +1719,7 @@ final class ProjectToolProviderTests {
     try "ignored-doc-secret".write(
       to: docs.appendingPathComponent("workflow.yml"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.ci_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.ci_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -1976,14 +1854,7 @@ final class ProjectToolProviderTests {
     try "build-secret".write(
       to: build.appendingPathComponent("Dockerfile"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.infra_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.infra_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2116,14 +1987,7 @@ final class ProjectToolProviderTests {
     try "ignored-config-secret".write(
       to: docs.appendingPathComponent("config.yml"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.config_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.config_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2239,14 +2103,7 @@ final class ProjectToolProviderTests {
     try "not-ignore-secret".write(
       to: app.appendingPathComponent("ignore.txt"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.ignore_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.ignore_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2357,14 +2214,7 @@ final class ProjectToolProviderTests {
     try "source-secret".write(
       to: directory.appendingPathComponent("App.swift"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.asset_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.asset_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2515,14 +2365,7 @@ final class ProjectToolProviderTests {
     try "source-secret".write(
       to: directory.appendingPathComponent("App.swift"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.archive_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.archive_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2659,14 +2502,7 @@ final class ProjectToolProviderTests {
     try "asset-secret".write(
       to: logs.appendingPathComponent("image.png"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.log_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.log_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2798,14 +2634,7 @@ final class ProjectToolProviderTests {
     try "generated-secret".write(
       to: build.appendingPathComponent("generated.csv"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.data_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.data_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -2968,14 +2797,7 @@ final class ProjectToolProviderTests {
     try "generated-schema-secret".write(
       to: build.appendingPathComponent("generated.proto"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.schema_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.schema_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -3112,14 +2934,7 @@ final class ProjectToolProviderTests {
     try "doc-secret".write(
       to: sources.appendingPathComponent("notes.md"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.source_files"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.source_files"], directory: directory)
 
     let result = try provider.callTool(
       .init(
@@ -3238,14 +3053,7 @@ final class ProjectToolProviderTests {
     try "plain text".write(
       to: directory.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
 
-    let provider = ProjectToolProvider(
-      environment: ToolEnvironment(
-        launcher: testExecutionLauncher(),
-        configuration: GatewayConfiguration(
-          builtin: BuiltinConfig(enabled: ["project.outline"]),
-          projectDirectory: directory
-        )
-      ))
+    let provider = makeProvider(enabled: ["project.outline"], directory: directory)
 
     let result = try provider.callTool(
       .init(

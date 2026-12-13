@@ -26,7 +26,7 @@ package actor MCPHTTPClientTransport: Transport {
   private var initializeID: JSONValue?
   private var requestExchanges: [MCP.ID: RequestExchange] = [:]
   private(set) var sessionID: String?
-  private var protocolVersion = Version.latest
+  private var protocolVersion = Version.latestHandshake
 
   package init(
     endpoint: URL,
@@ -49,14 +49,28 @@ package actor MCPHTTPClientTransport: Transport {
 
   package func connect() async throws {
     guard !closed else { throw MCPError.connectionClosed }
+    guard !connected else { throw MCPError.alreadyConnected }
     connected = true
   }
 
   package func receive() -> AsyncThrowingStream<Data, any Error> { incoming }
 
-  package func send(_ data: Data) async throws {
+  package func didNegotiate(protocolVersion version: String) async {
+    guard connected, Version.handshake.contains(version) else { return }
+    protocolVersion = version
+    startEvents()
+  }
+
+  package func abandonRequest(_ id: MCP.ID) async -> Bool {
+    requestExchanges[id]?.task.cancel()
+    // At handshake revisions the peer still needs notifications/cancelled.
+    return false
+  }
+
+  package func send(_ data: Data, options: TransportSendOptions) async throws {
     try Task.checkCancellation()
-    guard connected, !closed else { throw MCPError.connectionClosed }
+    guard !closed else { throw MCPError.connectionClosed }
+    guard connected else { throw MCPError.notConnected }
     guard data.count <= 32 * 1_024 * 1_024 else { throw MCPHTTPTransportError.messageTooLarge }
     let object = try JSONDecoder().decode(JSONValue.self, from: data).objectValue
     let requestID = object?["method"] != nil ? try Self.requestID(object?["id"]) : nil
@@ -73,7 +87,7 @@ package actor MCPHTTPClientTransport: Transport {
     let identity = UUID()
     let exchange = Task { [worker, weak self] in
       try await worker.post(
-        data, context: context,
+        data, context: context, requestHeaders: options.headers,
         headers: { [weak self] response in try await self?.acceptHeaders(response) },
         deliver: { [weak self] message in
           guard let self else { throw MCPError.connectionClosed }
@@ -148,7 +162,7 @@ package actor MCPHTTPClientTransport: Transport {
         in: data, matching: initializeID),
       let version = response.objectValue?["result"]?.objectValue?["protocolVersion"]?.stringValue
     {
-      guard Version.supported.contains(version) else { throw MCPHTTPTransportError.invalidResponse }
+      guard Version.handshake.contains(version) else { throw MCPHTTPTransportError.invalidResponse }
       protocolVersion = version
       self.initializeID = nil
       startEvents()
@@ -242,12 +256,13 @@ private struct MCPHTTPStreamWorker: Sendable {
   func post(
     _ data: Data,
     context: Context,
+    requestHeaders: [String: String],
     headers: @Sendable (HTTPURLResponse) async throws -> Void,
     deliver: @Sendable (Data) async throws -> Void
   ) async throws {
     let object = try JSONDecoder().decode(JSONValue.self, from: data).objectValue
     let expectedID = object?["method"] != nil ? object?["id"] : nil
-    var request = request(method: "POST", context: context)
+    var request = request(method: "POST", context: context, headers: requestHeaders)
     request.httpBody = data
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     var cursor = Cursor()
@@ -329,16 +344,19 @@ private struct MCPHTTPStreamWorker: Sendable {
     }
   }
 
-  private func request(method: String, context: Context) -> URLRequest {
+  private func request(method: String, context: Context, headers: [String: String] = [:])
+    -> URLRequest
+  {
     var request = URLRequest(url: endpoint)
     request.httpMethod = method
+    for (name, value) in headers {
+      request.setValue(value, forHTTPHeaderField: name)
+    }
     request.setValue(
       method == "GET" ? "text/event-stream" : "application/json, text/event-stream",
       forHTTPHeaderField: "Accept")
     request.setValue(context.protocolVersion, forHTTPHeaderField: HTTPHeaderName.protocolVersion)
-    if let id = context.sessionID {
-      request.setValue(id, forHTTPHeaderField: HTTPHeaderName.sessionID)
-    }
+    request.setValue(context.sessionID, forHTTPHeaderField: HTTPHeaderName.sessionID)
     return request
   }
 

@@ -201,7 +201,7 @@ package final class GatewaySocketServer: @unchecked Sendable {
 
       do {
         try await server.start(transport: normalizationTransport)
-        await server.waitUntilCompleted()
+        try await server.waitUntilFinished()
       } catch {
         logger.warning(
           "Local gateway socket connection ended with an error",

@@ -1,71 +1,175 @@
-# Cloudflare Named Tunnel Runbook
+# Connect through Cloudflare
 
-This transport exposes the App-owned Streamable HTTP MCP origin through a
-remotely-managed Cloudflare named tunnel. It is independent from OpenAI Secure
-MCP Tunnel.
+Use **Cloudflare** in Computer MCP on your Mac to try a temporary address or
+set up a fixed one on your domain. Both expose an authenticated Streamable
+HTTP endpoint. Tools run on the Mac. Keep the Mac online and the App running.
+For ChatGPT, use [OpenAI Secure MCP Tunnel](ChatGPTWebRunbook.md).
 
-## Cloudflare prerequisites
+## Try a Quick Tunnel
 
-Create in the Cloudflare dashboard:
+1. Click **Start** next to **Quick start**. No Cloudflare account
+   or domain is required. The App installs `cloudflared` if missing.
+2. Wait for **MCP address**. Use the full HTTPS URL ending in `/mcp` to
+   [connect a client](#connect-a-client). The URL contains no credential.
+3. When finished, click **Stop**. Stopping, quitting the App or losing the
+   tunnel process invalidates this run's address, secret and OAuth grants.
+   On restart, replace the URL and sign in again or copy the new header value.
 
-1. a remotely-managed named tunnel;
-2. a public hostname routed to the App's loopback origin port;
-3. a tunnel token for the connector;
-4. optionally, a Cloudflare Access application and Service Auth policy.
+Quick is for trials. MCP requests sent by POST receive JSON replies.
+Quick has no SSE stream. An authenticated GET on `/mcp` with a valid session
+returns 405. Refresh the tool list with `tools/list`. For live notifications or
+production use, [set up a named tunnel](#use-your-own-domain).
 
-Install `cloudflared` 2025.4.0 or newer. Cloudflare introduced
-`tunnel run --token-file` for remotely managed tunnels in that release, and
-Computer MCP fails closed when the installed version cannot support it.
+## Connect a client
 
-Do not use a Quick Tunnel in production. Computer MCP does not persist an
-account certificate or Cloudflare API token; it needs only the named-tunnel
-run token.
+If several tunnels are running, select the intended hostname under
+**Connection**. Choose one sign-in method for that address.
 
-## App onboarding
+- **Claude** — Click **Add to Claude** on the Mac or open the QR code next to
+  Claude and scan it with your phone. Both open Claude's add-connector form
+  with the name Computer MCP and the MCP URL. Check both fields and continue
+  in Claude. Keep the browser page open for pairing.
+- **Gemini** — Click **Copy and Open** to copy the URL and open Gemini's apps
+  page on the web. If your account offers custom apps, add one, paste the URL
+  and sign in. Check [Google's availability requirements](https://support.google.com/gemini/answer/17209137?hl=en).
+  They include a personal account in the US, age 18 or older, English and
+  activity history turned on.
+- **Antigravity** — Follow the [Setup Guide](https://antigravity.google/docs/mcp/)
+  in your local app, CLI or IDE. Add the MCP URL as an HTTP server and sign
+  in with OAuth. Clients that support custom headers can also use the
+  [Authorization header](#consumer-authentication).
+- **Other MCP clients** — Use **Copy URL** for the server address. For a
+  Quick Tunnel, expand **Other MCP clients** and click
+  **Copy Secret Header Value**. Paste directly into the `Authorization`
+  value field. It already includes `Bearer` and a space. Anyone with this
+  value can use the connection until it stops. Keep it out of URLs, chats
+  and logs.
+  For named tunnels, use the [saved access token](#consumer-authentication).
 
-Open **Cloudflare** under Get Started and select **Add Connection**. Enter:
+For OAuth, open **Client access → Sign-in requests** on the Mac. Match the
+six-character pairing code, client host, return host and connection with the
+browser request. Choose a profile with the required permissions and click
+**Approve** only for a request you recognize. Return to the client to finish
+signing in. If the client option is missing, check the
+[connection's allowed hosts](#oauth-client-pairing).
 
-- a local profile id;
-- the named tunnel name;
-- the public hostname without scheme or path;
-- `cloudflare-observe` or `cloudflare-operate`;
-- distinct loopback origin and metrics ports;
-- optional absolute `cloudflared` path;
-- the named-tunnel token.
+### Verify a tool call
 
-The App generates a separate Computer MCP Access Token. Copy it once into the
-external consumer's secret store. Closing the one-time view permanently hides
-the value; regenerate it if it is lost. Both values are stored in Keychain and
-omitted from the schema 1 manifest and configuration export.
+Ask the client to call `system.time` on this Mac and report the time zone.
+This read-only call needs **Machine Information** and no project. Check the
+returned result and go back to **Cloudflare**. The address can be ready
+before a client has used it. **Connected** appears after a successful tool
+call on that connection. The App can also show the host of a verified
+OAuth client. A shared header identifies only the credential.
 
-Run Diagnostics before Start. The diagnostic verifies `cloudflared`, both Keychain entries,
-caller/profile alignment, named-tunnel mode, and—when running—the local
-metrics endpoint.
+Search **Audit Log** by tool or request ID. Look for `cloudflare-tunnel`
+and the expected profile. Verification requires a successful result since
+this tunnel instance started, from the current access token or a live OAuth
+grant with its matching profile.
+Signing in, listing tools, granting permission and failed calls do not count.
+Rotating a token or revoking a grant removes its evidence. Verify each
+connection separately, including a named tunnel set up after a Quick trial.
 
-The page reports Ready when the transport is healthy. Select **Check for
-Request** after the public consumer calls a tool; Verified requires a matching
-current tunnel, caller, profile, start boundary, and allowed audit decision.
-It also requires the current Access Token principal or a live OAuth grant with
-its selected profile. OAuth protocol events do not count as tool requests.
-Replacing the Access Token or revoking a grant immediately removes that
-credential's verification evidence.
+### Choose permissions
+
+Both paths enforce the same host policy. Header access defaults to
+`cloudflare-observe` for Quick and tunnels created through guided setup.
+Each OAuth grant uses the profile selected at pairing. In
+**Privacy & Security**, review each project's read/write and network access.
+Files and folders, plugins, MCP servers, screen and desktop control have
+separate permissions. Permanent changes affect everyone sharing the
+[profile](Config.md#callers-and-profiles).
+
+Full access requires separate local consent and can run programs as the Mac
+user. Quick supports **This Session** only and cannot restore terminal
+sessions after a restart. Its credentials and OAuth grants stay in memory.
+Redacted audit records and saved profile changes remain on the Mac.
+
+## Use your own domain
+
+Use a Cloudflare account with a domain you manage and an unused subdomain.
+
+1. Under **Use your own domain**, click **Sign in to Cloudflare…**.
+   The App prepares private copies of the [Cloudflare CLI](https://developers.cloudflare.com/cf/get-started/)
+   and Node.js. Device sign-in uses a separate CLI profile for this setup.
+2. Click **Open Cloudflare** or scan the sign-in QR code with your phone.
+   Both open device authorization at `dash.cloudflare.com` with a short
+   code. Keep this QR code private. Match the code on the Mac before it
+   expires and review access to read accounts and zones, manage tunnels
+   and edit DNS before approving.
+3. Select **Account** and **Domain**, enter a subdomain such as `mcp`, and
+   check **Origin port**. Click **Review changes…**. This checks for
+   conflicts before making changes.
+4. Check the account ID, hostname, tunnel name, loopback origin and proxied
+   CNAME. Click **Create Tunnel and DNS Record** to create the remotely
+   managed named tunnel, configure its route and publish DNS. The App
+   refuses to overwrite an existing record.
+5. The App saves the connection and starts the tunnel. If using a header,
+   save the [access token](#consumer-authentication) when it appears.
+   [Connect and verify](#connect-a-client) using the new address.
+
+If interrupted, check **Unfinished Cloudflare setup** against the resources
+in Cloudflare. Canceling leaves resources already created in your account.
+Sign in again, review the same account, domain, subdomain and port, then
+choose **Resume Setup** when offered. If a resource or ID conflicts, stop
+and inspect it in Cloudflare. If the connection already appears under
+**Cloudflare named tunnel**, run diagnostics there before starting it again.
+
+## Choose a cloudflared executable
+
+Expand **Advanced → cloudflared** and click **Choose path…** to select a
+trusted executable. Quick and guided setup prefer this path, then the
+App-managed copy, then a detected system installation.
+An invalid path blocks setup. **Reset path** restores automatic selection.
+**Install** and **Update** manage a private, verified copy. **Roll Back**
+is available when a previous verified version exists. You maintain your own
+executable. Edit an existing named tunnel to change its saved path.
+
+## Manual setup
+
+For an existing remotely managed named tunnel, configure a public hostname
+in the Cloudflare dashboard that routes to `http://127.0.0.1:<origin-port>`.
+Obtain the tunnel token and protect it as a credential that can run the
+tunnel. Optionally add a Cloudflare Access application and Service Auth
+policy. Install `cloudflared` 2025.4.0 or newer for `tunnel run --token-file`.
+You can use **Install** under **Advanced** when the executable is missing.
+
+1. Expand **Manual setup** and click **Add Cloudflare Connection**.
+2. Enter a local profile ID, the named tunnel name, the public hostname
+   without scheme or path, and the named-tunnel token. Choose
+   **Cloudflare Observe** (`cloudflare-observe`) or **Cloudflare Control**
+   (`cloudflare-operate`).
+3. Under **Advanced**, set distinct loopback origin and metrics ports and
+   optionally an absolute `cloudflared` path. Check the origin port against
+   the dashboard route. Configure [OAuth](#oauth-client-pairing) if needed.
+4. Save the connection and keep the access token if using a header.
+   Under **Cloudflare named tunnel**, click **Run Diagnostics** before
+   **Start**. The checks cover the executable, both Keychain entries,
+   caller/profile alignment, named-tunnel mode and, while running,
+   the local metrics endpoint.
 
 ## Consumer authentication
 
-Header-capable consumers send the Computer MCP Access Token:
+On a named tunnel the App generates a separate Computer MCP Access Token.
+For header access, copy it once to the client's secret store. The sheet
+shows the token alone. Prefix it with `Bearer` and a space for the
+`Authorization` value. If lost, **Edit** the connection and select
+**Generate a new Computer MCP Access Token**, then update your clients.
+The named-tunnel token stays on the Mac. Both tokens are stored in Keychain
+and omitted from the schema 1 manifest and configuration export.
 
 ```text
 Authorization: Bearer <computer-mcp-access-token>
 ```
 
-When Cloudflare Access is also enabled, add the consumer-owned service token:
+If Cloudflare Access requires a service token, the client supplies both headers below.
 
 ```text
 CF-Access-Client-Id: <access-service-token-client-id>
 CF-Access-Client-Secret: <access-service-token-client-secret>
 ```
 
-An MCP client's conceptual configuration is:
+This example uses placeholders for values supplied by the client's secret store.
 
 ```yaml
 url: https://mcp.example.com/mcp
@@ -80,9 +184,38 @@ MCP never saves those consumer credentials.
 
 ## OAuth client pairing
 
-OAuth defaults off per connection. In the App, turn on **Allow sign-in with
-OAuth** in the Cloudflare connection editor, where **Allowed client hosts** edits
-the allowlist. The owner CLI on the Mac does the same:
+Quick and guided setup enable OAuth for the exact client metadata
+hosts `claude.ai`, `claude.com`, `accountlinking.google.com` (Gemini)
+and `antigravity.google`. Existing connections keep their own settings.
+Manual setup defaults to OAuth off with only the two Claude hosts listed.
+
+If your network requires a proxy, open **General → Network** in the App.
+Turn on **Use system proxy** and retry sign-in. The setting is off by default. It
+applies only to new OAuth client metadata requests for the four hosts above
+when allowed on a Quick or named tunnel (HTTPS port 443). Custom hosts and
+other supported ports still connect directly to a verified public IP address.
+Tunnel traffic and other connections are unchanged.
+
+Use only a trusted proxy. It sees and resolves the hostname and controls
+access to the site. The App cannot independently verify the final IP address.
+The first macOS route must be direct, HTTP or HTTPS CONNECT, or SOCKS5.
+Automatic proxy configuration and proxy authentication are unsupported.
+If the proxy fails, the request fails without a direct retry.
+
+To allow another client on a named tunnel, click **Edit**. Turn on
+**Allow sign-in with OAuth** and add its exact host to **Allowed client hosts**.
+Keep any existing hosts you still need, separated by commas. Use hostnames
+without a scheme, port, path or wildcard. Listing a host permits metadata
+checks. Each new sign-in still needs approval on the Mac.
+
+For Gemini the gateway checks that the account identifier in the
+client metadata URL matches the identifier after `/r/` or `/a/` on
+`https://oauth-redirect.googleusercontent.com`. Antigravity uses
+`https://antigravity.google/oauth/client-metadata.json` with
+`https://antigravity.google/oauth-callback`. Both checks precede metadata
+retrieval. The callback must also be registered in the client's document.
+
+The owner CLI on the Mac can manage pairing and named tunnel settings.
 
 ```sh
 computer-mcp tunnel cloudflare save partner --tunnel-name computer-mcp-release --public-hostname mcp.example.com --gateway-profile cloudflare-observe --oauth-enabled
@@ -93,52 +226,47 @@ computer-mcp clients grants
 computer-mcp clients revoke-grant <grant-id>
 ```
 
-The save example updates an existing connection and preserves its stored tokens.
+The save example updates a named tunnel and preserves its stored tokens.
 Creating one also requires `--tunnel-token-stdin`. Repeat `--oauth-client-host`
-to replace the exact CIMD host allowlist; defaults are `claude.ai` and
-`claude.com`. Omission preserves current settings on save. Use
-`--no-oauth-enabled` to disable OAuth. Manifest keys are `oauth_enabled` and
-`oauth_client_allowlist`; an empty manifest allowlist admits no new clients.
-Enablement and allowlist changes apply to the running listener.
+to replace the entire allowlist. Omitting the OAuth flags preserves the
+saved OAuth settings. Use `--no-oauth-enabled` to disable OAuth. Manifest keys
+are `oauth_enabled` and `oauth_client_allowlist`. An empty manifest list
+admits no new clients.
+Changes apply to the running listener.
 
-Point the client at `https://<hostname>/mcp`. Preserve the public Host and route
-`/.well-known/…` and `/oauth/…` through the tunnel as well as `/mcp`. The client
-must support CIMD and S256 PKCE. Its browser page displays client host, redirect
-host and six-character code. Review the matching local request before approval.
-In the App, **Client access** lists it under **Sign-in requests** with the same
-code, client host, redirect host and connection. It offers the profiles that
-allow `cloudflare-tunnel` and requires an explicit selection. Approval binds the
-reviewed profile digest and stops if that profile's authority changes. Expired
-requests cannot be approved. **Signed-in remote clients** lists live grants with
-their connection, profile, approval time and last use; **Revoke** ends one.
-Only the local owner control plane can approve or deny; the public page polls
-an opaque handle. Pairing expires in ten minutes. The callback receives the
-original `state`, issuer `iss` and a 60-second single-use code; denial or expiry
-returns `access_denied`.
+Preserve the public Host and route `/.well-known/…`, `/oauth/…` and `/mcp`
+through the tunnel. Clients must support Client ID Metadata Documents
+(CIMD) and S256 PKCE. The public page can only poll an opaque handle.
+Only the local owner can approve or deny. Pairing expires in ten minutes.
+The callback receives the original `state`, issuer `iss` and a 60-second
+single-use code. Denial or expiry returns `access_denied`.
 
 `authorizations` and `grants` accept `--id`, `--after-id`, `--limit` (default
 100, maximum 200) and `--tunnel-id`. Approval and denial accept `--tunnel-id`
-to disambiguate codes across connections. Approval requires an explicit
-`--profile`. The selected profile must allow
-`cloudflare-tunnel` and cannot be `local-admin`. The grant acts as
-`oauth:<grant ID>` with that profile. Full
-Access still requires separate local session consent. `clients revoke-grant`
-revokes OAuth access and ends that grant's active gateway sessions and open
-streams; `clients revoke` manages saved Full Access trust.
+to disambiguate codes. Approval requires an explicit `--profile` that allows
+`cloudflare-tunnel` and cannot be `local-admin`. The App checks the reviewed
+profile digest again on approval. If permissions changed, review them again.
+The grant acts as `oauth:<grant ID>` with the selected profile.
 
-Access tokens last one hour. Refresh tokens rotate on every use and expire
-after 30 idle days. Reusing a rotated refresh token revokes the grant. The
-gateway stores only SHA-256 digests of OAuth tokens and codes in GRDB. These
-values never enter Keychain, logs or audit. Header clients keep using the
-current Access Token, including after rotation without restarting. A separate
-Cloudflare Access policy must permit the chosen client to reach the routes;
-Computer MCP OAuth does not satisfy that independent policy.
+**Client access → Signed-in remote clients** shows each live grant's
+connection, profile, approval time and last use. **Revoke** or
+`clients revoke-grant` ends that grant and its active sessions and streams.
+`clients revoke` manages saved Full access trust.
+
+OAuth access tokens last one hour. Refresh tokens rotate on every use and
+expire after 30 idle days. Reusing a rotated refresh token revokes the grant.
+The gateway persists only SHA-256 digests of named tunnel OAuth tokens and
+codes in GRDB. Quick grants end when the connection stops, even if a token
+has time left. OAuth token and code values never enter Keychain, logs or audit.
+
+Rotating a Computer MCP Access Token updates the running listener immediately.
+Cloudflare Access policies must independently permit access to the routes.
 
 | Method and path | Behavior and security checks |
 | --- | --- |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | RFC 9728 resource `https://<hostname>/mcp`, one authorization server at the public origin, header Bearer and scope `mcp`. |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata advertises code/refresh grants, S256, public authentication `none`, CIMD and authorization response `iss`. |
-| `GET /oauth/authorize` | Requires code response, state, exact resource, `mcp` scope and S256 challenge. HTTPS CIMD fetch is limited to eight seconds/64 KiB, with no redirects or ambient credentials and a pinned public destination. Binds document client ID and registered redirect; loopback ports are ignored only during registration matching. |
+| `GET /oauth/authorize` | Requires code response, state, exact resource, `mcp` scope and S256 challenge. HTTPS CIMD fetch is limited to eight seconds/64 KiB, with no redirects or ambient credentials. Direct requests pin a public destination. The gateway checks the document's client ID and registered redirect, ignoring loopback ports only during registration matching. |
 | `GET /oauth/authorize/status` | Requires the opaque polling handle. Returns pending or a callback after local decision/expiry. Approval cannot be submitted here. |
 | `POST /oauth/token` | Form encoding, public `client_id` and exact resource. Code exchange binds exact authorized redirect and PKCE verifier, atomically consuming the unexpired code. Refresh binds client/grant/resource, rotates atomically and detects reuse. |
 | `POST /oauth/revoke` | RFC 7009 form encoding with `client_id` and `token`. Unknown or foreign-client tokens return 200. Access-token revocation invalidates that token; refresh-token revocation invalidates the grant. |
@@ -186,6 +314,13 @@ terminate the grant's sessions and streams.
 
 ## Lifecycle and verification
 
+**Named tunnel diagnostics → Check for Request** refreshes the named
+tunnel readiness result. Like `computer-mcp doctor --journey cloudflare`,
+it checks the first running named tunnel or the first configured one if
+none is running. **Ready** indicates transport readiness. **Verified** also
+requires a matching successful call. Use the connection picker for individual
+results. Manage a specific profile in **Manage Tunnels** or the owner CLI.
+
 ```sh
 computer-mcp tunnel cloudflare list
 computer-mcp tunnel cloudflare doctor <profile-id>
@@ -203,16 +338,12 @@ recommended before relying on a named deployment, but it is not a publisher
 release gate and never requires Computer MCP CI to own a Cloudflare domain or
 production credential.
 
-The canonical release suite separately verifies the development-only Quick
-Tunnel isolation boundary and the named-tunnel lifecycle, bearer
-authentication, temporary-token cleanup, and caller/profile separation with
-automated tests. Quick Tunnel remains prohibited for production deployment.
+Stopping a named tunnel removes the temporary `0600` token file and stops
+`cloudflared` and the loopback origin. The Cloudflare tunnel, DNS record
+and any client-owned Access service token remain in place.
+See [Troubleshooting](Troubleshooting.md#cloudflare-connection-problems) for recovery.
 
-Stopping removes the temporary owner-only token file and stops both
-`cloudflared` and the loopback origin. It does not delete the Cloudflare account
-tunnel or the consumer's Access service token.
-
-Official references:
+## Cloudflare references
 
 - [Quick Tunnels](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/)
 - [Run parameters](https://developers.cloudflare.com/tunnel/advanced/run-parameters/)

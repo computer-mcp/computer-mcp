@@ -40,6 +40,11 @@ package enum OAuthError: String, Error, LocalizedError, AuditErrorClassifying, S
 }
 
 package struct OAuthServerConfiguration: Equatable, Sendable {
+  package static let claudeClients = ["claude.ai", "claude.com"]
+  package static let geminiClient = "accountlinking.google.com"
+  package static let antigravityClient = "antigravity.google"
+  package static let guidedClients = claudeClients + [geminiClient, antigravityClient]
+
   package let tunnelID: String
   package let tunnelName: String
   package let hostname: String
@@ -49,7 +54,7 @@ package struct OAuthServerConfiguration: Equatable, Sendable {
 
   package init(
     tunnelID: String, tunnelName: String, hostname: String,
-    clientAllowlist: [String] = ["claude.ai", "claude.com"]
+    clientAllowlist: [String] = OAuthServerConfiguration.claudeClients
   ) {
     self.tunnelID = tunnelID
     self.tunnelName = tunnelName

@@ -40,6 +40,46 @@ struct GatewayOAuthHTTPTests {
       })
   }
 
+  @Test func credentialRejectionTracksExplicitCredentialsPerListener() async throws {
+    let fixture = try HTTPFixture()
+    let app = fixture.app()
+    let other = fixture.app()
+    #expect(await !app.credentialRejected)
+    #expect(await !other.credentialRejected)
+    for path in [
+      "/.well-known/oauth-protected-resource/mcp",
+      "/.well-known/oauth-authorization-server",
+    ] {
+      #expect((await app.handle(fixture.request(path))).statusCode == 200)
+      #expect(await !app.credentialRejected)
+    }
+    let anonymous = fixture.request("/mcp", method: "POST")
+    #expect((await app.handle(anonymous)).statusCode == 401)
+    #expect(await !app.credentialRejected)
+    #expect(
+      try fixture.database.auditEvents(limit: 100).contains {
+        $0.capabilityID == "oauth.authentication_failed"
+      })
+    let invalid = HTTPRequest(
+      method: "POST",
+      headers: ["Host": "gateway.example", "Authorization": "Bearer invalid-fixture"],
+      body: Data("{}".utf8), path: "/mcp")
+    #expect((await app.handle(invalid)).statusCode == 401)
+    #expect(await app.credentialRejected)
+    #expect(await !other.credentialRejected)
+    #expect((await app.handle(anonymous)).statusCode == 401)
+    #expect(await app.credentialRejected)
+    let valid = HTTPRequest(
+      method: "POST",
+      headers: [
+        "Host": "gateway.example", "Authorization": "Bearer static-fixture",
+        "Content-Type": "application/json",
+      ], body: Data("{}".utf8), path: "/mcp")
+    #expect((await app.handle(valid)).statusCode == 400)
+    #expect(await !app.credentialRejected)
+    #expect(await !other.credentialRejected)
+  }
+
   @Test func everyOAuthPathRejectsWrongHostAndDisabledConfiguration() async throws {
     let fixture = try HTTPFixture()
     let app = fixture.app()

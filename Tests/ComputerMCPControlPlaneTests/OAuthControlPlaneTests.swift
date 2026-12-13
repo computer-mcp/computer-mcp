@@ -1189,10 +1189,15 @@ struct OAuthControlPlaneTests {
       }
       await gate.resume()
       do {
-        _ = try await starting.value
+        let started = try await starting.value
         let current = try #require(newToken)
+        let startedAt = try #require(started.startedAt)
+        #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
         #expect(try await fixture.post(port: profile.localPort, token: "old-fixture-access") == 401)
+        #expect(
+          await fixture.service.cloudflareCredentialRejections() == [profile.id: startedAt])
         #expect(try await fixture.post(port: profile.localPort, token: current) == 400)
+        #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
         _ = try await fixture.service.stopCloudflareTunnel(profileID: profile.id)
         try await fixture.service.deleteCloudflareTunnelConfiguration(id: profile.id)
         #expect(await fixture.service.cloudflareAccessCredentials[profile.id] == nil)
@@ -1722,6 +1727,7 @@ private final class FixtureManifestMonitor: FileChangeMonitor, Sendable {
 private struct GatedOriginStop: HTTPOriginLifecycle {
   let origin: any HTTPOriginLifecycle
   let gate: SuspensionGate
+  func hasRejectedCredential() async -> Bool { await origin.hasRejectedCredential() }
   func stop() async {
     await origin.stop()
     await gate.pause()

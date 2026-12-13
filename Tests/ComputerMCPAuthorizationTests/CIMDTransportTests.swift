@@ -82,27 +82,41 @@ struct CIMDTransportTests {
     }
 
     @Test func cancellationAndDeadlineInterruptSlowRouteLookup() async throws {
-      let started = DispatchSemaphore(value: 0)
-      let release = DispatchSemaphore(value: 0)
-      let fetcher = URLSessionCIMDFetcher(
-        networkProxy: NetworkProxyPolicy(
-          isEnabled: { true },
-          resolve: { _ in
-            started.signal()
-            release.wait()
-            return .direct
-          })
-      ) { _, _ in throw OAuthError.invalidClient }
       let url = try #require(URL(string: "https://antigravity.google/oauth/client-metadata.json"))
-      let cancelled = Task { try await fetcher.fetch(url, maxBytes: 1024, timeout: 2) }
-      #expect(waitForSignal(started))
-      cancelled.cancel()
-      await #expect(throws: CancellationError.self) { try await cancelled.value }
-      release.signal()
-      let timed = Task { try await fetcher.fetch(url, maxBytes: 1024, timeout: 0.1) }
-      #expect(waitForSignal(started))
-      await #expect(throws: OAuthError.invalidClient) { try await timed.value }
-      release.signal()
+      for cancel in [true, false] {
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let returning = DispatchSemaphore(value: 0)
+        let dnsCalled = DispatchSemaphore(value: 0)
+        let fetcher = URLSessionCIMDFetcher(
+          networkProxy: NetworkProxyPolicy(
+            isEnabled: { true },
+            resolve: { _ in
+              started.signal()
+              release.wait()
+              returning.signal()
+              return .direct
+            })
+        ) { _, _ in
+          dnsCalled.signal()
+          throw OAuthError.invalidClient
+        }
+        let task = Task { try await fetcher.fetch(url, maxBytes: 1024, timeout: cancel ? 2 : 0.1) }
+        defer {
+          task.cancel()
+          release.signal()
+        }
+        try #require(waitForSignal(started))
+        if cancel {
+          task.cancel()
+          await #expect(throws: CancellationError.self) { try await task.value }
+        } else {
+          await #expect(throws: OAuthError.invalidClient) { try await task.value }
+        }
+        release.signal()
+        try #require(waitForSignal(returning))
+        #expect(!waitForSignal(dnsCalled))
+      }
     }
 
     @Test(arguments: [false, true])

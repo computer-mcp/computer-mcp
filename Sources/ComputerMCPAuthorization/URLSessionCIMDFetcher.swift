@@ -87,16 +87,21 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
       }
     }
 
-    private func destination(for url: URL, host: String, port: Int) throws -> CIMDDestination {
+    private func destination(
+      for url: URL, host: String, port: Int, resolution: CIMDResolution
+    ) throws -> CIMDDestination {
+      try resolution.checkPending()
       if let networkProxy, networkProxy.isEnabled(), port == 443,
         OAuthServerConfiguration.guidedClients.contains(host.lowercased())
       {
         guard host == host.lowercased() else { throw OAuthError.invalidClient }
         _ = try CIMDClientIdentifier.pinnedRedirects(clientID: url.absoluteString, url: url)
+        try resolution.checkPending()
         if case .proxy(let configure) = try networkProxy.resolve(url) {
           return .proxy(configure)
         }
       }
+      try resolution.checkPending()
       let address = try resolveHost(
         host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), port)
       guard CIMDAddressPolicy.isPublic(address) else { throw OAuthError.invalidClient }
@@ -106,7 +111,7 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
     private func resolve(
       _ url: URL, host: String, port: Int, deadline: ContinuousClock.Instant
     ) async throws -> CIMDDestination {
-      let resolution = CIMDResolution()
+      let resolution = CIMDResolution(deadline: deadline)
       let timeoutTask = Task {
         try await Task.sleep(until: deadline, clock: .continuous)
         resolution.complete(.failure(OAuthError.invalidClient))
@@ -116,7 +121,8 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
         try await withCheckedThrowingContinuation { continuation in
           resolution.install(continuation)
           DispatchQueue.global().async {
-            resolution.complete(Result { try destination(for: url, host: host, port: port) })
+            resolution.complete(
+              Result { try destination(for: url, host: host, port: port, resolution: resolution) })
           }
         }
       } onCancel: {
@@ -203,8 +209,19 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
   /// Route or DNS lookup can finish after cancellation or timeout. Only one outcome may resume.
   private final class CIMDResolution: @unchecked Sendable {
     private let lock = NSLock()
+    private let deadline: ContinuousClock.Instant
     private var continuation: CheckedContinuation<CIMDDestination, any Error>?
     private var result: Result<CIMDDestination, any Error>?
+
+    init(deadline: ContinuousClock.Instant) {
+      self.deadline = deadline
+    }
+
+    func checkPending() throws {
+      guard lock.withLock({ result == nil && ContinuousClock.now < deadline }) else {
+        throw OAuthError.invalidClient
+      }
+    }
 
     func install(_ continuation: CheckedContinuation<CIMDDestination, any Error>) {
       let completed: Result<CIMDDestination, any Error>? = lock.withLock {

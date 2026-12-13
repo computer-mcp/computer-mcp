@@ -288,6 +288,8 @@
 	<string>审计</string>
 	<key>Audit Log</key>
 	<string>审计日志</string>
+	<key>Authentication failed. Reconnect or check the access token.</key>
+	<string>认证失败。请重新连接或检查访问令牌。</string>
 	<key>Available</key>
 	<string>可用</string>
 	<key>Back</key>

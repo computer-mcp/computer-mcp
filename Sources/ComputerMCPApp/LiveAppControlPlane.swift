@@ -909,13 +909,17 @@ final class LiveAppControlPlane: AppControlPlane {
     } catch {
       warning = AppLocalization.errorDescription(error)
     }
+    let rejections = await controlPlane.cloudflareCredentialRejections()
     let quick = await controlPlane.cloudflareQuickConnection()
     var endpoints: [CloudflareEndpoint] = []
     if let quick {
+      let verification = verifications[quick.id]
       endpoints.append(
         CloudflareEndpoint(
           id: quick.id, mcpURL: quick.mcpURL, temporary: true,
-          oauthClients: quick.oauthClients, verification: verifications[quick.id]))
+          oauthClients: quick.oauthClients,
+          verification: verification?.startedAt == quick.startedAt ? verification : nil,
+          credentialRejected: rejections[quick.id] == quick.startedAt))
     }
     for profile in named where profile.state == .running {
       if profile.requiresRestart {
@@ -932,7 +936,9 @@ final class LiveAppControlPlane: AppControlPlane {
         CloudflareEndpoint(
           id: profile.id, mcpURL: url, temporary: false,
           oauthClients: profile.oauthEnabled ? profile.oauthClientAllowlist : [],
-          verification: verification?.startedAt == profile.connectedAt ? verification : nil))
+          verification: verification?.startedAt == profile.connectedAt ? verification : nil,
+          credentialRejected: profile.connectedAt != nil
+            && rejections[profile.id] == profile.connectedAt))
     }
     return CloudflareConnections(warning: warning, quick: quick, endpoints: endpoints)
   }

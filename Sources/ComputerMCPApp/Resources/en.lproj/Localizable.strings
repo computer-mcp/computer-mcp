@@ -288,6 +288,8 @@
 	<string>Audit</string>
 	<key>Audit Log</key>
 	<string>Audit Log</string>
+	<key>Authentication failed. Reconnect or check the access token.</key>
+	<string>Authentication failed. Reconnect or check the access token.</string>
 	<key>Available</key>
 	<string>Available</string>
 	<key>Back</key>

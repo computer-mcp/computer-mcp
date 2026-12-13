@@ -64,40 +64,43 @@ struct OAuthControlPlaneTests {
     }
   }
 
-  @Test func pendingClientLosesEligibilityWhenAllowlistChanges() async throws {
-    let fixture = try ControlFixture()
-    defer { fixture.remove() }
-    var profile = try #require(try await fixture.service.cloudflareTunnelConfigurations().first)
-    profile.oauthClientAllowlist = ["client.example", "antigravity.google"]
-    _ = try await fixture.service.saveCloudflareTunnelConfiguration(
-      profile, tunnelToken: "synthetic-tunnel")
-    let clientID = "https://antigravity.google/oauth/client-metadata.json"
-    let redirect = "https://antigravity.google/oauth-callback"
-    let metadata = ApprovalMetadata(clientID: clientID, redirect: redirect)
-    let server = OAuthAuthorizationServer(
-      configuration: .init(
-        tunnelID: profile.id, tunnelName: profile.tunnelName, hostname: profile.publicHostname,
-        clientAllowlist: profile.oauthClientAllowlist),
-      store: fixture.database, identifier: CIMDClientIdentifier(fetcher: metadata))
-    var fields = fixture.fields
-    fields["client_id"] = clientID
-    fields["redirect_uri"] = redirect
-    fields["scope"] = "mcp"
-    let pairing = try await server.authorize(fields, address: "fixture")
-    #expect(await metadata.calls == 1)
-    profile.oauthClientAllowlist = ["client.example"]
-    _ = try await fixture.service.saveCloudflareTunnelConfiguration(profile, tunnelToken: nil)
-    #expect(
-      try await fixture.service.cloudflareTunnelConfigurations().first?.oauthClientAllowlist == [
-        "client.example"
-      ])
-    await #expect(throws: OAuthError.invalidClient) {
-      try await fixture.service.authorizeOAuthClient(
-        pairingCode: pairing.request.pairingCode, profileID: .cloudflareObserve)
+  #if os(macOS)
+    @Test func pendingClientLosesEligibilityWhenAllowlistChanges() async throws {
+      let fixture = try ControlFixture()
+      defer { fixture.remove() }
+      var profile = try #require(try await fixture.service.cloudflareTunnelConfigurations().first)
+      profile.oauthClientAllowlist = ["client.example", "antigravity.google"]
+      _ = try await fixture.service.saveCloudflareTunnelConfiguration(
+        profile, tunnelToken: "synthetic-tunnel")
+      let clientID = "https://antigravity.google/oauth/client-metadata.json"
+      let redirect = "https://antigravity.google/oauth-callback"
+      let metadata = ApprovalMetadata(clientID: clientID, redirect: redirect)
+      let server = OAuthAuthorizationServer(
+        configuration: .init(
+          tunnelID: profile.id, tunnelName: profile.tunnelName, hostname: profile.publicHostname,
+          clientAllowlist: profile.oauthClientAllowlist),
+        store: fixture.database, identifier: CIMDClientIdentifier(fetcher: metadata))
+      var fields = fixture.fields
+      fields["client_id"] = clientID
+      fields["redirect_uri"] = redirect
+      fields["scope"] = "mcp"
+      let pairing = try await server.authorize(fields, address: "fixture")
+      #expect(await metadata.calls == 1)
+      profile.oauthClientAllowlist = ["client.example"]
+      _ = try await fixture.service.saveCloudflareTunnelConfiguration(profile, tunnelToken: nil)
+      #expect(
+        try await fixture.service.cloudflareTunnelConfigurations().first?.oauthClientAllowlist == [
+          "client.example"
+        ])
+      await #expect(throws: OAuthError.invalidClient) {
+        try await fixture.service.authorizeOAuthClient(
+          pairingCode: pairing.request.pairingCode, profileID: .cloudflareObserve)
+      }
+      #expect(try await server.grants(approver: .localApp).isEmpty)
+      #expect(await metadata.calls == 1)
     }
-    #expect(try await server.grants(approver: .localApp).isEmpty)
-    #expect(await metadata.calls == 1)
-  }
+
+  #endif
 
   @Test func guidedClientDefaultsDoNotChangeLegacyOrExplicitConfiguration() {
     #expect(

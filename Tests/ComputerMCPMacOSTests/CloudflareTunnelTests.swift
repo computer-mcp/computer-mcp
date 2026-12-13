@@ -1,5 +1,6 @@
 import ComputerMCPMacOS
 import ComputerMCPPermissions
+import ComputerMCPProcess
 import ComputerMCPTestSupport
 import ComputerMCPTunnels
 import Darwin
@@ -90,8 +91,8 @@ final class CloudflareTunnelTests {
           .path))
   }
 
-  @Test(arguments: [false, true])
-  func pendingOriginPreparationRejectsReplacementAndJoinsStopOrConfigurationChange(stop: Bool)
+  @Test(arguments: [0, 1, 2])
+  func pendingOriginPreparationRejectsReplacementAndJoinsStopOrConfigurationChange(stop: Int)
     async throws
   {
     let gate = CloudflareProjectResolutionGate()
@@ -147,7 +148,18 @@ final class CloudflareTunnelTests {
         _ = try await controlPlane.startCloudflareTunnel(
           profileID: profile.id, gatewayService: fixture.gatewayService)
       }
-      if stop {
+      if stop == 2 {
+        #expect(await gatewayService.snapshot().state == .stopped)
+        let stopping = Task { await gatewayService.stop() }
+        while await controlPlane.cloudflareTunnelStatuses().first?.state != .stopping,
+          ContinuousClock.now < deadline
+        {
+          await Task.yield()
+        }
+        #expect(await controlPlane.cloudflareTunnelStatuses().first?.state == .stopping)
+        gate.release()
+        await stopping.value
+      } else if stop == 1 {
         let first = Task { try await controlPlane.stopCloudflareTunnel(profileID: profile.id) }
         let second = Task { try await controlPlane.stopCloudflareTunnel(profileID: profile.id) }
         while await controlPlane.cloudflareTunnelStatuses().first?.state != .stopping,
@@ -170,7 +182,7 @@ final class CloudflareTunnelTests {
       switch await pending.result {
       case .success: Issue.record("Obsolete origin startup must not launch cloudflared")
       case .failure(let error):
-        if stop {
+        if stop != 0 {
           #expect(error is CancellationError)
         } else {
           #expect(error as? AppControlPlaneServiceError == .gatewayInputsChanged)
@@ -387,6 +399,115 @@ final class CloudflareTunnelTests {
       if started {
         _ = try? await fixture.controlPlane.stopCloudflareTunnel(profileID: profile.id)
       }
+      await fixture.gatewayService.stop()
+      throw error
+    }
+  }
+
+  @Test(.timeLimit(.minutes(1)))
+  func gatewayStopJoinsNamedTunnelWhenSocketWasNeverStarted() async throws {
+    let fixture = try CloudflareControlPlaneFixture()
+    defer { fixture.cleanup() }
+    let ports = try availableLoopbackPorts(count: 2)
+    let profile = CloudflareTunnelConfiguration(
+      id: "socket-stopped", tunnelName: "socket-stopped", publicHostname: "mcp.example.com",
+      localPort: ports[0], metricsPort: ports[1],
+      cloudflaredPath: try fixture.makePIDCloudflared().path,
+      tunnelTokenReference: try SecretReference(account: "cloudflare.socket-stopped.tunnel-token"),
+      accessTokenReference: try SecretReference(account: "cloudflare.socket-stopped.access-token"))
+    _ = try await fixture.controlPlane.saveCloudflareTunnelConfiguration(
+      profile, tunnelToken: "fixture-token")
+    let tokenFile = fixture.directories.runtime.appendingPathComponent(
+      "cloudflare-socket-stopped-token")
+    do {
+      #expect(await fixture.gatewayService.snapshot().state == .stopped)
+      let running = try await fixture.controlPlane.startCloudflareTunnel(
+        profileID: profile.id, gatewayService: fixture.gatewayService)
+      #expect(running.state == .running)
+      let pidFile = fixture.temporaryDirectory.url.appendingPathComponent("cloudflared.pid")
+      let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+      while !FileManager.default.fileExists(atPath: pidFile.path), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      let pid = try #require(
+        Int32(
+          String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(
+            in: .whitespacesAndNewlines)))
+      #expect(kill(pid, 0) == 0)
+      #expect(FileManager.default.fileExists(atPath: tokenFile.path))
+      #expect(throws: (any Error).self) { try OccupiedLoopbackPort(port: ports[0]) }
+      await fixture.gatewayService.stop()
+      #expect(await fixture.controlPlane.cloudflareTunnelStatuses().first?.state == .stopped)
+      #expect(kill(pid, 0) == -1 && errno == ESRCH)
+      #expect(!FileManager.default.fileExists(atPath: tokenFile.path))
+      #expect(try await fixture.controlPlane.desiredCloudflareProfileIDs().isEmpty)
+      let released = try OccupiedLoopbackPort(port: ports[0])
+      #expect(released.port == ports[0])
+    } catch {
+      _ = try? await fixture.controlPlane.stopCloudflareTunnel(profileID: profile.id)
+      await fixture.gatewayService.stop()
+      throw error
+    }
+  }
+
+  @Test(.timeLimit(.minutes(1)))
+  func namedProbeAndLaunchUsePrivateConfigurationAndMinimalEnvironment() async throws {
+    let capture = CloudflareLaunchCapture()
+    let observations = ExecutionObservations { command in
+      if command.executable.value.hasSuffix("fake-cloudflared") {
+        capture.record(
+          arguments: command.arguments, directory: command.directory.value,
+          environment: command.environment)
+      }
+    }
+    let fixture = try CloudflareControlPlaneFixture(observations: observations)
+    defer { fixture.cleanup() }
+    let ports = try availableLoopbackPorts(count: 2)
+    let profile = CloudflareTunnelConfiguration(
+      id: "isolated", tunnelName: "isolated", publicHostname: "mcp.example.com",
+      localPort: ports[0], metricsPort: ports[1],
+      cloudflaredPath: try fixture.makeFakeCloudflared().path,
+      tunnelTokenReference: try SecretReference(account: "cloudflare.isolated.tunnel-token"),
+      accessTokenReference: try SecretReference(account: "cloudflare.isolated.access-token"))
+    _ = try await fixture.controlPlane.saveCloudflareTunnelConfiguration(
+      profile, tunnelToken: "fixture-token")
+    let ambientHome = fixture.temporaryDirectory.url.appendingPathComponent("ambient-home")
+    let ambientConfig = ambientHome.appendingPathComponent(".cloudflared/config.yml")
+    try FileManager.default.createDirectory(
+      at: ambientConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try "tunnel: conflicting-fixture\n".write(to: ambientConfig, atomically: true, encoding: .utf8)
+    do {
+      _ = try await HostCommandEnvironment.$current.withValue([
+        "HOME": ambientHome.path, "TUNNEL_TOKEN": "synthetic-sentinel",
+        "CLOUDFLARE_API_TOKEN": "synthetic-sentinel",
+      ]) {
+        try await fixture.controlPlane.startCloudflareTunnel(
+          profileID: profile.id, gatewayService: fixture.gatewayService)
+      }
+      let calls = capture.calls
+      let probe = try #require(calls.first { $0.arguments == ["version"] })
+      let launch = try #require(calls.first { $0.arguments.contains("run") })
+      for call in [probe, launch] {
+        #expect(call.keys.isSubset(of: ["HOME", "XDG_CONFIG_HOME", "TMPDIR", "PATH"]))
+        let home = try #require(call.home)
+        #expect(home.hasPrefix("/"))
+        #expect(call.directory.hasPrefix("/"))
+        #expect(home != NSHomeDirectory())
+        #expect(home != ambientHome.path)
+        #expect(call.directory != ambientHome.path)
+        #expect(call.directory != FileManager.default.currentDirectoryPath)
+        if let xdg = call.xdg { #expect(xdg != ambientHome.path) }
+        if let temporary = call.temporary { #expect(temporary.hasPrefix("/")) }
+      }
+      let configIndex = try #require(launch.arguments.firstIndex(of: "--config"))
+      let configPath = try #require(launch.arguments.dropFirst(configIndex + 1).first)
+      #expect(configPath != ambientConfig.path)
+      #expect(
+        try String(contentsOfFile: configPath, encoding: .utf8).trimmingCharacters(
+          in: .whitespacesAndNewlines) == "{}")
+      _ = try await fixture.controlPlane.stopCloudflareTunnel(profileID: profile.id)
+    } catch {
+      _ = try? await fixture.controlPlane.stopCloudflareTunnel(profileID: profile.id)
       await fixture.gatewayService.stop()
       throw error
     }
@@ -779,6 +900,27 @@ private final class OccupiedLoopbackPort {
   }
 }
 
+private final class CloudflareLaunchCapture: @unchecked Sendable {
+  struct Call: Sendable {
+    let arguments: [String]
+    let directory: String
+    let keys: Set<String>
+    let home: String?
+    let xdg: String?
+    let temporary: String?
+  }
+  private let lock = NSLock()
+  private var values: [Call] = []
+  var calls: [Call] { lock.withLock { values } }
+  func record(arguments: [String], directory: String, environment: [String: String]) {
+    let call = Call(
+      arguments: arguments, directory: directory, keys: Set(environment.keys),
+      home: environment["HOME"], xdg: environment["XDG_CONFIG_HOME"],
+      temporary: environment["TMPDIR"])
+    lock.withLock { values.append(call) }
+  }
+}
+
 private final class CloudflareProjectResolutionGate: ProjectBookmarkServicing, @unchecked Sendable {
   private let base = ProjectBookmarkService()
   private let condition = NSCondition()
@@ -828,7 +970,10 @@ private final class CloudflareControlPlaneFixture {
   let controlPlane: AppControlPlaneService
   let gatewayService: AppGatewayService
 
-  init(projectBookmarks: (any ProjectBookmarkServicing)? = nil) throws {
+  init(
+    projectBookmarks: (any ProjectBookmarkServicing)? = nil,
+    observations: ExecutionObservations? = nil
+  ) throws {
     temporaryDirectory = try ScopedTemporaryDirectory()
     directories = AppControlPlaneServiceDirectories(
       applicationSupport: temporaryDirectory.url.appendingPathComponent("Application Support"),
@@ -836,7 +981,7 @@ private final class CloudflareControlPlaneFixture {
     )
     try directories.prepare()
     database = try fixturePermissionDatabase(path: directories.database.path)
-    let native = MacOSPlatform.services(launcher: testExecutionLauncher())
+    let native = MacOSPlatform.services(launcher: testExecutionLauncher(observations: observations))
     let platform = PlatformServices(
       launcher: native.launcher, projectGrants: projectBookmarks ?? native.projectGrants,
       pluginDirectories: native.pluginDirectories, applications: native.applications,
@@ -902,6 +1047,23 @@ private final class CloudflareControlPlaneFixture {
       [.posixPermissions: NSNumber(value: Int16(0o700))],
       ofItemAtPath: executable.path
     )
+    return executable
+  }
+
+  func makePIDCloudflared() throws -> URL {
+    let executable = temporaryDirectory.url.appendingPathComponent("pid-cloudflared")
+    let pidFile = temporaryDirectory.url.appendingPathComponent("cloudflared.pid")
+    try """
+    #!/bin/sh
+    if [ "$1" = "version" ]; then
+      echo "cloudflared version 2026.8.0"
+      exit 0
+    fi
+    printf '%s' "$$" > "\(pidFile.path)"
+    trap 'exit 0' TERM INT
+    while :; do sleep 1; done
+    """.write(to: executable, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
     return executable
   }
 

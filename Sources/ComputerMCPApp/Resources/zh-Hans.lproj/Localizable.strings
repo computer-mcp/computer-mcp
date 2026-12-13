@@ -1420,14 +1420,14 @@
 	<string>仅这一次</string>
 	<key>Only This Time covers the retried request and the program it starts.</key>
 	<string>“仅这一次”只对这次重试及其启动的程序有效。</string>
-	<key>Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly.</key>
-	<string>仅用于通过 HTTPS（443 端口）从已允许的内置主机获取 OAuth 客户端元数据。自定义主机仍使用直连。</string>
 	<key>Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.</key>
 	<string>仅为可信命令行程序授权任意参数。结构化命令树不接受此设置。</string>
 	<key>Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept.</key>
 	<string>只移除此安装记录所属的文件，保留宿主设置、其他版本和外部依赖。</string>
 	<key>Only this reviewed record will be retired. No process or downstream action will be started.</key>
 	<string>仅清理这条已查看的记录，不会启动进程或执行下游操作。</string>
+	<key>Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly.</key>
+	<string>仅用于登录时获取 Gemini、Claude 和 Antigravity 的客户端信息。自定义主机仍直连。</string>
 	<key>Open</key>
 	<string>打开</string>
 	<key>Open %@ once, then try again.</key>
@@ -2468,14 +2468,14 @@
 	<string>使用文件夹</string>
 	<key>Use Sandbox</key>
 	<string>使用沙盒</string>
+	<key>Use a proxy you trust. It sees and resolves the hostname and controls access. This app can’t independently verify the final IP address.</key>
+	<string>请使用可信代理。代理能看到并解析主机名，也能控制访问。应用无法独立核实最终 IP 地址。</string>
 	<key>Use a temporary address or connect your own domain.</key>
 	<string>使用临时地址，或绑定自己的域名。</string>
 	<key>Use an Authorization header with an HTTP client.</key>
 	<string>在 HTTP 客户端中设置 Authorization 请求头。</string>
 	<key>Use bundled fallback</key>
 	<string>恢复内置来源</string>
-	<key>Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address.</key>
-	<string>请只使用可信的代理。代理能看到并解析主机名，还能控制对目标网站的访问。Computer MCP 无法独立核实最终的 IP 地址。</string>
 	<key>Use sandbox</key>
 	<string>使用沙盒</string>
 	<key>Use system proxy</key>

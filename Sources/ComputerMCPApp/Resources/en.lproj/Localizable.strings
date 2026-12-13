@@ -1420,14 +1420,14 @@
 	<string>Only This Time</string>
 	<key>Only This Time covers the retried request and the program it starts.</key>
 	<string>Only This Time covers the retried request and the program it starts.</string>
-	<key>Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly.</key>
-	<string>Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly.</string>
 	<key>Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.</key>
 	<string>Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.</string>
 	<key>Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept.</key>
 	<string>Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept.</string>
 	<key>Only this reviewed record will be retired. No process or downstream action will be started.</key>
 	<string>Only this reviewed record will be retired. No process or downstream action will be started.</string>
+	<key>Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly.</key>
+	<string>Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly.</string>
 	<key>Open</key>
 	<string>Open</string>
 	<key>Open %@ once, then try again.</key>
@@ -2468,14 +2468,14 @@
 	<string>Use Folder</string>
 	<key>Use Sandbox</key>
 	<string>Use Sandbox</string>
+	<key>Use a proxy you trust. It sees and resolves the hostname and controls access. This app can’t independently verify the final IP address.</key>
+	<string>Use a proxy you trust. It sees and resolves the hostname and controls access. This app can’t independently verify the final IP address.</string>
 	<key>Use a temporary address or connect your own domain.</key>
 	<string>Use a temporary address or connect your own domain.</string>
 	<key>Use an Authorization header with an HTTP client.</key>
 	<string>Use an Authorization header with an HTTP client.</string>
 	<key>Use bundled fallback</key>
 	<string>Use bundled fallback</string>
-	<key>Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address.</key>
-	<string>Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address.</string>
 	<key>Use sandbox</key>
 	<string>Use sandbox</string>
 	<key>Use system proxy</key>

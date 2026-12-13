@@ -173,14 +173,14 @@ extension AppSection {
 private struct GeneralSettingsView: View {
   @EnvironmentObject private var model: ComputerMCPAppModel
   private let scope =
-    "Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly."
+    "Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly."
 
   var body: some View {
     SettingsPage {
       SettingsGroup(
         "Network",
         footer:
-          "Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address."
+          "Use a proxy you trust. It sees and resolves the hostname and controls access. This app can’t independently verify the final IP address."
       ) {
         SettingsRow(
           "Use system proxy", detail: scope,

@@ -1,8 +1,8 @@
 import Foundation
 import NIOCore
 
-/// Fetchers enforce the transport boundary: HTTPS, no redirects, public destination
-/// addresses, no ambient credentials, and the supplied byte and elapsed-time bounds.
+/// Fetchers enforce HTTPS, no redirects or ambient credentials, and byte and time bounds.
+/// Direct connections pin a public address. An approved proxy resolves the target itself.
 package protocol CIMDFetching: Sendable {
   func fetch(_ url: URL, maxBytes: Int, timeout: TimeInterval) async throws -> Data
 }
@@ -36,7 +36,17 @@ package struct CIMDClientIdentifier: OAuthClientIdentifying {
 
   /// Google hosts metadata for multiple clients. Bind the account and callback before fetching it.
   /// Other providers use their registered redirect URIs, including the loopback port exception.
-  private static func pinnedRedirects(clientID: String, host: String) throws -> [String]? {
+  static func pinnedRedirects(clientID: String, url: URL) throws -> [String]? {
+    guard let name = url.host else { throw OAuthError.invalidClient }
+    let host = name.lowercased()
+    if OAuthServerConfiguration.guidedClients.contains(host) {
+      // Foundation can hide escapes or normalize IDNA when parsing the original authority.
+      let authority = clientID.dropFirst("https://".count).prefix { !"/?#".contains($0) }
+      let expected = name + (url.port.map { ":\($0)" } ?? "")
+      guard clientID.hasPrefix("https://"), authority.utf8.elementsEqual(expected.utf8) else {
+        throw OAuthError.invalidClient
+      }
+    }
     switch host {
     case OAuthServerConfiguration.antigravityClient:
       guard clientID == "https://antigravity.google/oauth/client-metadata.json" else {
@@ -62,8 +72,7 @@ package struct CIMDClientIdentifier: OAuthClientIdentifying {
     -> URL
   {
     let url = try metadataURL(clientID: clientID, allowlist: allowlist)
-    guard let host = url.host?.lowercased() else { throw OAuthError.invalidClient }
-    if let redirects = try pinnedRedirects(clientID: clientID, host: host),
+    if let redirects = try pinnedRedirects(clientID: clientID, url: url),
       !redirects.contains(redirectURI)
     {
       throw OAuthError.invalidClient
@@ -76,7 +85,7 @@ package struct CIMDClientIdentifier: OAuthClientIdentifying {
       let host = url.host?.lowercased()
     else { return nil }
     do {
-      if let redirects = try pinnedRedirects(clientID: grant.clientID, host: host),
+      if let redirects = try pinnedRedirects(clientID: grant.clientID, url: url),
         !redirects.contains(where: { URL(string: $0)?.host == grant.redirectHost })
       {
         return nil

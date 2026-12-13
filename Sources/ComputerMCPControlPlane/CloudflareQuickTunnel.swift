@@ -179,7 +179,7 @@ extension AppControlPlaneService {
         configuration: .init(
           tunnelID: id, tunnelName: name, hostname: host,
           clientAllowlist: OAuthServerConfiguration.guidedClients),
-        store: admission.store,
+        store: admission.store, identifier: oauthClientIdentifier,
         endSessions: { principal in await oauthSessions.end(principalID: principal) })
       try requireCurrentGatewayInputs(inputs)
       let connection = CloudflareQuickConnection(

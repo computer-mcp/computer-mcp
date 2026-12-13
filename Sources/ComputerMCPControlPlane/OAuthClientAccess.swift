@@ -45,7 +45,8 @@ extension AppControlPlaneService {
       configuration: .init(
         tunnelID: profile.id, tunnelName: profile.tunnelName,
         hostname: profile.publicHostname, clientAllowlist: profile.oauthClientAllowlist),
-      store: database, endSessions: { principalID in await sessions.end(principalID: principalID) })
+      store: database, identifier: oauthClientIdentifier,
+      endSessions: { principalID in await sessions.end(principalID: principalID) })
   }
 
   private func oauthServers(

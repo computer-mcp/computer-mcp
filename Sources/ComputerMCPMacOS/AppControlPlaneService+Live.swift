@@ -14,7 +14,8 @@ extension AppControlPlaneService {
     directories: AppControlPlaneServiceDirectories? = nil,
     gatewayExecutablePath: String = "computer-mcp",
     keychainService: String,
-    keychainAccessGroup: String
+    keychainAccessGroup: String,
+    useSystemProxy: @escaping @Sendable () -> Bool = { false }
   ) throws -> AppControlPlaneService {
     let resolvedDirectories = try directories ?? .standard(environment: .production)
     try resolvedDirectories.prepare()
@@ -83,7 +84,9 @@ extension AppControlPlaneService {
       launchAtLoginController: SMAppServiceLaunchAtLoginController(),
       computerUsePermissionReader: ComputerUseService(),
       platform: platform,
-      bundledPlugins: bundledPlugins
+      bundledPlugins: bundledPlugins,
+      networkProxy: NetworkProxyPolicy(
+        isEnabled: useSystemProxy, resolve: SystemNetworkProxyResolver().route(for:))
     )
   }
 

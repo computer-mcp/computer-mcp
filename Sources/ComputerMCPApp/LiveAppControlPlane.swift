@@ -29,7 +29,7 @@ final class LiveAppControlPlane: AppControlPlane {
   private var nextReconnectAt: [String: Date] = [:]
   private var maintenanceInProgress = false
 
-  init() throws {
+  init(networkPreferences: AppNetworkPreferences) throws {
     let identity = try AppDistributionIdentity.bundled()
     let directories = try AppControlPlaneServiceDirectories.standard(
       environment: identity.environment
@@ -38,7 +38,8 @@ final class LiveAppControlPlane: AppControlPlane {
       directories: directories,
       gatewayExecutablePath: Self.embeddedGatewayExecutablePath(),
       keychainService: identity.environment.keychainService,
-      keychainAccessGroup: identity.keychainAccessGroup
+      keychainAccessGroup: identity.keychainAccessGroup,
+      useSystemProxy: { networkPreferences.useSystemProxy }
     )
     self.controlPlane = controlPlane
     self.gatewayService = AppGatewayService.live(

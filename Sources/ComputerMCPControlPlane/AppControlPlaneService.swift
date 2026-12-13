@@ -1,3 +1,4 @@
+import ComputerMCPAuthorization
 import ComputerMCPConfiguration
 import ComputerMCPCore
 import ComputerMCPGateway
@@ -83,6 +84,7 @@ package actor AppControlPlaneService {
   /// A profile keeps its mutation slot through secret reads, activation and rollback.
   var cloudflareCredentialMutationWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
   var cloudflareOAuthSessions: [String: GatewayOAuthSessions] = [:]
+  let oauthClientIdentifier: CIMDClientIdentifier
   let oauthApprovalWillCommit: @Sendable () throws -> Void
   let cloudflareAccessTokenDidRead: @Sendable () async throws -> Void
   var cloudflareStartTasks: [String: Task<CloudflareTunnelStatus, Error>] = [:]
@@ -118,6 +120,7 @@ package actor AppControlPlaneService {
     pluginReleases: GitHubPluginReleases = GitHubPluginReleases(),
     pluginDownload: GitHubPluginDownload = GitHubPluginDownload(),
     bundledPlugins: BundledPlugins = .current,
+    networkProxy: NetworkProxyPolicy? = nil,
     oauthApprovalWillCommit: @escaping @Sendable () throws -> Void = {},
     cloudflareAccessTokenDidRead: @escaping @Sendable () async throws -> Void = {}
   ) {
@@ -146,6 +149,8 @@ package actor AppControlPlaneService {
     self.pluginReleases = pluginReleases
     self.pluginDownload = pluginDownload
     self.bundledPlugins = bundledPlugins
+    self.oauthClientIdentifier = CIMDClientIdentifier(
+      fetcher: URLSessionCIMDFetcher(networkProxy: networkProxy))
     self.oauthApprovalWillCommit = oauthApprovalWillCommit
     self.cloudflareAccessTokenDidRead = cloudflareAccessTokenDidRead
   }

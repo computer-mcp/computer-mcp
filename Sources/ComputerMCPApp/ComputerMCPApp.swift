@@ -34,9 +34,10 @@ struct ComputerMCPApp: App {
   @StateObject private var model: ComputerMCPAppModel
 
   init() {
+    let networkPreferences = AppNetworkPreferences(defaults: .standard)
     let controlPlane: any AppControlPlane
     do {
-      controlPlane = try LiveAppControlPlane()
+      controlPlane = try LiveAppControlPlane(networkPreferences: networkPreferences)
     } catch {
       controlPlane = UnavailableControlPlane(
         reason: AppLocalization.formatted(

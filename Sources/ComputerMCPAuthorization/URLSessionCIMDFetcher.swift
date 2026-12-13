@@ -1,28 +1,58 @@
+import ComputerMCPCore
 import Foundation
 @preconcurrency import NIOCore
 @preconcurrency import NIOPosix
 
 package struct URLSessionCIMDFetcher: CIMDFetching {
-  package init() {}
+  private let networkProxy: NetworkProxyPolicy?
+  private let resolveHost: @Sendable (String, Int) throws -> SocketAddress
+
+  package init(
+    networkProxy: NetworkProxyPolicy? = nil,
+    resolveHost: @escaping @Sendable (String, Int) throws -> SocketAddress = {
+      try SocketAddress.makeAddressResolvingHost($0, port: $1)
+    }
+  ) {
+    self.networkProxy = networkProxy
+    self.resolveHost = resolveHost
+  }
 
   package func fetch(_ url: URL, maxBytes: Int, timeout: TimeInterval) async throws -> Data {
     #if os(macOS)
       guard url.scheme == "https", let host = url.host, url.user == nil, url.password == nil,
         url.fragment == nil, (1...OAuthLimits.metadataMaxBytes).contains(maxBytes), timeout > 0
       else { throw OAuthError.invalidClient }
-      let started = Date()
-      let port = url.port ?? 443
-      let destination = try await Self.resolve(
-        host: host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), port: port,
-        timeout: timeout)
-      guard CIMDAddressPolicy.isPublic(destination) else { throw OAuthError.invalidClient }
       try Task.checkCancellation()
-      let remaining = timeout - Date().timeIntervalSince(started)
-      guard remaining > 0 else { throw OAuthError.invalidClient }
+      let deadline = ContinuousClock.now + .seconds(min(timeout, OAuthLimits.metadataTimeout))
+      let port = url.port ?? 443
+      let destination = try await resolve(url, host: host, port: port, deadline: deadline)
+      try Task.checkCancellation()
+      let configuration = URLSessionConfiguration.ephemeral
+      switch destination {
+      case .proxy(let configure):
+        configure(configuration)
+        return try await Self.download(
+          url, configuration: configuration, maxBytes: maxBytes, deadline: deadline)
+      case .pinned(let address):
+        return try await Self.downloadPinned(
+          url, destination: address, authority: "\(host):\(port)", configuration: configuration,
+          maxBytes: maxBytes, deadline: deadline)
+      }
+    #else
+      // Linux has no CIMD network adapter; injected identifiers still exercise the flow.
+      throw OAuthError.networkUnavailable
+    #endif
+  }
+
+  #if os(macOS)
+    private static func downloadPinned(
+      _ url: URL, destination: SocketAddress, authority: String,
+      configuration: URLSessionConfiguration, maxBytes: Int, deadline: ContinuousClock.Instant
+    ) async throws -> Data {
+      let remaining = try remainingTime(until: deadline)
       let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
       // URLSession owns TLS/SNI and certificate validation. CONNECT pins the checked
       // numeric address, so URLSession cannot resolve the name again after validation.
-      let authority = "\(host):\(port)"
       let listener: Channel
       do {
         listener = try await ServerBootstrap(group: group).childChannelInitializer { channel in
@@ -38,9 +68,15 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
         throw OAuthError.invalidClient
       }
       do {
+        let proxyPort = listener.localAddress!.port!
+        configuration.connectionProxyDictionary = [
+          "HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": proxyPort,
+          "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": proxyPort,
+          "ExceptionsList": [], "ExcludeSimpleHostnames": 0,
+          "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
+        ]
         let result = try await Self.download(
-          url, proxyPort: listener.localAddress!.port!,
-          maxBytes: maxBytes, timeout: remaining)
+          url, configuration: configuration, maxBytes: maxBytes, deadline: deadline)
         try? await listener.close()
         try? await group.shutdownGracefully()
         return result
@@ -49,26 +85,38 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
         try? await group.shutdownGracefully()
         throw error
       }
-    #else
-      // Linux has no CIMD network adapter; injected identifiers still exercise the flow.
-      throw OAuthError.networkUnavailable
-    #endif
-  }
+    }
 
-  #if os(macOS)
-    private static func resolve(host: String, port: Int, timeout: TimeInterval) async throws
-      -> SocketAddress
-    {
+    private func destination(for url: URL, host: String, port: Int) throws -> CIMDDestination {
+      if let networkProxy, networkProxy.isEnabled(), port == 443,
+        OAuthServerConfiguration.guidedClients.contains(host.lowercased())
+      {
+        guard host == host.lowercased() else { throw OAuthError.invalidClient }
+        _ = try CIMDClientIdentifier.pinnedRedirects(clientID: url.absoluteString, url: url)
+        if case .proxy(let configure) = try networkProxy.resolve(url) {
+          return .proxy(configure)
+        }
+      }
+      let address = try resolveHost(
+        host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), port)
+      guard CIMDAddressPolicy.isPublic(address) else { throw OAuthError.invalidClient }
+      return .pinned(address)
+    }
+
+    private func resolve(
+      _ url: URL, host: String, port: Int, deadline: ContinuousClock.Instant
+    ) async throws -> CIMDDestination {
       let resolution = CIMDResolution()
+      let timeoutTask = Task {
+        try await Task.sleep(until: deadline, clock: .continuous)
+        resolution.complete(.failure(OAuthError.invalidClient))
+      }
+      defer { timeoutTask.cancel() }
       return try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
           resolution.install(continuation)
           DispatchQueue.global().async {
-            resolution.complete(
-              Result { try SocketAddress.makeAddressResolvingHost(host, port: port) })
-          }
-          DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-            resolution.complete(.failure(OAuthError.invalidClient))
+            resolution.complete(Result { try destination(for: url, host: host, port: port) })
           }
         }
       } onCancel: {
@@ -76,10 +124,20 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
       }
     }
 
-    private static func download(_ url: URL, proxyPort: Int, maxBytes: Int, timeout: TimeInterval)
-      async throws -> Data
+    private static func remainingTime(until deadline: ContinuousClock.Instant) throws
+      -> TimeInterval
     {
-      let configuration = URLSessionConfiguration.ephemeral
+      try Task.checkCancellation()
+      let remaining = ContinuousClock.now.duration(to: deadline) / .seconds(1)
+      guard remaining > 0 else { throw OAuthError.invalidClient }
+      return remaining
+    }
+
+    private static func download(
+      _ url: URL, configuration: URLSessionConfiguration, maxBytes: Int,
+      deadline: ContinuousClock.Instant
+    ) async throws -> Data {
+      let timeout = try remainingTime(until: deadline)
       configuration.urlCredentialStorage = nil
       configuration.httpCookieStorage = nil
       configuration.httpShouldSetCookies = false
@@ -87,20 +145,32 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
       configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
       configuration.timeoutIntervalForRequest = timeout
       configuration.timeoutIntervalForResource = timeout
-      configuration.connectionProxyDictionary = [
-        "HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": proxyPort,
-        "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": proxyPort,
-        "ExceptionsList": [], "ExcludeSimpleHostnames": 0,
-        "ProxyAutoConfigEnable": 0, "ProxyAutoDiscoveryEnable": 0,
-      ]
       let session = URLSession(
         configuration: configuration, delegate: CIMDSessionDelegate(), delegateQueue: nil)
       defer { session.invalidateAndCancel() }
       let timeoutTask = Task {
-        try await Task.sleep(for: .seconds(timeout))
+        try await Task.sleep(until: deadline, clock: .continuous)
         session.invalidateAndCancel()
       }
       defer { timeoutTask.cancel() }
+      do {
+        let data = try await withTaskCancellationHandler {
+          try await readDocument(url, session: session, maxBytes: maxBytes)
+        } onCancel: {
+          session.invalidateAndCancel()
+        }
+        guard ContinuousClock.now < deadline else { throw OAuthError.invalidClient }
+        return data
+      } catch {
+        try Task.checkCancellation()
+        throw error
+      }
+    }
+
+    private static func readDocument(_ url: URL, session: URLSession, maxBytes: Int) async throws
+      -> Data
+    {
+      try Task.checkCancellation()
       var request = URLRequest(url: url)
       request.setValue("application/json", forHTTPHeaderField: "Accept")
       let (bytes, response) = try await session.bytes(for: request)
@@ -118,31 +188,37 @@ package struct URLSessionCIMDFetcher: CIMDFetching {
         guard result.count < maxBytes else { throw OAuthError.invalidClient }
         result.append(byte)
       }
+      try Task.checkCancellation()
       return result
     }
   #endif
 }
 
 #if os(macOS)
-  /// A canceled or timed-out DNS lookup can finish later; only one outcome may resume.
+  private enum CIMDDestination: Sendable {
+    case pinned(SocketAddress)
+    case proxy(@Sendable (URLSessionConfiguration) -> Void)
+  }
+
+  /// Route or DNS lookup can finish after cancellation or timeout. Only one outcome may resume.
   private final class CIMDResolution: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<SocketAddress, any Error>?
-    private var result: Result<SocketAddress, any Error>?
+    private var continuation: CheckedContinuation<CIMDDestination, any Error>?
+    private var result: Result<CIMDDestination, any Error>?
 
-    func install(_ continuation: CheckedContinuation<SocketAddress, any Error>) {
-      let completed: Result<SocketAddress, any Error>? = lock.withLock {
+    func install(_ continuation: CheckedContinuation<CIMDDestination, any Error>) {
+      let completed: Result<CIMDDestination, any Error>? = lock.withLock {
         if let result { return result }
         self.continuation = continuation
-        return nil as Result<SocketAddress, any Error>?
+        return nil as Result<CIMDDestination, any Error>?
       }
       if let completed { continuation.resume(with: completed) }
     }
 
-    func complete(_ result: Result<SocketAddress, any Error>) {
+    func complete(_ result: Result<CIMDDestination, any Error>) {
       let continuation = lock.withLock {
         guard self.result == nil else {
-          return nil as CheckedContinuation<SocketAddress, any Error>?
+          return nil as CheckedContinuation<CIMDDestination, any Error>?
         }
         self.result = result
         let continuation = self.continuation

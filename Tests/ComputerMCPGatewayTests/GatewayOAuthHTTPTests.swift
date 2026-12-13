@@ -73,9 +73,10 @@ struct GatewayOAuthHTTPTests {
       method: "POST",
       headers: [
         "Host": "gateway.example", "Authorization": "Bearer static-fixture",
-        "Content-Type": "application/json",
+        "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
       ], body: Data("{}".utf8), path: "/mcp")
-    #expect((await app.handle(valid)).statusCode == 400)
+    let response = await app.handle(valid)
+    #expect(response.statusCode == 400)
     #expect(await !app.credentialRejected)
     #expect(await !other.credentialRejected)
   }

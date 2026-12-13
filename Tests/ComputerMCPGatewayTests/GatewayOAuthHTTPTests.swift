@@ -75,8 +75,13 @@ struct GatewayOAuthHTTPTests {
         "Host": "gateway.example", "Authorization": "Bearer static-fixture",
         "Content-Type": "application/json", "Accept": "application/json, text/event-stream",
       ], body: Data("{}".utf8), path: "/mcp")
-    let response = await app.handle(valid)
-    #expect(response.statusCode == 400)
+    switch await app.admit(valid) {
+    case .accepted(let admission):
+      #expect(admission.principalID?.hasPrefix("credential:") == true)
+      #expect(admission.oauthProfileID == nil)
+    case .rejected:
+      Issue.record("Expected the valid static credential to be admitted")
+    }
     #expect(await !app.credentialRejected)
     #expect(await !other.credentialRejected)
   }

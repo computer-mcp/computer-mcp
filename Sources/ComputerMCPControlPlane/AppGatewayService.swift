@@ -475,7 +475,8 @@ package actor AppGatewayService {
 
   private func stopOwnedRuntime() async {
     guard state != .stopped && state != .stopping else {
-      await controlPlane.stopCloudflareQuickTunnel()
+      // Cloudflare HTTP listeners can run independently of the gateway socket.
+      await controlPlane.stopCloudflareTunnels()
       await stopManifestMonitoring()
       await resumeManifestMonitoring()
       return

@@ -169,15 +169,19 @@ package actor AppControlPlaneService {
   }
 
   package func stop() async throws {
+    await stopCloudflareTunnels()
+    for status in await openAITunnelSupervisor.statusesSnapshot()
+    where status.state == .running || status.state == .starting {
+      _ = try await openAITunnelSupervisor.stop(profileID: status.profileID)
+    }
+  }
+
+  func stopCloudflareTunnels() async {
     await stopCloudflareQuickTunnel()
     let cloudflareIDs = Set(cloudflareRuntimes.keys)
       .union(cloudflareStartTasks.keys).union(cloudflareStopTasks.keys)
     for profileID in cloudflareIDs.sorted() {
       _ = try? await stopCloudflareTunnel(profileID: profileID)
-    }
-    for status in await openAITunnelSupervisor.statusesSnapshot()
-    where status.state == .running || status.state == .starting {
-      _ = try await openAITunnelSupervisor.stop(profileID: status.profileID)
     }
   }
 

@@ -94,7 +94,7 @@ struct SettingsNavigationRegressionTests {
       ])
     #expect(
       AppSection.allCases.filter { $0.group == .configure } == [
-        .projects, .providers, .plugins,
+        .general, .projects, .providers, .plugins,
       ])
     #expect(AppSection.allCases.filter { $0.group == .access } == [.profiles, .permissions])
     #expect(
@@ -102,6 +102,43 @@ struct SettingsNavigationRegressionTests {
         .tunnels, .audit, .diagnostics,
       ])
     #expect(AppSection.allCases.filter(\.showsClientRegistrations) == [.home, .localClients])
+  }
+
+  @Test
+  func generalNavigationSearchAndIsolatedPreferences() throws {
+    let suite = "ComputerMCPAppTests.network.\(UUID().uuidString)"
+    let otherSuite = "ComputerMCPAppTests.network.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let otherDefaults = try #require(UserDefaults(suiteName: otherSuite))
+    defer {
+      defaults.removePersistentDomain(forName: suite)
+      otherDefaults.removePersistentDomain(forName: otherSuite)
+    }
+    let preferences = AppNetworkPreferences(defaults: defaults)
+    let model = ComputerMCPAppModel(
+      controlPlane: UnavailableControlPlane(), networkPreferences: preferences,
+      onboardingPreferences: MemoryOnboarding())
+    #expect(!model.useSystemProxy)
+    #expect(!AppNetworkPreferences(defaults: otherDefaults).useSystemProxy)
+    model.selectedSection = .general
+    #expect(model.currentSection == .general)
+    model.goBack()
+    #expect(model.currentSection == .home)
+    model.goForward()
+    #expect(model.currentSection == .general)
+    model.useSystemProxy = true
+    #expect(AppNetworkPreferences(defaults: defaults).useSystemProxy)
+    #expect(!AppNetworkPreferences(defaults: otherDefaults).useSystemProxy)
+    let reopened = ComputerMCPAppModel(
+      controlPlane: UnavailableControlPlane(), networkPreferences: preferences,
+      onboardingPreferences: MemoryOnboarding())
+    #expect(reopened.useSystemProxy)
+    reopened.useSystemProxy = false
+    #expect(!preferences.useSystemProxy)
+    #expect(AppSection.general.matchesSearch("system proxy", locale: Locale(identifier: "en")))
+    #expect(AppSection.general.matchesSearch("系统代理", locale: Locale(identifier: "zh-Hans")))
+    #expect(
+      !AppSection.general.matchesSearch("unrelated-search-term", locale: Locale(identifier: "en")))
   }
 
   @Test

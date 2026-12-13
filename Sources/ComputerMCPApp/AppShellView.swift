@@ -55,6 +55,8 @@ struct AppShellView: View {
       JourneyView(journey: .chatgpt)
     case .cloudflare:
       JourneyView(journey: .cloudflare)
+    case .general:
+      GeneralSettingsView()
     case .projects:
       ProjectsView()
     case .profiles:
@@ -87,10 +89,7 @@ private struct SettingsSidebar: View {
       if query.isEmpty {
         return section != .gatewayDetails || model.currentSection == .gatewayDetails
       }
-      return ([section.titleKey] + section.searchTerms).contains { key in
-        key.localizedStandardContains(query)
-          || AppLocalization.string(key, locale: locale).localizedStandardContains(query)
-      }
+      return section.matchesSearch(query, locale: locale)
     }
   }
 
@@ -139,7 +138,14 @@ private struct SettingsSidebar: View {
 }
 
 extension AppSection {
-  fileprivate var searchTerms: [String] {
+  func matchesSearch(_ query: String, locale: Locale) -> Bool {
+    ([titleKey] + searchTerms).contains { key in
+      key.localizedStandardContains(query)
+        || AppLocalization.string(key, locale: locale).localizedStandardContains(query)
+    }
+  }
+
+  private var searchTerms: [String] {
     switch self {
     case .home: ["Home", "Gateway", "Launch at login", "Connections"]
     case .gatewayDetails:
@@ -151,6 +157,7 @@ extension AppSection {
       RegistrationClient.allCases.map(\.displayName) + ["stdio", "Other MCP clients"]
     case .chatgpt: ["OpenAI Secure MCP Tunnel"]
     case .cloudflare: ["cloudflared", "Claude, Gemini, and other remote clients"]
+    case .general: ["Network", "Use system proxy", "OAuth client metadata"]
     case .projects: ["Add Project", "Repair Project", "entry.projects.section_title"]
     case .providers: ["Providers", "Manage MCP", "Computer Use"]
     case .plugins: ["Install archive", "Search official plugins"]
@@ -159,6 +166,35 @@ extension AppSection {
     case .tunnels: ["Tunnels", "OpenAI", "Cloudflare"]
     case .audit: ["Audit", "Request ID", "Capability"]
     case .diagnostics: ["Configuration", "Gateway Manifest", "Export"]
+    }
+  }
+}
+
+private struct GeneralSettingsView: View {
+  @EnvironmentObject private var model: ComputerMCPAppModel
+  private let scope =
+    "Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly."
+
+  var body: some View {
+    SettingsPage {
+      SettingsGroup(
+        "Network",
+        footer:
+          "Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address."
+      ) {
+        SettingsRow(
+          "Use system proxy", detail: scope,
+          icon: SettingsIcon(systemImage: "network", color: .blue)
+        ) {
+          Toggle(isOn: $model.useSystemProxy) {
+            AppLocalization.text("Use system proxy")
+          }
+          .toggleStyle(.switch)
+          .labelsHidden()
+          .accessibilityHint(AppLocalization.text(scope))
+          .accessibilityIdentifier("general.use-system-proxy")
+        }
+      }
     }
   }
 }

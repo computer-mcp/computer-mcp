@@ -134,8 +134,11 @@ project and audit operations to the backing transaction. Gateway implements
 the durable store on GRDB. The `remote-oauth` migration follows
 `gateway-initial` and creates `oauthAuthorizationRequests`, `oauthGrants`,
 `oauthAuthorizationCodes` and `oauthTokens`. The existing Crypto
-dependency supplies SHA-256; the existing NIO dependency pins public CIMD
-destinations for URLSession through a bounded per-request CONNECT transport.
+dependency supplies SHA-256. For direct CIMD requests, NIO pins a public
+destination for URLSession through a bounded per-request CONNECT transport.
+MacOS injects PlatformDarwin's system route lookup and the App's preference
+through ControlPlane. Authorization limits proxy use to
+[eligible requests](SecurityAndPrivacy.md#transport-and-secrets).
 Proxy clients accept Platform's `SecretStore`; MCP HTTP authentication keeps its
 explicit noninteractive `.fail` reads. Bound host services receive their Git
 executable through `PlatformServices`.

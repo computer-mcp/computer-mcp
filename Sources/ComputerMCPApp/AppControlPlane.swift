@@ -13,6 +13,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
   case localClients
   case chatgpt
   case cloudflare
+  case general
   case projects
   case providers
   case plugins
@@ -35,6 +36,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
     case .localClients: "Local Clients"
     case .chatgpt: "ChatGPT"
     case .cloudflare: "Cloudflare"
+    case .general: "General"
     case .projects: "Projects"
     case .providers: "Tool Providers"
     case .plugins: "Plugins"
@@ -53,6 +55,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
     case .localClients: "laptopcomputer"
     case .chatgpt: "bubble.left.and.bubble.right.fill"
     case .cloudflare: "cloud.fill"
+    case .general: "gearshape.fill"
     case .projects: "folder.fill"
     case .providers: "shippingbox.fill"
     case .plugins: "puzzlepiece.extension.fill"
@@ -68,7 +71,7 @@ enum AppSection: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .home, .gatewayDetails: .overview
     case .localClients, .chatgpt, .cloudflare: .connections
-    case .projects, .providers, .plugins: .configure
+    case .general, .projects, .providers, .plugins: .configure
     case .profiles, .permissions: .access
     case .tunnels, .audit, .diagnostics: .activity
     }

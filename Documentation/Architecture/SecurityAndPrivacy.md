@@ -173,12 +173,25 @@ HTTPS Client ID Metadata Documents (CIMD) on
 [allowed hosts](../Reference/Config.md#transport-definitions). Before a fetch,
 the gateway checks that a Gemini redirect carries the metadata URL's account
 identifier or, for Antigravity, that the exact metadata and callback URLs
-match the pinned pair. The credential-free fetch is bounded to 64 KiB and
-eight seconds. It refuses redirects and pins a checked public numeric
-destination while URLSession performs TLS validation. It refuses private,
-loopback and special-use destination addresses. The document must bind its
-own URL and the exact redirect URI. Matching ignores registered loopback
-redirect ports.
+match the pinned pair. URLSession validates TLS for the original host and
+rejects redirects and other authentication challenges. The fetch uses no
+cookies or stored credentials and is limited to eight seconds and 64 KiB.
+The document must bind its own URL and the exact redirect URI. Matching
+ignores registered loopback redirect ports.
+
+Direct fetches pin a checked public IP address and reject private, loopback
+and special-use addresses. This is the default. Each new CIMD request on a
+Quick or named tunnel reads the App's **Use system proxy** preference. Only
+HTTPS requests on port 443 to an exact, canonical hostname on both the
+connection's allowlist and the [built-in list](../Reference/CloudflareRunbook.md#oauth-client-pairing)
+can use the proxy. Custom hosts and other supported ports stay direct.
+
+Only the first system route applies. An explicit direct route retains public
+address pinning. An HTTP or HTTPS proxy (CONNECT) or SOCKS5 proxy receives
+the hostname, resolves it and controls access to the destination. The App
+cannot independently verify the final IP address. Automatic proxy discovery,
+PAC scripts, credentials, malformed or unsupported routes and proxy failures
+stop the fetch without trying another route.
 
 The browser displays client and redirect hosts and a six-character pairing code.
 It can only poll a separate opaque status handle. Approval and denial require the

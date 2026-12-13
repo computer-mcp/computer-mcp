@@ -98,6 +98,9 @@ final class ComputerMCPAppModel: ObservableObject {
   @Published var pendingProjectRemoval: ProjectSummary?
   @Published var pendingProfileConfirmation: ProfileConfirmation?
   @Published var auditQuery = ""
+  @Published var useSystemProxy: Bool {
+    didSet { networkPreferences?.useSystemProxy = useSystemProxy }
+  }
 
   @Published private(set) var status: LoadState<AppStatusSnapshot> = .idle
   @Published private(set) var readiness: LoadState<[ProductReadinessSnapshot]> = .idle
@@ -127,6 +130,7 @@ final class ComputerMCPAppModel: ObservableObject {
   let worktreeRecovery: WorktreeRecoveryModel
   let localClients: LocalClientsModel
   let cloudflare: CloudflareSetupModel
+  private let networkPreferences: AppNetworkPreferences?
   private let onboardingPreferences: any OnboardingPreferenceStoring
   private let permissionCoach = PermissionCoachWindowController()
   private var didStart = false
@@ -136,6 +140,7 @@ final class ComputerMCPAppModel: ObservableObject {
   init(
     controlPlane: any AppControlPlane,
     cloudflarePreferences: UserDefaults? = nil,
+    networkPreferences: AppNetworkPreferences? = nil,
     onboardingPreferences: any OnboardingPreferenceStoring = UserDefaultsOnboardingPreferences()
   ) {
     let privacyService = LivePrivacySecurityService(controlPlane: controlPlane)
@@ -149,6 +154,8 @@ final class ComputerMCPAppModel: ObservableObject {
     self.localClients = LocalClientsModel(controlPlane: controlPlane)
     self.cloudflare = CloudflareSetupModel(
       service: controlPlane, preferences: cloudflarePreferences)
+    self.networkPreferences = networkPreferences
+    self.useSystemProxy = networkPreferences?.useSystemProxy ?? false
     self.onboardingPreferences = onboardingPreferences
     self.isPresentingWelcome =
       onboardingPreferences.completedVersion < UserDefaultsOnboardingPreferences.currentVersion
@@ -279,6 +286,8 @@ final class ComputerMCPAppModel: ObservableObject {
         await loadOpenAITunnels()
         await loadCloudflareTunnels()
       }
+    case .general:
+      break
     case .projects:
       Task { await loadProjects() }
     case .profiles:

@@ -996,6 +996,8 @@
 	<string>Gemini 客户端</string>
 	<key>Gemini successfully used a tool on this Mac.</key>
 	<string>Gemini 已成功调用这台 Mac 上的工具。</string>
+	<key>General</key>
+	<string>通用</string>
 	<key>Generate a new Computer MCP Access Token</key>
 	<string>生成新的 Computer MCP 访问令牌</string>
 	<key>Generated</key>
@@ -1404,6 +1406,8 @@
 	<string>未验证：工具执行、远程配置权限、系统权限及持久化宿主服务。</string>
 	<key>OAuth client access requires the local owner and a remote profile.</key>
 	<string>授权 OAuth 客户端访问需要本机所有者使用远程配置方案。</string>
+	<key>OAuth client metadata</key>
+	<string>OAuth 客户端元数据</string>
 	<key>OK</key>
 	<string>好</string>
 	<key>Observe</key>
@@ -1416,6 +1420,8 @@
 	<string>仅这一次</string>
 	<key>Only This Time covers the retried request and the program it starts.</key>
 	<string>“仅这一次”只对这次重试及其启动的程序有效。</string>
+	<key>Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly.</key>
+	<string>仅用于通过 HTTPS（443 端口）从已允许的内置主机获取 OAuth 客户端元数据。自定义主机仍使用直连。</string>
 	<key>Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.</key>
 	<string>仅为可信命令行程序授权任意参数。结构化命令树不接受此设置。</string>
 	<key>Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept.</key>
@@ -2468,8 +2474,12 @@
 	<string>在 HTTP 客户端中设置 Authorization 请求头。</string>
 	<key>Use bundled fallback</key>
 	<string>恢复内置来源</string>
+	<key>Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address.</key>
+	<string>请只使用可信的代理。代理能看到并解析主机名，还能控制对目标网站的访问。Computer MCP 无法独立核实最终的 IP 地址。</string>
 	<key>Use sandbox</key>
 	<string>使用沙盒</string>
+	<key>Use system proxy</key>
+	<string>使用系统代理</string>
 	<key>Use the MCP servers you registered.</key>
 	<string>使用你登记的 MCP 服务器。</string>
 	<key>Use the keyboard and pointer, perform accessibility actions and open files in apps. This acts on your whole desktop, outside any sandbox.</key>

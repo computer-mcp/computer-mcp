@@ -92,7 +92,7 @@ extension AppSection {
   fileprivate var iconColor: Color {
     switch self {
     case .home, .profiles, .permissions: .blue
-    case .gatewayDetails, .localClients, .audit: .gray
+    case .gatewayDetails, .localClients, .general, .audit: .gray
     case .chatgpt: .mint
     case .cloudflare: .orange
     case .projects: .cyan

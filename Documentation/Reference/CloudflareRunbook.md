@@ -189,6 +189,19 @@ hosts `claude.ai`, `claude.com`, `accountlinking.google.com` (Gemini)
 and `antigravity.google`. Existing connections keep their own settings.
 Manual setup defaults to OAuth off with only the two Claude hosts listed.
 
+If your network requires a proxy, open **General → Network** in the App.
+Turn on **Use system proxy** and retry sign-in. The setting is off by default. It
+applies only to new OAuth client metadata requests for the four hosts above
+when allowed on a Quick or named tunnel (HTTPS port 443). Custom hosts and
+other supported ports still connect directly to a verified public IP address.
+Tunnel traffic and other connections are unchanged.
+
+Use only a trusted proxy. It sees and resolves the hostname and controls
+access to the site. The App cannot independently verify the final IP address.
+The first macOS route must be direct, HTTP or HTTPS CONNECT, or SOCKS5.
+Automatic proxy configuration and proxy authentication are unsupported.
+If the proxy fails, the request fails without a direct retry.
+
 To allow another client on a named tunnel, click **Edit**. Turn on
 **Allow sign-in with OAuth** and add its exact host to **Allowed client hosts**.
 Keep any existing hosts you still need, separated by commas. Use hostnames
@@ -253,7 +266,7 @@ Cloudflare Access policies must independently permit access to the routes.
 | --- | --- |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | RFC 9728 resource `https://<hostname>/mcp`, one authorization server at the public origin, header Bearer and scope `mcp`. |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata advertises code/refresh grants, S256, public authentication `none`, CIMD and authorization response `iss`. |
-| `GET /oauth/authorize` | Requires code response, state, exact resource, `mcp` scope and S256 challenge. HTTPS CIMD fetch is limited to eight seconds/64 KiB, with no redirects or ambient credentials and a pinned public destination. Binds document client ID and registered redirect; loopback ports are ignored only during registration matching. |
+| `GET /oauth/authorize` | Requires code response, state, exact resource, `mcp` scope and S256 challenge. HTTPS CIMD fetch is limited to eight seconds/64 KiB, with no redirects or ambient credentials. Direct requests pin a public destination. The gateway checks the document's client ID and registered redirect, ignoring loopback ports only during registration matching. |
 | `GET /oauth/authorize/status` | Requires the opaque polling handle. Returns pending or a callback after local decision/expiry. Approval cannot be submitted here. |
 | `POST /oauth/token` | Form encoding, public `client_id` and exact resource. Code exchange binds exact authorized redirect and PKCE verifier, atomically consuming the unexpired code. Refresh binds client/grant/resource, rotates atomically and detects reuse. |
 | `POST /oauth/revoke` | RFC 7009 form encoding with `client_id` and `token`. Unknown or foreign-client tokens return 200. Access-token revocation invalidates that token; refresh-token revocation invalidates the grant. |

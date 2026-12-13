@@ -46,16 +46,14 @@ struct ComputerMCPApp: App {
         )
       )
     }
-    _model = StateObject(
-      wrappedValue: ComputerMCPAppModel(
-        controlPlane: controlPlane, cloudflarePreferences: .standard)
-    )
+    self.init(controlPlane: controlPlane, networkPreferences: networkPreferences)
   }
 
-  init(controlPlane: any AppControlPlane) {
+  init(controlPlane: any AppControlPlane, networkPreferences: AppNetworkPreferences? = nil) {
     _model = StateObject(
       wrappedValue: ComputerMCPAppModel(
-        controlPlane: controlPlane, cloudflarePreferences: .standard)
+        controlPlane: controlPlane, cloudflarePreferences: .standard,
+        networkPreferences: networkPreferences)
     )
   }
 

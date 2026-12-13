@@ -996,6 +996,8 @@
 	<string>Gemini</string>
 	<key>Gemini successfully used a tool on this Mac.</key>
 	<string>Gemini successfully used a tool on this Mac.</string>
+	<key>General</key>
+	<string>General</string>
 	<key>Generate a new Computer MCP Access Token</key>
 	<string>Generate a new Computer MCP Access Token</string>
 	<key>Generated</key>
@@ -1404,6 +1406,8 @@
 	<string>Not verified: tool execution, remote profile permissions, system permissions and persistent host services.</string>
 	<key>OAuth client access requires the local owner and a remote profile.</key>
 	<string>OAuth client access requires the local owner and a remote profile.</string>
+	<key>OAuth client metadata</key>
+	<string>OAuth client metadata</string>
 	<key>OK</key>
 	<string>OK</string>
 	<key>Observe</key>
@@ -1416,6 +1420,8 @@
 	<string>Only This Time</string>
 	<key>Only This Time covers the retried request and the program it starts.</key>
 	<string>Only This Time covers the retried request and the program it starts.</string>
+	<key>Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly.</key>
+	<string>Only for OAuth client metadata from built-in hosts you allow (HTTPS port 443). Custom hosts connect directly.</string>
 	<key>Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.</key>
 	<string>Only grant raw arguments to a trusted CLI. Structured command trees reject this setting.</string>
 	<key>Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept.</key>
@@ -2468,8 +2474,12 @@
 	<string>Use an Authorization header with an HTTP client.</string>
 	<key>Use bundled fallback</key>
 	<string>Use bundled fallback</string>
+	<key>Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address.</key>
+	<string>Use only a trusted proxy. It sees and resolves the hostname and controls access to the site. Computer MCP can’t independently verify the final IP address.</string>
 	<key>Use sandbox</key>
 	<string>Use sandbox</string>
+	<key>Use system proxy</key>
+	<string>Use system proxy</string>
 	<key>Use the MCP servers you registered.</key>
 	<string>Use the MCP servers you registered.</string>
 	<key>Use the keyboard and pointer, perform accessibility actions and open files in apps. This acts on your whole desktop, outside any sandbox.</key>

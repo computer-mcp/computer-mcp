@@ -15,6 +15,8 @@ All notable user-visible changes to Computer MCP are documented here.
 
 - Build 52 brings connections, projects, providers, plugins and permissions
   together in a searchable settings window with back and forward navigation.
+- In **General → Network**, you can now use the system proxy to fetch OAuth
+  client metadata from allowed built-in hosts. This option is off by default.
 - Start a temporary Cloudflare connection without an account or domain. Connect
   a client from its setup page and approve access on the Mac. Stopping the
   connection invalidates its credentials.

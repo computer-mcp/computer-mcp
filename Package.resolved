@@ -1,5 +1,5 @@
 {
-  "originHash" : "e1c1e202c954227022ac4566a3d74678e3b913da8ed545d0a68cd077115ea1f1",
+  "originHash" : "2ade16fab2cacf2ee4cf87dcfda7198e02efdad2750c9fcb8bd11ce41567a526",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swift-library/swift-mcp-sdk.git",
       "state" : {
-        "branch" : "fork/swift-library",
-        "revision" : "bf9229eb39aea1b9d8a2e6c473592181b3c0c406"
+        "revision" : "bf9229eb39aea1b9d8a2e6c473592181b3c0c406",
+        "version" : "1.0.0-rc.1.swift-library.1"
       }
     },
     {

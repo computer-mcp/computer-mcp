@@ -1160,6 +1160,62 @@ struct OAuthControlPlaneTests {
       }
     }
 
+    @Test func namedWithoutOAuthTracksRejectedCredentialsPerRun() async throws {
+      let fixture = try ControlFixture()
+      defer { fixture.remove() }
+      var profile = try #require(try await fixture.service.cloudflareTunnelConfigurations().first)
+      profile.oauthEnabled = false
+      let token = try #require(
+        try await fixture.service.saveCloudflareTunnelConfiguration(
+          profile, tunnelToken: "synthetic-tunnel", regenerateAccessToken: true
+        ).generatedAccessToken)
+      let session = URLSession(configuration: .ephemeral)
+      defer { session.invalidateAndCancel() }
+      func anonymous(_ path: String, method: String) async throws -> Int {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(profile.localPort)\(path)")!)
+        request.httpMethod = method
+        request.setValue("gateway.example", forHTTPHeaderField: "Host")
+        request.timeoutInterval = 5
+        if method == "POST" {
+          request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+          request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+          request.httpBody = Data("{}".utf8)
+        }
+        let (_, response) = try await session.data(for: request)
+        return try #require(response as? HTTPURLResponse).statusCode
+      }
+      do {
+        let started = try await fixture.service.startCloudflareTunnel(
+          profileID: profile.id, gatewayService: fixture.gatewayService)
+        let startedAt = try #require(started.startedAt)
+        #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
+        #expect(
+          try await anonymous("/.well-known/oauth-protected-resource/mcp", method: "GET") == 404)
+        #expect(try await anonymous("/mcp", method: "POST") == 401)
+        #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
+        #expect(try await fixture.post(port: profile.localPort, token: "invalid-fixture") == 401)
+        #expect(await fixture.service.cloudflareCredentialRejections() == [profile.id: startedAt])
+        #expect(try await fixture.service.cloudflareVerifications()[profile.id] == nil)
+        #expect(try await fixture.post(port: profile.localPort, token: token) == 400)
+        #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
+        #expect(try await fixture.service.cloudflareVerifications()[profile.id] == nil)
+        #expect(try await fixture.post(port: profile.localPort, token: "invalid-fixture") == 401)
+        #expect(await fixture.service.cloudflareCredentialRejections() == [profile.id: startedAt])
+        _ = try await fixture.service.stopCloudflareTunnel(profileID: profile.id)
+        let restarted = try await fixture.service.startCloudflareTunnel(
+          profileID: profile.id, gatewayService: fixture.gatewayService)
+        #expect(try #require(restarted.startedAt) != startedAt)
+        #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
+        #expect(try await fixture.service.cloudflareVerifications()[profile.id] == nil)
+        _ = try await fixture.service.stopCloudflareTunnel(profileID: profile.id)
+        await fixture.gatewayService.stop()
+      } catch {
+        try? await fixture.service.stop()
+        await fixture.gatewayService.stop()
+        throw error
+      }
+    }
+
     @Test(arguments: [false, true])
     func accessTokenRotationDuringStartupUsesTheCurrentCredential(rotateBeforeRead: Bool)
       async throws

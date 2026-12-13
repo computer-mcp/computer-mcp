@@ -92,17 +92,13 @@ package final class CloudflareQuickProcess: Sendable {
     output: Int32, onExit: @escaping @Sendable () -> Void
   ) async throws -> ManagedServiceProcess {
     try Task.checkCancellation()
-    // An isolated HOME alone still permits cloudflared's system-wide config search.
-    let config = directory.appendingPathComponent("config.yml")
-    try Data("{}\n".utf8).write(to: config, options: .withoutOverwriting)
+    let context = CloudflaredLaunchContext(directory: directory)
+    let config = try context.writeEmptyConfig()
     let arguments = [
       "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:0",
       "--url", "http://127.0.0.1:\(originPort)", "--config", config.path,
     ]
-    let environment = [
-      "HOME": directory.path, "XDG_CONFIG_HOME": directory.path, "TMPDIR": directory.path,
-      "PATH": "/usr/bin:/bin",
-    ]
+    let environment = context.environment
     return try await ExecutionAdministration.$current.withValue(
       .init(mode: .fullAccess, environment: try .init(fullAccessVariables: environment))
     ) {

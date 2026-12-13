@@ -589,25 +589,31 @@ extension AppControlPlaneService {
       try stdout.seekToEnd()
       try stderr.seekToEnd()
 
+      guard try PreparedExecutionContext.current() == nil else {
+        throw CloudflareTunnelError.processLaunchFailed("Invalid Named Tunnel launch context.")
+      }
+      let context = try Self.makeNamedCloudflaredContext(in: directories.runtime)
+      runtime.launchDirectory = context.directory
+      let config = try context.writeEmptyConfig()
+      let environment = context.environment
       let process = try await ExecutionAdministration.$current.withValue(
-        .init(
-          mode: .fullAccess,
-          environment: try .init(fullAccessVariables: ProcessInfo.processInfo.environment))
+        .init(mode: .fullAccess, environment: try .init(fullAccessVariables: environment))
       ) {
-        try await ManagedServiceProcess.start(
-          launcher: platform.launcher, executable: cloudflared,
-          arguments: [
-            "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:\(profile.metricsPort)",
-            "run", "--token-file", tokenFile.path,
-          ], directory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
-          environment: ProcessInfo.processInfo.environment,
-          output: stdout.fileDescriptor, error: stderr.fileDescriptor
-        ) { [weak self] terminatedProcess in
-          let processID = terminatedProcess.processIdentifier
-          let terminationStatus = terminatedProcess.terminationStatus
-          Task {
-            await self?.handleCloudflareProcessExit(
-              profileID: profileID, processID: processID, terminationStatus: terminationStatus)
+        try await HostCommandEnvironment.$current.withValue(nil) {
+          try await ManagedServiceProcess.start(
+            launcher: platform.launcher, executable: cloudflared,
+            arguments: [
+              "tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:\(profile.metricsPort)",
+              "--config", config.path, "run", "--token-file", tokenFile.path,
+            ], directory: context.directory, environment: environment,
+            output: stdout.fileDescriptor, error: stderr.fileDescriptor
+          ) { [weak self] terminatedProcess in
+            let processID = terminatedProcess.processIdentifier
+            let terminationStatus = terminatedProcess.terminationStatus
+            Task {
+              await self?.handleCloudflareProcessExit(
+                profileID: profileID, processID: processID, terminationStatus: terminationStatus)
+            }
           }
         }
       }
@@ -645,14 +651,20 @@ extension AppControlPlaneService {
 
   private func cloudflaredVersionResult(_ executable: String) async throws -> CommandResult {
     try Task.checkCancellation()
-    let environment = ProcessInfo.processInfo.environment
+    let runtimeDirectory = directories.runtime
     let launcher = platform.launcher
     let result = try await providerProbeOperations.perform {
-      try ExecutionAdministration.$current.withValue(
+      guard try PreparedExecutionContext.current() == nil else {
+        throw CloudflareTunnelError.processLaunchFailed("Invalid Named Tunnel launch context.")
+      }
+      let context = try Self.makeNamedCloudflaredContext(in: runtimeDirectory)
+      defer { try? FileManager.default.removeItem(at: context.directory) }
+      let environment = context.environment
+      return try ExecutionAdministration.$current.withValue(
         .init(mode: .fullAccess, environment: try .init(fullAccessVariables: environment))
       ) {
-        try ManagedCommandRunner(launcher: launcher).run(
-          executable: executable, arguments: ["version"], workingDirectory: nil,
+        try ManagedCommandRunner(launcher: launcher).runIsolated(
+          executable: executable, arguments: ["version"], workingDirectory: context.directory,
           environment: environment, timeoutMilliseconds: 5_000, maxOutputBytes: 16_384)
       }
     }
@@ -661,6 +673,16 @@ extension AppControlPlaneService {
       throw CloudflareTunnelError.unsupportedCloudflaredVersion(nil)
     }
     return result
+  }
+
+  private nonisolated static func makeNamedCloudflaredContext(in runtimeDirectory: URL) throws
+    -> CloudflaredLaunchContext
+  {
+    let directory = runtimeDirectory.appendingPathComponent(
+      "cloudflared-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    return CloudflaredLaunchContext(directory: directory)
   }
 
   package func stopCloudflareTunnel(profileID: String) async throws -> CloudflareTunnelStatus {
@@ -812,6 +834,7 @@ extension AppControlPlaneService {
     current.process = nil
     current.origin = nil
     current.tokenFile = nil
+    current.launchDirectory = nil
     current.stdoutHandle = nil
     current.stderrHandle = nil
     try? recordCloudflareLifecycle(
@@ -862,6 +885,9 @@ extension AppControlPlaneService {
     try? runtime.stderrHandle?.close()
     if let tokenFile = runtime.tokenFile {
       try? FileManager.default.removeItem(at: tokenFile)
+    }
+    if let launchDirectory = runtime.launchDirectory {
+      try? FileManager.default.removeItem(at: launchDirectory)
     }
   }
 

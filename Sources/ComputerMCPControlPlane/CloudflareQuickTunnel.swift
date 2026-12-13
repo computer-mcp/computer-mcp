@@ -43,6 +43,17 @@ struct CloudflareQuickRuntime: Sendable {
   let origin: GatewayHTTPRuntime
   let process: CloudflareQuickProcess
   let directory: URL
+
+  /// Keep the closed endpoint's port bound until cloudflared can no longer forward to it.
+  static func releaseResources(
+    directory: URL?,
+    stopConnector: @Sendable () async -> Void,
+    stopOrigin: @Sendable () async -> Void
+  ) async {
+    await stopConnector()
+    await stopOrigin()
+    if let directory { try? FileManager.default.removeItem(at: directory) }
+  }
 }
 
 extension AppControlPlaneService {
@@ -98,9 +109,10 @@ extension AppControlPlaneService {
     let task = Task {
       _ = await pending?.task.result
       if let runtime {
-        await runtime.origin.stop()
-        await runtime.process.stop()
-        try? FileManager.default.removeItem(at: runtime.directory)
+        await CloudflareQuickRuntime.releaseResources(
+          directory: runtime.directory,
+          stopConnector: { await runtime.process.stop() },
+          stopOrigin: { await runtime.origin.stop() })
       }
     }
     quickStop = task
@@ -184,9 +196,10 @@ extension AppControlPlaneService {
       return connection
     } catch {
       admission.close()
-      await origin.stop()
-      await child?.stop()
-      if createdDirectory { try? FileManager.default.removeItem(at: directory) }
+      await CloudflareQuickRuntime.releaseResources(
+        directory: createdDirectory ? directory : nil,
+        stopConnector: { [child] in await child?.stop() },
+        stopOrigin: { await origin.stop() })
       throw error
     }
   }

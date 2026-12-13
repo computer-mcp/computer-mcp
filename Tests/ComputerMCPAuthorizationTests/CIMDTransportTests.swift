@@ -7,7 +7,7 @@ import Testing
 @testable import ComputerMCPAuthorization
 
 #if os(macOS)
-  import Network
+  import ComputerMCPDarwinTestSupport
 #endif
 
 struct CIMDTransportTests {
@@ -128,19 +128,12 @@ struct CIMDTransportTests {
       }.bind(host: "127.0.0.1", port: 0).get()
       do {
         let port = try #require(listener.localAddress?.port)
-        let endpoint = NWEndpoint.hostPort(
-          host: "127.0.0.1", port: NWEndpoint.Port(rawValue: UInt16(port))!)
-        var proxy =
-          socks
-          ? ProxyConfiguration(socksv5Proxy: endpoint)
-          : ProxyConfiguration(httpCONNECTProxy: endpoint)
-        proxy.allowFailover = false
-        let selectedProxy = proxy
+        let configure = try loopbackProxyConfiguration(port: port, socks: socks)
         let fetcher = URLSessionCIMDFetcher(
           networkProxy: NetworkProxyPolicy(
             isEnabled: { true },
             resolve: { _ in
-              .proxy { $0.proxyConfigurations = [selectedProxy] }
+              .proxy(configure)
             })
         ) { _, _ in
           state.recordDNS()

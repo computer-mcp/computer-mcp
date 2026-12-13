@@ -35,6 +35,7 @@ private actor ProvisioningServer {
   var commands: [CloudflareProvisioningCommand] = []
   var tunnelName: String?
   var ingress: String?
+  var ingressAfterCreate: String?
   var dns = false
   var conflictDNS = false
   var foreignTunnel = false
@@ -52,6 +53,9 @@ private actor ProvisioningServer {
     """
 
   func setFailure(_ value: String?) { failOnce = value }
+  func setIngressAfterCreate(_ value: String?) { ingressAfterCreate = value }
+  func setIngress(_ value: String?) { ingress = value }
+  func currentIngress() -> String? { ingress }
   func setConflictDNS(_ value: Bool) { conflictDNS = value }
   func setForeignTunnel(_ value: Bool) { foreignTunnel = value }
   func setPrompt(_ value: String) { prompt = value }
@@ -97,6 +101,7 @@ private actor ProvisioningServer {
       result = tunnelName == nil ? "[]" : "[{\"id\":\"\(tunnelID)\"}]"
     } else if args.starts(with: ["tunnels", "create"]) {
       tunnelName = args[3]
+      ingress = ingressAfterCreate
       result = "{\"id\":\"\(tunnelID)\"}"
     } else if args.starts(with: ["tunnels", "get"]) {
       result =
@@ -276,6 +281,16 @@ private final class ProvisioningFixture {
       ])
     let config = try #require(
       commands.first { $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "update"]) })
+    let createIndex = try #require(
+      commands.firstIndex { $0.arguments.starts(with: ["/fixture/cf", "tunnels", "create"]) })
+    let updateIndex = try #require(
+      commands.firstIndex {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "update"])
+      })
+    #expect(
+      commands[(createIndex + 1)..<updateIndex].contains {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "get"])
+      })
     let configBody = try #require(config.arguments.firstIndex(of: "--body"))
     #expect(
       config.arguments[configBody + 1]
@@ -626,6 +641,104 @@ private final class ProvisioningControlFixture {
     let manifest = String(
       decoding: try Data(contentsOf: fixture.provision.directories.manifest), as: UTF8.self)
     #expect(!manifest.contains(fixtureToken) && !manifest.contains(token))
+  }
+
+  @Test func conflictingIngressAfterCreationStopsAndCanRecover() async throws {
+    let fixture = try ProvisioningControlFixture()
+    defer { fixture.remove() }
+    let conflicting =
+      #"{"ingress":[{"hostname":"other.example.com","service":"http://127.0.0.1:9999"},{"service":"http_status:404"}]}"#
+    await fixture.provision.server.setIngressAfterCreate(conflicting)
+    let first = fixture.provision.session()
+    try await fixture.provision.ready(first)
+    let preview = try await fixture.provision.preview(first)
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
+      _ = try await fixture.service.provisionCloudflareTunnel(
+        session: first, confirmed: preview, customPath: nil)
+    }
+    let commands = await fixture.provision.server.history()
+    let created = try #require(
+      commands.firstIndex { $0.arguments.starts(with: ["/fixture/cf", "tunnels", "create"]) })
+    let afterCreate = commands.dropFirst(created + 1)
+    #expect(
+      afterCreate.contains {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "get"])
+      })
+    #expect(
+      !afterCreate.contains {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "update"])
+          || $0.arguments.starts(with: ["/fixture/cf", "dns", "records", "create"])
+          || $0.arguments.starts(with: ["/fixture/cf", "tunnels", "token", "get"])
+      })
+    #expect(await fixture.provision.server.currentIngress() == conflicting)
+    #expect(try await fixture.service.cloudflareTunnelConfigurations().isEmpty)
+    #expect(await fixture.secrets.snapshot().isEmpty)
+    let receipt = try #require(await first.recovery)
+    #expect(receipt.tunnelID == tunnelID && receipt.tunnelName == preview.tunnelName)
+    #expect(receipt.dnsRecordID == nil)
+    _ = await first.close()
+
+    let second = fixture.provision.session()
+    try await fixture.provision.ready(second)
+    await #expect(throws: CloudflareProvisioningError.conflict) { () async throws -> Void in
+      _ = try await fixture.provision.preview(second)
+    }
+    #expect(await second.recovery == receipt)
+    await fixture.provision.server.setIngress(nil)
+    let resumed = try await fixture.provision.preview(second)
+    #expect(resumed.isResume && resumed.tunnelID == tunnelID && resumed.willConfigureIngress)
+    let beforeResume = await fixture.provision.server.history().count
+    let result = try await fixture.service.provisionCloudflareTunnel(
+      session: second, confirmed: resumed, customPath: nil)
+    #expect(result.profile.tunnelName == preview.tunnelName)
+    #expect(try await fixture.service.cloudflareTunnelConfigurations() == [result.profile])
+    let token = try #require(result.generatedAccessToken)
+    let secrets = await fixture.secrets.snapshot()
+    #expect(secrets[result.profile.tunnelTokenReference.account] == fixtureToken)
+    #expect(secrets[result.profile.accessTokenReference.account] == token)
+    let later = await fixture.provision.server.history().dropFirst(beforeResume)
+    #expect(!later.contains { $0.arguments.starts(with: ["/fixture/cf", "tunnels", "create"]) })
+    #expect(await second.recovery == nil)
+  }
+
+  @Test func matchingIngressAfterCreationIsPreserved() async throws {
+    let fixture = try ProvisioningControlFixture()
+    defer { fixture.remove() }
+    let matching =
+      #"{"ingress":[{"hostname":"mcp.example.com","service":"http://127.0.0.1:8080"},{"service":"http_status:404"}]}"#
+    await fixture.provision.server.setIngressAfterCreate(matching)
+    let session = fixture.provision.session()
+    try await fixture.provision.ready(session)
+    let preview = try await fixture.provision.preview(session)
+    let result = try await fixture.service.provisionCloudflareTunnel(
+      session: session, confirmed: preview, customPath: nil)
+    let commands = await fixture.provision.server.history()
+    let created = try #require(
+      commands.firstIndex { $0.arguments.starts(with: ["/fixture/cf", "tunnels", "create"]) })
+    let afterCreate = commands.dropFirst(created + 1)
+    #expect(
+      afterCreate.contains {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "get"])
+      })
+    #expect(
+      !afterCreate.contains {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "update"])
+      })
+    let dnsIndex = try #require(
+      commands.firstIndex {
+        $0.arguments.starts(with: ["/fixture/cf", "dns", "records", "create"])
+      })
+    #expect(
+      commands[(created + 1)..<dnsIndex].contains {
+        $0.arguments.starts(with: ["/fixture/cf", "tunnels", "config", "get"])
+      })
+    #expect(await fixture.provision.server.currentIngress() == matching)
+    #expect(result.profile.tunnelName == preview.tunnelName)
+    #expect(try await fixture.service.cloudflareTunnelConfigurations() == [result.profile])
+    let token = try #require(result.generatedAccessToken)
+    let secrets = await fixture.secrets.snapshot()
+    #expect(secrets[result.profile.tunnelTokenReference.account] == fixtureToken)
+    #expect(secrets[result.profile.accessTokenReference.account] == token)
   }
 
   @Test(arguments: ["profile-id", "hostname", "origin-port", "metrics-port"])

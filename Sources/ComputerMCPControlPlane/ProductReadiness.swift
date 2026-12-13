@@ -739,6 +739,23 @@ package enum ProductReadinessEvaluator {
 }
 
 extension AppControlPlaneService {
+  /// Match the listener start as well as the profile ID so a restart clears any warning.
+  package func cloudflareCredentialRejections() async -> [String: Date] {
+    var rejected: [String: Date] = [:]
+    for (id, runtime) in cloudflareRuntimes where runtime.state == .running {
+      guard let start = runtime.startedAt, await runtime.origin?.hasRejectedCredential() == true,
+        cloudflareRuntimes[id]?.startedAt == start, runtime.process?.isRunning == true
+      else { continue }
+      rejected[id] = start
+    }
+    if let runtime = quickRuntime, await runtime.origin.hasRejectedCredential(),
+      quickRuntime?.connection.id == runtime.connection.id, runtime.process.isRunning
+    {
+      rejected[runtime.connection.id] = runtime.connection.startedAt
+    }
+    return rejected
+  }
+
   package func cloudflareVerifications() async throws -> [String: CloudflareVerification] {
     guard !cloudflareRuntimes.isEmpty || quickRuntime != nil else { return [:] }
     var results: [String: CloudflareVerification] = [:]

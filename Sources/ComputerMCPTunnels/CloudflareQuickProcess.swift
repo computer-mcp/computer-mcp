@@ -3,6 +3,10 @@ import Foundation
 import Synchronization
 
 package final class CloudflareQuickProcess: Sendable {
+  private final class LaunchState: Sendable {
+    let process = Mutex<ManagedServiceProcess?>(nil)
+  }
+
   package let publicURL: URL
   package var isRunning: Bool { process.isRunning }
   package var processIdentifier: Int32 { process.processIdentifier }
@@ -47,7 +51,7 @@ package final class CloudflareQuickProcess: Sendable {
     reader.start()
 
     // Publish ownership before awaiting readiness, even if cancellation wins the race.
-    let launched = Mutex<ManagedServiceProcess?>(nil)
+    let launchState = LaunchState()
     do {
       let url = try await withThrowingTaskGroup(of: URL.self) { group in
         group.addTask {
@@ -59,7 +63,7 @@ package final class CloudflareQuickProcess: Sendable {
             signal.finish(throwing: exited)
             onExit()
           }
-          launched.withLock { $0 = process }
+          launchState.process.withLock { $0 = process }
           try writer.close()
           var iterator = ready.makeAsyncIterator()
           guard let url = try await iterator.next() else { throw CancellationError() }
@@ -73,11 +77,13 @@ package final class CloudflareQuickProcess: Sendable {
         return try await group.next()!
       }
       try Task.checkCancellation()
-      guard let process = launched.withLock({ $0 }), process.isRunning else { throw exited }
+      guard let process = launchState.process.withLock({ $0 }), process.isRunning else {
+        throw exited
+      }
       return CloudflareQuickProcess(publicURL: url, process: process, reader: reader)
     } catch {
       try? writer.close()
-      await shutdown(launched.withLock { $0 }, reader: reader).value
+      await shutdown(launchState.process.withLock { $0 }, reader: reader).value
       try Task.checkCancellation()
       // The execution backend's errors can include bootstrap diagnostics.
       throw error as? CloudflareTunnelError ?? .processLaunchFailed("Could not start Quick Tunnel.")

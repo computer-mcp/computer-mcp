@@ -10,6 +10,7 @@ import MCP
 @preconcurrency import NIOCore
 @preconcurrency import NIOHTTP1
 @preconcurrency import NIOPosix
+import Synchronization
 
 package struct GatewayHTTPLimits: Sendable {
   package static let v1 = GatewayHTTPLimits(
@@ -260,8 +261,7 @@ package actor GatewayHTTPApp {
   private var pendingSessionWaiters: [CheckedContinuation<Void, Never>] = []
   private var retiringSessions: [String: Task<Void, Never>] = [:]
   private var cleanupTask: Task<Void, Never>?
-  /// Missing credentials are part of OAuth discovery and leave the last explicit attempt intact.
-  private(set) var credentialRejected = false
+  var credentialRejected: Bool { authenticator.credentialRejected }
   private var isStarting = false
   private var startupWaiters: [CheckedContinuation<Void, Never>] = []
   private var isStopping = false
@@ -523,7 +523,7 @@ package actor GatewayHTTPApp {
       request.method.uppercased() != "OPTIONS"
     else { return .accepted(.init()) }
     if let principal = authenticator.authenticatedPrincipalID(for: request) {
-      credentialRejected = false
+      authenticator.credentialRejected = false
       return .accepted(.init(principalID: principal))
     }
     let token = HTTPBearerAuthenticator.accessToken(from: request) ?? ""
@@ -534,11 +534,11 @@ package actor GatewayHTTPApp {
           let grant = try await oauth.server.authenticate(
             accessToken: token, address: address)
         {
-          credentialRejected = false
+          authenticator.credentialRejected = false
           return .accepted(.init(principalID: grant.principalID, oauthProfileID: grant.profileID))
         }
         if active == nil { try await oauth.server.checkRate(address: address) }
-        if active != nil && !token.isEmpty { credentialRejected = true }
+        if active != nil && !token.isEmpty { authenticator.credentialRejected = true }
         try await oauth.server.authenticationFailed()
         return .rejected(cors(GatewayOAuthHTTP.unauthorized(active), request: request))
       }
@@ -548,7 +548,6 @@ package actor GatewayHTTPApp {
       return .rejected(gatewayHTTPError(statusCode: 503, code: "authentication_unavailable"))
     }
     if let error = authenticator.authorizationError(for: request) {
-      if !token.isEmpty { credentialRejected = true }
       return .rejected(cors(error, request: request))
     }
     return .accepted(.init(principalID: "http-anonymous:\(generation.uuidString)"))
@@ -1212,10 +1211,17 @@ internal struct GatewayHTTPIngressPolicy: Sendable {
   }
 }
 
-/// Shared by ingress and the listener; the lock publishes credential rotation atomically.
-internal final class HTTPBearerAuthenticator: @unchecked Sendable {
+/// Ingress can reject a static token before the listener actor sees the request.
+internal final class HTTPBearerAuthenticator: Sendable {
   private let authenticationRequired: Bool
   private let credential: HTTPAccessTokenCredential
+  private let rejection = Mutex(false)
+
+  /// Scoped to this listener, even when a replacement reuses the same credential.
+  var credentialRejected: Bool {
+    get { rejection.withLock { $0 } }
+    set { rejection.withLock { $0 = newValue } }
+  }
 
   init(
     configuration: HTTPServerConfig,
@@ -1238,6 +1244,8 @@ internal final class HTTPBearerAuthenticator: @unchecked Sendable {
     }
     guard authenticatedPrincipalID(for: request) != nil
     else {
+      // Missing credentials are part of discovery and leave the last explicit attempt intact.
+      if let token = Self.accessToken(from: request), !token.isEmpty { credentialRejected = true }
       return unauthorized()
     }
     return nil

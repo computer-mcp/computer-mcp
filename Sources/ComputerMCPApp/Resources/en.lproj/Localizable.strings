@@ -1426,8 +1426,8 @@
 	<string>Only this installation's owned files will be removed. Host settings, other versions and external dependencies will be kept.</string>
 	<key>Only this reviewed record will be retired. No process or downstream action will be started.</key>
 	<string>Only this reviewed record will be retired. No process or downstream action will be started.</string>
-	<key>Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly.</key>
-	<string>Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly.</string>
+	<key>Only used to fetch Gemini, Claude, and Antigravity client details at sign-in over HTTPS (port 443). Custom hosts and nonstandard ports still connect directly.</key>
+	<string>Only used to fetch Gemini, Claude, and Antigravity client details at sign-in over HTTPS (port 443). Custom hosts and nonstandard ports still connect directly.</string>
 	<key>Open</key>
 	<string>Open</string>
 	<key>Open %@ once, then try again.</key>

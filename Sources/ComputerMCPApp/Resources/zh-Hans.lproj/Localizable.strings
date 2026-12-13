@@ -1426,8 +1426,8 @@
 	<string>只移除此安装记录所属的文件，保留宿主设置、其他版本和外部依赖。</string>
 	<key>Only this reviewed record will be retired. No process or downstream action will be started.</key>
 	<string>仅清理这条已查看的记录，不会启动进程或执行下游操作。</string>
-	<key>Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly.</key>
-	<string>仅用于登录时获取 Gemini、Claude 和 Antigravity 的客户端信息。自定义主机仍直连。</string>
+	<key>Only used to fetch Gemini, Claude, and Antigravity client details at sign-in over HTTPS (port 443). Custom hosts and nonstandard ports still connect directly.</key>
+	<string>仅用于登录时通过 HTTPS（443 端口）获取 Gemini、Claude 和 Antigravity 的客户端信息。自定义主机和非标准端口仍直连。</string>
 	<key>Open</key>
 	<string>打开</string>
 	<key>Open %@ once, then try again.</key>

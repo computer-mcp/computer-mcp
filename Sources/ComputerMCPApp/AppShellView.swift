@@ -173,7 +173,7 @@ extension AppSection {
 private struct GeneralSettingsView: View {
   @EnvironmentObject private var model: ComputerMCPAppModel
   private let scope =
-    "Only used to fetch client details for Gemini, Claude, and Antigravity at sign-in. Custom hosts connect directly."
+    "Only used to fetch Gemini, Claude, and Antigravity client details at sign-in over HTTPS (port 443). Custom hosts and nonstandard ports still connect directly."
 
   var body: some View {
     SettingsPage {

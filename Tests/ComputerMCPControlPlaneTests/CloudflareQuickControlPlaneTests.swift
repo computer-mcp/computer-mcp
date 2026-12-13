@@ -13,6 +13,10 @@ import Testing
 @testable import ComputerMCPControlPlane
 @testable import ComputerMCPGateway
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 #if os(macOS)
   import ComputerMCPDarwinTestSupport
 #endif
@@ -26,6 +30,30 @@ import Testing
 
 @Suite(.nativeIntegration, .serialized, .timeLimit(.minutes(1)))
 struct CloudflareQuickControlPlaneTests {
+  @Test func cleanupWaitsForConnectorAndOriginBeforeRemovingDirectory() async throws {
+    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+      .appendingPathComponent(".build/quick-release-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let gate = QuickReleaseGate()
+    let task = Task {
+      await CloudflareQuickRuntime.releaseResources(
+        directory: directory,
+        stopConnector: { await gate.arrive("connector") },
+        stopOrigin: { await gate.arrive("origin") })
+    }
+    let first = await gate.next()
+    #expect(first == "connector")
+    #expect(FileManager.default.fileExists(atPath: directory.path))
+    await gate.release(first)
+    let second = await gate.next()
+    #expect(second == "origin")
+    #expect(FileManager.default.fileExists(atPath: directory.path))
+    await gate.release(second)
+    await task.value
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
+  }
+
   @Test func startStopRestartInvalidatesOldAuthorityAndNeverPersistsDesiredState() async throws {
     let fixture = try QuickControlFixture()
     defer { fixture.remove() }
@@ -42,6 +70,18 @@ struct CloudflareQuickControlPlaneTests {
       #expect(
         firstRuntime.server.configuration.clientAllowlist == OAuthServerConfiguration.guidedClients)
       #expect(await firstRuntime.origin.boundPort() != nil)
+      #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
+      let port = try #require(await firstRuntime.origin.boundPort())
+      #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
+      #expect(try await fixture.request(port: port, token: nil) == 401)
+      #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
+      #expect(try await fixture.request(port: port, token: "invalid-fixture-token") == 401)
+      #expect(await fixture.service.cloudflareCredentialRejections() == [first.id: first.startedAt])
+      #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
+      #expect(try await fixture.request(port: port, token: nil) == 401)
+      #expect(await fixture.service.cloudflareCredentialRejections() == [first.id: first.startedAt])
+      #expect(try await fixture.request(port: port, token: firstToken) == 400)
+      #expect(await fixture.service.cloudflareCredentialRejections().isEmpty)
       #expect(try await fixture.service.cloudflareVerifications()[first.id] == nil)
       let principal = try #require(
         AuditEvent.verifiedPrincipalDigest("credential:sha256:" + OAuthSecret.digest(firstToken)))
@@ -189,6 +229,20 @@ private final class QuickControlFixture {
       socketConfiguration: .init(socketURL: root.appendingPathComponent("g.sock")))
   }
 
+  func request(port: Int, token: String?) async throws -> Int {
+    var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!)
+    request.httpMethod = "POST"
+    request.setValue("fixture.trycloudflare.com", forHTTPHeaderField: "Host")
+    if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+    request.httpBody = Data("{}".utf8)
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let (_, response) = try await session.data(for: request)
+    return try #require(response as? HTTPURLResponse).statusCode
+  }
+
   static func writeExecutable(_ script: String, at url: URL) throws {
     try Data("#!/bin/sh\n\(script)\n".utf8).write(to: url)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
@@ -197,6 +251,31 @@ private final class QuickControlFixture {
     try Self.writeExecutable(script, at: url)
   }
   func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+private actor QuickReleaseGate {
+  private var events: [String] = []
+  private var eventWaiter: CheckedContinuation<String, Never>?
+  private var blocked: [String: CheckedContinuation<Void, Never>] = [:]
+
+  func arrive(_ name: String) async {
+    await withCheckedContinuation { continuation in
+      blocked[name] = continuation
+      if let waiter = eventWaiter {
+        eventWaiter = nil
+        waiter.resume(returning: name)
+      } else {
+        events.append(name)
+      }
+    }
+  }
+
+  func next() async -> String {
+    if !events.isEmpty { return events.removeFirst() }
+    return await withCheckedContinuation { eventWaiter = $0 }
+  }
+
+  func release(_ name: String) { blocked.removeValue(forKey: name)?.resume() }
 }
 
 private enum QuickFixtureFailure: Error { case unused }

@@ -64,9 +64,9 @@ class ShardReports(unittest.TestCase):
             ET.SubElement(case, status)
         return ET.tostring(suite)
 
-    def archive(self, slot, attempt):
+    def archive(self, slot, attempt, *, base="", pattern=None):
         identity = {"slot": slot, "sha": self.sha, "toolchain": {"swift": "Swift 6.3.1"},
-                    "run_id": 12, "attempt": attempt, "pr_base": "", "pattern": None}
+                    "run_id": 12, "attempt": attempt, "pr_base": base, "pattern": pattern}
         files = {"identity.json": json.dumps(identity), "build.log": "success",
                  "swift-list.txt": "\n".join(sorted(self.swift)), "xctest-list.txt": "",
                  "swift.xml": self.xunit(self.tests[slot], "skipped" if slot == "C" else None)}
@@ -81,7 +81,7 @@ class ShardReports(unittest.TestCase):
         return output.getvalue()
 
     def collect(self, directory, *, second_status=None, missing=False, corrupt=False, duplicate=False,
-                altered_reuse=False):
+                altered_reuse=False, report_base="", validator_base="", scope="", pattern=None):
         def job(slot, attempt, conclusion):
             minute = attempt * 10
             return {
@@ -113,7 +113,7 @@ class ShardReports(unittest.TestCase):
         if second_status and not missing:
             executions.append(("B", 2))
         for index, (slot, attempt) in enumerate(executions):
-            archive = self.archive(slot, attempt)
+            archive = self.archive(slot, attempt, base=report_base, pattern=pattern)
             digest = hashlib.sha256(archive).hexdigest() if not (corrupt and attempt == 2) else "0" * 64
             artifacts.append({"name": f"swift-shard-{slot}-12-{attempt}", "id": index, "expired": False,
                               "digest": f"sha256:{digest}"})
@@ -122,9 +122,23 @@ class ShardReports(unittest.TestCase):
         with (
             patch.object(shards, "checkout", return_value=self.sha),
             patch.object(shards, "workflow_api", side_effect=lambda path, *_: responses[path]),
-            patch.dict("os.environ", {"GITHUB_RUN_ID": "12", "GITHUB_RUN_ATTEMPT": "2", "PR_BASE": ""}),
+            patch.dict("os.environ", {"GITHUB_RUN_ID": "12", "GITHUB_RUN_ATTEMPT": "2",
+                                      "PR_BASE": validator_base, "CI_SCOPE": scope}),
         ):
             shards.collect_reports(directory)
+
+    def test_collection_binds_base_and_rejects_filtered_full_reports(self):
+        base = "b" * 40
+        for options in (
+            {"report_base": base, "validator_base": "c" * 40, "scope": "swift"},
+            {"report_base": base, "validator_base": base, "scope": "full", "pattern": ".*"},
+            {"pattern": ".*"},
+        ):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaisesRegex(ValueError, "Report identity"):
+                    self.collect(Path(tmp), **options)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.collect(Path(tmp), report_base=base, validator_base=base, scope="full")
 
     def test_partial_and_upstream_only_reruns_use_latest_producing_attempt(self):
         for status, attempt in (("success", 2), (None, 1)):

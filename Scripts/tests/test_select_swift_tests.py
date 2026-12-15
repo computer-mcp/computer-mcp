@@ -71,6 +71,59 @@ class TestSelection(unittest.TestCase):
             self.assertEqual(selector.main(), 0)
         return output.getvalue()
 
+    def test_ci_classification_routes_independent_and_mixed_changes(self):
+        independent = ["CONTRIBUTING.md", "Documentation/Reference/Release.md",
+                       "Scripts/restore-cloud-release.py", "Scripts/tests/test_cloud_recovery.py"]
+        for path in independent:
+            self.write(path, "original\n")
+        self.write("Tests/AlphaTests/Example.swift", "struct Example {}\n")
+        base = self.commit()
+        for path in independent:
+            with self.subTest(path=path):
+                self.git("reset", "--hard", base)
+                self.write(path, "changed\n")
+                head = self.commit()
+                with patch.object(selector, "SWIFT", "must-not-invoke-swift"):
+                    self.assertEqual(selector.classify_ci(base, head)[:2], ("lightweight", base))
+        self.write("Tests/AlphaTests/Example.swift", "struct Example { @Test func run() {} }\n")
+        head = self.commit()
+        self.assertEqual(selector.classify_ci(base, head)[:2], ("swift", base))
+        self.assertEqual(self.selected(base), {self.inventory[0]})
+
+    def test_ci_classification_fails_closed_for_uncertain_diff_and_head(self):
+        path = "Scripts/restore-cloud-release.py"
+        self.write(path, "original\n")
+        base = self.commit()
+        for change in ("unknown", "delete", "rename", "mode"):
+            with self.subTest(change=change):
+                self.git("reset", "--hard", base)
+                if change == "unknown":
+                    self.write("unknown.txt", "unknown\n")
+                elif change == "delete":
+                    (self.root / path).unlink()
+                elif change == "rename":
+                    (self.root / path).rename(self.root / "Scripts/moved.py")
+                else:
+                    (self.root / path).chmod(0o755)
+                head = self.commit()
+                self.assertEqual(selector.classify_ci(base, head)[0], "full")
+        self.assertEqual(selector.classify_ci("", head)[:2], ("full", ""))
+        self.assertEqual(selector.classify_ci("f" * 40, head)[:2], ("full", ""))
+        self.assertEqual(selector.classify_ci("HEAD^", head)[:2], ("full", ""))
+        unrelated = self.git("commit-tree", self.git("rev-parse", "HEAD^{tree}"), "-m", "Unrelated")
+        self.assertEqual(selector.classify_ci(unrelated, head)[:2], ("full", ""))
+        with self.assertRaises(ValueError):
+            selector.classify_ci(base, "f" * 40)
+
+    def test_ci_classification_error_exits_unsuccessfully(self):
+        with (patch.object(selector.sys, "argv", ["selector", "--base", "f" * 40,
+                                                 "--classify-ci", "e" * 40]),
+              patch.object(selector, "classify_ci", side_effect=OSError("unavailable")),
+              contextlib.redirect_stderr(io.StringIO())):
+            with self.assertRaises(SystemExit) as result:
+                selector.main()
+            self.assertNotEqual(result.exception.code, 0)
+
     def test_committed_diff_selects_discovered_suites_even_when_filenames_differ(self):
         file = "Tests/AlphaTests/Suite File.swift"
         self.write(file, "import Testing\n@Suite(.serialized)\nstruct Example { @Test func run() {} }\n")

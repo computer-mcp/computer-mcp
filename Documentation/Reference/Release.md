@@ -352,14 +352,14 @@ Test progress streams to the stage log during execution.
 A successful canonical `master` push at the exact candidate commit can supply
 source check receipts to the protected release workflow.
 
-Pull request and merge queue CI run the macOS Swift tests on three independent
-runners. Each runner executes its assigned tests serially. Pull requests apply
-the diff selector and the merge queue runs the full suite. One runner also
-executes the `ci-sharded` profile for dependency identity, formatting,
-script and workflow boundaries, Validation tests, interfaces, documentation,
-and development distribution. The `validate` job checks immutable reports
-from the effective successful attempt of each runner and publishes the joined
-diagnostics. Local development packaging uses `ADHOC_SIGNING=1`.
+Pull request and merge queue CI use the [contributor selection rules](../../CONTRIBUTING.md#pull-requests).
+When the diff requires Swift checks, three independent macOS runners execute
+their assigned tests serially. One runner also executes the `ci-sharded`
+profile for dependency identity, formatting, script and workflow boundaries,
+Validation tests, interfaces, documentation, and development distribution.
+The `validate` job checks immutable reports from the effective successful
+attempt of each runner and publishes the joined diagnostics. Local development
+packaging uses `ADHOC_SIGNING=1`.
 
 `cleanup` previews deletion by default. It removes the run's unchanged,
 authenticated, inactive temporary outputs; candidate and installation evidence

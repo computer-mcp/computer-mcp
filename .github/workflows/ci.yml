@@ -16,43 +16,83 @@ concurrency:
 
 jobs:
   linux-core:
+    needs: dependency-gate
+    if: >-
+      !cancelled() && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      needs.dependency-gate.result == 'success')
     runs-on: ubuntu-24.04
     container:
-      image: swift:6.2.4-noble
+      image: ${{ needs.dependency-gate.outputs.scope == 'lightweight' && 'ubuntu:24.04' || 'swift:6.2.4-noble' }}
       # Owned process groups finish only once PID 1 reaps their orphaned members.
       options: --init
     timeout-minutes: 30
+    outputs:
+      lightweight-passed: ${{ steps.lightweight.outputs.passed }}
     steps:
+      - name: Install recovery check tools
+        if: needs.dependency-gate.outputs.scope == 'lightweight'
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 zsh
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Test release recovery and verify protected workflow boundaries
+        id: lightweight
+        if: needs.dependency-gate.outputs.scope == 'lightweight'
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.loadTestsFromName("Scripts.tests.test_cloud_recovery.CloudRecovery")
+          if not suite.countTestCases():
+              raise SystemExit("No cloud recovery tests found")
+          raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
+          PY
+          for script in Scripts/*.sh; do zsh -n "$script"; done
+          Scripts/verify-protected-release-boundary.sh
+          Scripts/verify-protected-release-boundary-regression.sh
+          printf 'passed=true\n' >> "$GITHUB_OUTPUT"
       - name: Install SQLite headers and test tools
+        if: needs.dependency-gate.outputs.scope != 'lightweight'
         run: apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev python3 zsh
       - name: Build neutral targets
+        if: needs.dependency-gate.outputs.scope != 'lightweight'
         run: swift build
       - name: Test neutral targets
+        if: needs.dependency-gate.outputs.scope != 'lightweight'
         env:
           # File identity tests need exportable handles from the runner filesystem.
           TMPDIR: ${{ runner.temp }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_SCOPE: ${{ needs.dependency-gate.outputs.scope }}
+          BASE_COMMIT: ${{ needs.dependency-gate.outputs.base }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            python3 Scripts/select-swift-tests.py --base "$PR_BASE"
+          if [ "$CI_SCOPE" = swift ]; then
+            python3 Scripts/select-swift-tests.py --base "$BASE_COMMIT"
           else
             swift test --no-parallel
           fi
 
   dependency-gate:
     runs-on: ubuntu-24.04
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      base: ${{ steps.scope.outputs.base }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Classify pull request or merge queue diff
+        id: scope
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 Scripts/select-swift-tests.py --base "$EVENT_BASE" --classify-ci "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Verify version advancement
         env:
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_COMMIT: ${{ (github.event_name == 'push' && github.event.before) || steps.scope.outputs.base }}
         run: |
           python3 Scripts/version.py check
           if [[ "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ && "$BASE_COMMIT" != 0000000000000000000000000000000000000000 ]]; then
@@ -61,7 +101,10 @@ jobs:
 
   macos-tests:
     name: macOS shard (${{ matrix.shard }})
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    needs: dependency-gate
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+      needs.dependency-gate.outputs.scope != 'lightweight'
     strategy:
       fail-fast: false
       matrix:
@@ -87,7 +130,8 @@ jobs:
         run: /usr/bin/swift build 2>&1 | tee "$SHARD_REPORT/build.log"
       - name: Run serial test partition
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_SCOPE: ${{ needs.dependency-gate.outputs.scope }}
+          PR_BASE: ${{ needs.dependency-gate.outputs.base }}
         run: python3 Scripts/swift-test-shards.py run "${{ matrix.shard }}" "$SHARD_REPORT"
       - name: Install gate tooling
         if: matrix.shard == 'C'
@@ -129,6 +173,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       SHARDED: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+      CI_SCOPE: ${{ needs.dependency-gate.outputs.scope }}
     steps:
       - name: Checkout
         id: checkout
@@ -144,10 +189,10 @@ jobs:
           printf '%s\n' "$PREREQUISITES" > .agent/releases/ci/prerequisites.json
       - name: Collect and verify macOS shard reports
         id: shard-reports
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && env.SHARDED == 'true' }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && env.SHARDED == 'true' && env.CI_SCOPE != 'lightweight' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ needs.dependency-gate.outputs.base }}
         shell: bash
         run: |
           python3 Scripts/swift-test-shards.py collect .agent/releases/ci/shards 2>&1 \
@@ -157,6 +202,7 @@ jobs:
         env:
           CONTRACT_RESULT: ${{ needs.plugin-contracts.result }}
           LINUX_RESULT: ${{ needs.linux-core.result }}
+          LIGHTWEIGHT_PASSED: ${{ needs.linux-core.outputs.lightweight-passed }}
           BRAND_RESULT: ${{ needs.brand.result }}
           DEPENDENCY_RESULT: ${{ needs.dependency-gate.result }}
           SHARD_RESULT: ${{ needs.macos-tests.result }}
@@ -166,12 +212,24 @@ jobs:
           test "$LINUX_RESULT" = success
           test "$BRAND_RESULT" = success
           test "$DEPENDENCY_RESULT" = success
-          if [[ "$SHARDED" = true ]]; then
-            test "$SHARD_RESULT" = success
-            test "$REPORT_RESULT" = success
-          else
-            test "$SHARD_RESULT" = skipped
-          fi
+          case "$SHARDED:$CI_SCOPE" in
+            true:swift|true:full)
+              test "$SHARD_RESULT" = success
+              test "$REPORT_RESULT" = success
+              ;;
+            true:lightweight)
+              test "$LIGHTWEIGHT_PASSED" = true
+              test "$SHARD_RESULT" = skipped
+              test "$REPORT_RESULT" = skipped
+              ;;
+            false:)
+              test "$SHARD_RESULT" = skipped
+              ;;
+            *)
+              printf 'Unexpected CI scope: %s\n' "$CI_SCOPE" >&2
+              exit 1
+              ;;
+          esac
       - name: Install gate tooling
         if: env.SHARDED == 'false'
         run: brew install actionlint jq ripgrep

@@ -17,6 +17,12 @@ SWIFT = "/usr/bin/swift" if sys.platform == "darwin" else "swift"
 TEST = re.compile(r"[A-Za-z_]\w*(?:\.[^\s/]+)?/[^\s/]+", re.ASCII)
 SUITE = re.compile(r"(?:final )?(?:struct|class|enum) ([A-Za-z_]\w*)\s*(?:: [^;{}]+)?\s*\{\}", re.ASCII)
 SOURCE_SUFFIXES = {".swift", ".c", ".h", ".modulemap"}
+INDEPENDENT_CI_FILES = {
+    PurePosixPath("CONTRIBUTING.md"),
+    PurePosixPath("Documentation/Reference/Release.md"),
+    PurePosixPath("Scripts/restore-cloud-release.py"),
+    PurePosixPath("Scripts/tests/test_cloud_recovery.py"),
+}
 
 # These adapters locate the bootstrap executable at runtime.
 RUNTIME_CONSUMERS = {
@@ -49,6 +55,8 @@ def changed_paths(base):
         old, new, _, _, status = header.split()
         if old[1:] not in {"000000", "100644", "100755"} or new not in {"000000", "100644", "100755"}:
             raise FullRun("diff contains a non-regular file")
+        if status[0] in {"M", "R"} and old[1:] != new:
+            raise FullRun("diff changes a file mode")
         if status.startswith("R"):
             changes.extend(("R", PurePosixPath(next(fields))) for _ in range(2))
         elif status in {"A", "D", "M"}:
@@ -56,6 +64,33 @@ def changed_paths(base):
         else:
             raise FullRun(f"unsupported Git diff status {status}")
     return base, changes
+
+
+def swift_changes(changes):
+    changes = [(status, path) for status, path in changes
+               if status != "M" or path not in INDEPENDENT_CI_FILES]
+    if any(path.parts[0] not in {"Sources", "Tests"} for _, path in changes):
+        raise FullRun("diff touches a path outside the root package targets and independent CI files")
+    return changes
+
+
+def classify_ci(base, head):
+    if capture("git", "rev-parse", "HEAD").strip() != head:
+        raise ValueError("CI checkout differs from the workflow SHA")
+    if not base or not re.fullmatch(r"[0-9a-f]{40}", base):
+        return "full", "", "missing or invalid event base SHA"
+    try:
+        capture("git", "merge-base", "--is-ancestor", base, head)
+    except subprocess.CalledProcessError:
+        return "full", "", "event base is unavailable or is not an ancestor of the workflow SHA"
+
+    try:
+        _, changes = changed_paths(base)
+        if swift_changes(changes):
+            return "swift", base, "diff contains root package inputs"
+    except (FullRun, ValueError, StopIteration) as error:
+        return "full", base, str(error)
+    return "lightweight", base, "diff contains only independent CI files"
 
 
 def affected_modules(targets, changed):
@@ -174,8 +209,9 @@ def file_suites(base, status, path, directory, code_text):
 
 def selected_pattern(base, inventory=None):
     base, changes = changed_paths(base)
-    if any(path.parts[0] not in {"Sources", "Tests"} for _, path in changes):
-        raise FullRun("diff touches a path outside the root package targets")
+    changes = swift_changes(changes)
+    if not changes:
+        raise FullRun("diff contains only independent CI files")
 
     package = json.loads(capture(SWIFT, "package", "dump-package"))
     targets = {target["name"]: target for target in package["targets"]}
@@ -258,8 +294,18 @@ def selected_plan(base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", nargs="?", help="base commit to compare with HEAD")
-    parser.add_argument("--list-only", action="store_true", help="print the plan without running tests")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list-only", action="store_true", help="print the plan without running tests")
+    mode.add_argument("--classify-ci", metavar="HEAD_SHA", help="classify the workflow diff without invoking Swift")
     args = parser.parse_args()
+    if args.classify_ci is not None:
+        try:
+            scope, base, reason = classify_ci(args.base, args.classify_ci)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            parser.exit(1, f"CI classification failed: {error}\n")
+        print(f"CI scope: {scope} ({reason})", file=sys.stderr)
+        print(f"scope={scope}\nbase={base}")
+        return 0
     try:
         reason, commands = selected_plan(args.base)
         plan = f"Selected tests for changed paths: {reason}"

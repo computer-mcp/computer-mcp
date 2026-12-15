@@ -4,6 +4,7 @@ import ComputerMCPPermissions
 import ComputerMCPPlatform
 import ComputerMCPProcess
 import ComputerMCPTestSupport
+import ComputerMCPWorktrees
 import Darwin
 import Foundation
 import Testing
@@ -13,6 +14,7 @@ import Testing
 @testable import ComputerMCPCore
 @testable import ComputerMCPGateway
 @testable import ComputerMCPPersistence
+@testable import ComputerMCPPlatformDarwin
 
 #if os(macOS)
   import ComputerMCPDarwinTestSupport
@@ -101,107 +103,164 @@ struct GatewayPermissionLifecycleTests {
     }
   }
 
-  @Test
+  @Test(.nativeIntegration)
   func sandboxAlwaysAnswerRequiresExactRetryAndPersistsAcrossReconnect() async throws {
-    let fixture = try FixedHostFixture(fullAccess: false, lifecycle: true, caller: .secureTunnel)
-    try await fixture.run { fixture in
-      try await fixture.initializeRepository()
-      let control = try fixturePermissionControl(
-        database: fixture.database, configuration: fixture.configuration, platform: fixture.platform
-      )
-      let http = GatewayHTTPRuntime(
-        configuration: fixture.configuration, registry: fixture.runtime, host: "127.0.0.1", port: 0,
-        publicBaseURL: nil, accessToken: "sandbox-always-fixture")
-      try await http.startListening()
-      do {
-        let port = try #require(await http.boundPort())
-        let endpoint = try #require(URL(string: "http://127.0.0.1:\(port)/mcp"))
-        let first = try await GatewayClientSession.connectHTTP(
-          endpoint: endpoint, accessToken: "sandbox-always-fixture")
-        let originalSession = try #require(await http.controlSessions().first)
-        #expect(originalSession.fullAccessConsent == nil)
-        let created = try await first.call(
-          toolName: "git.worktree_add",
-          arguments: .object(["project_id": .string("fixture"), "name": .string("always-retry")]))
-        try #require(created.result.objectValue?["isError"] != .bool(true), "\(created.result)")
-        let worktree = try #require(
-          created.result.objectValue?["structuredContent"]?.objectValue?["result"]?.objectValue)
-        let id = try #require(worktree["project_id"]?.stringValue)
-        let path = try #require(worktree["path"]?.stringValue)
-        let file = URL(fileURLWithPath: path).appendingPathComponent("value.txt")
-        let source = fixture.project.appendingPathComponent("value.txt")
-        let before = try control.view()
-        var profile = try #require(before.profiles.first { $0.id == .chatGPTOperate })
-        try profile.permissions.set(.granted(.read), for: .project("fixture"))
-        try control.updateProfile(
-          profile, expectedProfileRevision: profile.authorizationRevision,
-          expectedRevision: before.revision, expectedEpoch: before.epoch)
-
-        let target: [String: JSONValue] = [
-          "project_id": .string(id), "path": .string("value.txt"), "content": .string("reviewed"),
-        ]
-        let pending = try await first.call(toolName: "file.write", arguments: .object(target))
-        let ids = try requestIDs(pending)
-        let requests = try control.view().requests.filter { ids.contains($0.request.id) }
-        try #require(requests.count == ids.count)
-        for item in requests {
-          guard case .permission(let permission) = item.request.content else {
-            Issue.record("Expected a project write request")
-            continue
-          }
-          #expect(item.request.invocation.projectID == id)
-          #expect(item.request.requirements.mode == .sandbox)
-          #expect(permission.requirement.permission == .project("fixture"))
-          #expect(permission.requirement.value == .write)
-        }
-        #expect(try String(contentsOf: file, encoding: .utf8) == "original")
-        for request in ids {
-          _ = try control.answerRequest(
-            request, answer: .always, expectedRevision: control.view().revision)
-        }
-        let approved = try #require(try control.view().profiles.first { $0.id == profile.id })
-        #expect(approved.permissions.state(for: .project("fixture")) == .granted(.write))
-        #expect(approved.permissions.entries[.project(id)] == nil)
-        #expect(!approved.fullAccess)
-        #expect(try String(contentsOf: file, encoding: .utf8) == "original")
-
-        var retry = target
-        retry["_permission_request_ids"] = .array(ids.map { .string($0.uuidString) })
-        var changed = retry
-        changed["content"] = .string("unreviewed")
-        let mismatched = try await first.call(toolName: "file.write", arguments: .object(changed))
-        #expect(try permissionError(mismatched)["code"] == .string("permission.retry_mismatch"))
-        #expect(try String(contentsOf: file, encoding: .utf8) == "original")
-
-        let retried = try await first.call(toolName: "file.write", arguments: .object(retry))
-        try #require(retried.result.objectValue?["isError"] != .bool(true), "\(retried.result)")
-        #expect(try String(contentsOf: file, encoding: .utf8) == "reviewed")
-        #expect(try String(contentsOf: source, encoding: .utf8) == "original")
-        let currentSession = try #require(await http.controlSessions().first)
-        #expect(currentSession.id == originalSession.id && currentSession.fullAccessConsent == nil)
-        await first.disconnect()
-
-        let reconnected = try await GatewayClientSession.connectHTTP(
-          endpoint: endpoint, accessToken: "sandbox-always-fixture")
-        let reconnectTarget = target.merging(["content": .string("reconnected")]) { _, new in new }
-        let persisted = try await reconnected.call(
-          toolName: "file.write", arguments: .object(reconnectTarget))
-        try #require(persisted.result.objectValue?["isError"] != .bool(true), "\(persisted.result)")
-        #expect(try String(contentsOf: file, encoding: .utf8) == "reconnected")
-        let beforeRevocation = try control.view()
-        _ = try control.revokePermission(
-          .project("fixture"), profileID: profile.id, expectedRevision: beforeRevocation.revision)
-        let denied = try await reconnected.call(toolName: "file.write", arguments: .object(target))
-        #expect(try permissionError(denied)["code"] == .string("permission.denied"))
-        #expect(try control.view().requests.count == beforeRevocation.requests.count)
-        #expect(try String(contentsOf: file, encoding: .utf8) == "reconnected")
-        #expect(try String(contentsOf: source, encoding: .utf8) == "original")
-        await reconnected.disconnect()
-        await http.stop()
-      } catch {
-        await http.stop()
-        throw error
+    let root = try WorktreeProviderFixtureReceipts.createRoot(
+      for: ProcessInfo.processInfo.processIdentifier, purpose: "always")
+    let child = try await #require(
+      processExitsWith: .success, observing: [\.standardOutputContent],
+      "Sandbox fixture root retained at \(root.identity.path)"
+    ) {
+      do { try await Self.runSandboxAlwaysChild() } catch {
+        Issue.record(error, "Sandbox fixture failed to establish cleanup eligibility")
       }
+    }
+    let prefix = Self.sandboxAlwaysDrainFrame
+    let frames = String(decoding: child.standardOutputContent, as: UTF8.self)
+      .split(separator: "\n").filter { $0.hasPrefix(prefix) }
+    let frame = try #require(
+      frames.count == 1 ? frames.first : nil,
+      "Sandbox fixture drain was not confirmed at \(root.identity.path)")
+    let body = try #require(Data(base64Encoded: String(frame.dropFirst(prefix.count))))
+    try #require(
+      try JSONDecoder().decode(WorktreeDirectoryIdentity.self, from: body) == root.identity)
+    try WorktreeProviderFixtureReceipts.removeRoot(root)
+  }
+
+  private static let sandboxAlwaysDrainFrame = "sandbox-always-drain "
+
+  private static func runSandboxAlwaysChild() async throws {
+    let root = try WorktreeProviderFixtureReceipts.openParentRoot(purpose: "always")
+    let fixture = try FixedHostFixture(
+      fullAccess: false, lifecycle: true, caller: .secureTunnel, isolatedRoot: root.url)
+    do { try await exerciseSandboxAlwaysAnswer(fixture) } catch {
+      Issue.record(error, "Sandbox permission scenario failed")
+    }
+    fixture.session.end()
+    await fixture.runtime.shutdown()
+    let ownerID = fixture.runtime.permissionRuntime.coordinator.ownerIdentity
+    try await WorktreeProviderFixtureReceipts.waitForCommit(fixture) { reader in
+      try reader.read { database in
+        let records = try ExecutionRuntimeRecord.all(database)
+        let ledger = try WorktreeProviderFixtureReceipts.verifyDrained(
+          in: database, records: records, root: root, ownerID: ownerID)
+        for (id, connection) in ledger.environment.connections {
+          guard ledger.environment.endedConnections.contains(id), connection.consent == nil else {
+            throw WorktreeProviderFixtureReceipts.ReadbackError.incomplete("ended session \(id)")
+          }
+        }
+        let ownedMembers = records.flatMap { $0.children.values.compactMap { $0.recovery?.root } }
+        for member in Set(ownedMembers + fixture.observations.members)
+        where DarwinProcessIdentity.current(pid: member.processID)?.identity.uniqueID
+          == member.identity
+        {
+          throw WorktreeProviderFixtureReceipts.ReadbackError.incomplete(
+            "joined native child \(member.processID) (identity \(member.identity))")
+        }
+      }
+    }
+    let receipt = try JSONEncoder().encode(root.identity).base64EncodedString()
+    try FileHandle.standardOutput.write(
+      contentsOf: Data("\(sandboxAlwaysDrainFrame)\(receipt)\n".utf8))
+  }
+
+  private static func exerciseSandboxAlwaysAnswer(_ fixture: FixedHostFixture) async throws {
+    try await fixture.initializeRepository()
+    let control = try fixturePermissionControl(
+      database: fixture.database, configuration: fixture.configuration, platform: fixture.platform
+    )
+    let http = GatewayHTTPRuntime(
+      configuration: fixture.configuration, registry: fixture.runtime, host: "127.0.0.1", port: 0,
+      publicBaseURL: nil, accessToken: "sandbox-always-fixture")
+    do {
+      try await http.startListening()
+      let port = try #require(await http.boundPort())
+      let endpoint = try #require(URL(string: "http://127.0.0.1:\(port)/mcp"))
+      let first = try await GatewayClientSession.connectHTTP(
+        endpoint: endpoint, accessToken: "sandbox-always-fixture")
+      let originalSession = try #require(await http.controlSessions().first)
+      #expect(originalSession.fullAccessConsent == nil)
+      let created = try await first.call(
+        toolName: "git.worktree_add",
+        arguments: .object(["project_id": .string("fixture"), "name": .string("always-retry")]))
+      try #require(created.result.objectValue?["isError"] != .bool(true), "\(created.result)")
+      let worktree = try #require(
+        created.result.objectValue?["structuredContent"]?.objectValue?["result"]?.objectValue)
+      let id = try #require(worktree["project_id"]?.stringValue)
+      let path = try #require(worktree["path"]?.stringValue)
+      let file = URL(fileURLWithPath: path).appendingPathComponent("value.txt")
+      let source = fixture.project.appendingPathComponent("value.txt")
+      let before = try control.view()
+      var profile = try #require(before.profiles.first { $0.id == .chatGPTOperate })
+      try profile.permissions.set(.granted(.read), for: .project("fixture"))
+      try control.updateProfile(
+        profile, expectedProfileRevision: profile.authorizationRevision,
+        expectedRevision: before.revision, expectedEpoch: before.epoch)
+
+      let target: [String: JSONValue] = [
+        "project_id": .string(id), "path": .string("value.txt"), "content": .string("reviewed"),
+      ]
+      let pending = try await first.call(toolName: "file.write", arguments: .object(target))
+      let ids = try requestIDs(pending)
+      let requests = try control.view().requests.filter { ids.contains($0.request.id) }
+      try #require(requests.count == ids.count)
+      for item in requests {
+        guard case .permission(let permission) = item.request.content else {
+          Issue.record("Expected a project write request")
+          continue
+        }
+        #expect(item.request.invocation.projectID == id)
+        #expect(item.request.requirements.mode == .sandbox)
+        #expect(permission.requirement.permission == .project("fixture"))
+        #expect(permission.requirement.value == .write)
+      }
+      #expect(try String(contentsOf: file, encoding: .utf8) == "original")
+      for request in ids {
+        _ = try control.answerRequest(
+          request, answer: .always, expectedRevision: control.view().revision)
+      }
+      let approved = try #require(try control.view().profiles.first { $0.id == profile.id })
+      #expect(approved.permissions.state(for: .project("fixture")) == .granted(.write))
+      #expect(approved.permissions.entries[.project(id)] == nil)
+      #expect(!approved.fullAccess)
+      #expect(try String(contentsOf: file, encoding: .utf8) == "original")
+
+      var retry = target
+      retry["_permission_request_ids"] = .array(ids.map { .string($0.uuidString) })
+      var changed = retry
+      changed["content"] = .string("unreviewed")
+      let mismatched = try await first.call(toolName: "file.write", arguments: .object(changed))
+      #expect(try permissionError(mismatched)["code"] == .string("permission.retry_mismatch"))
+      #expect(try String(contentsOf: file, encoding: .utf8) == "original")
+
+      let retried = try await first.call(toolName: "file.write", arguments: .object(retry))
+      try #require(retried.result.objectValue?["isError"] != .bool(true), "\(retried.result)")
+      #expect(try String(contentsOf: file, encoding: .utf8) == "reviewed")
+      #expect(try String(contentsOf: source, encoding: .utf8) == "original")
+      let currentSession = try #require(await http.controlSessions().first)
+      #expect(currentSession.id == originalSession.id && currentSession.fullAccessConsent == nil)
+      await first.disconnect()
+
+      let reconnected = try await GatewayClientSession.connectHTTP(
+        endpoint: endpoint, accessToken: "sandbox-always-fixture")
+      let reconnectTarget = target.merging(["content": .string("reconnected")]) { _, new in new }
+      let persisted = try await reconnected.call(
+        toolName: "file.write", arguments: .object(reconnectTarget))
+      try #require(persisted.result.objectValue?["isError"] != .bool(true), "\(persisted.result)")
+      #expect(try String(contentsOf: file, encoding: .utf8) == "reconnected")
+      let beforeRevocation = try control.view()
+      _ = try control.revokePermission(
+        .project("fixture"), profileID: profile.id, expectedRevision: beforeRevocation.revision)
+      let denied = try await reconnected.call(toolName: "file.write", arguments: .object(target))
+      #expect(try permissionError(denied)["code"] == .string("permission.denied"))
+      #expect(try control.view().requests.count == beforeRevocation.requests.count)
+      #expect(try String(contentsOf: file, encoding: .utf8) == "reconnected")
+      #expect(try String(contentsOf: source, encoding: .utf8) == "original")
+      await reconnected.disconnect()
+      await http.stop()
+    } catch {
+      await http.stop()
+      throw error
     }
   }
 

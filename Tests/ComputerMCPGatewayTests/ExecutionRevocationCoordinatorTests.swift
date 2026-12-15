@@ -1033,7 +1033,8 @@ import Testing
     }
   }
 
-  @Test func transientReconciliationFailureReopensOnlyAfterOwnedWorkJoins() async throws {
+  @Test(.timeLimit(.minutes(1)))
+  func transientReconciliationFailureReopensOnlyAfterOwnedWorkJoins() async throws {
     let f = try ExecutionFixture()
     let failure = ReconciliationFailureSwitch()
     let coordinator = try ExecutionRevocationCoordinator(
@@ -1043,23 +1044,35 @@ import Testing
     try await coordinator.recover()
     let id = try f.paths.authorize(f.paths.project, operation: .read, once: false)
     let prepared = try await coordinator.prepare(authorizationID: id, context: f.context)
-    let cancelled = ExecutionProxyBox()
-    let work = try prepared.retainWork { cancelled.markReleased() }
+    let (cancellations, cancelled) = AsyncStream<Void>.makeStream(
+      bufferingPolicy: .bufferingNewest(1))
+    defer { cancelled.finish() }
+    let work = try prepared.retainWork { cancelled.yield(()) }
     try prepared.finishAdmission()
     failure.set(true)
-    await #expect(throws: (any Error).self) { try await coordinator.reconcile() }
+    defer { failure.set(false) }
+    try await #require(throws: ReconciliationFailureSwitch.Failure.policyRead) {
+      // One in-flight pass may already have read the preceding policy.
+      try await coordinator.reconcile()
+      try await coordinator.reconcile()
+    }
+    try #require(failure.wasObserved)
     let pending = try f.paths.authorize(f.paths.project, operation: .read, once: false)
-    await #expect(throws: (any Error).self) {
+    let admissionClosed = ExecutionEnvironmentError.unavailable(
+      "Execution recovery has not completed")
+    try await #require(throws: admissionClosed) {
       try await coordinator.prepare(authorizationID: pending, context: f.context)
     }
-    for _ in 0..<100 {
-      if cancelled.released { break }
-      try await Task.sleep(for: .milliseconds(5))
-    }
-    #expect(cancelled.released)
+    var cancellation = cancellations.makeAsyncIterator()
+    try #require(await cancellation.next() != nil)
     failure.set(false)
-    try await coordinator.reconcile()
-    await #expect(throws: (any Error).self) {
+    do {
+      try await coordinator.reconcile()
+    } catch ReconciliationFailureSwitch.Failure.policyRead {
+      // This waiter joined the last pass that read the fault before it cleared.
+      try await coordinator.reconcile()
+    }
+    try await #require(throws: admissionClosed) {
       try await coordinator.prepare(authorizationID: pending, context: f.context)
     }
     try work.finish()
@@ -3005,11 +3018,20 @@ private final class FailedLaunchOwnerships: @unchecked Sendable {
 }
 
 private final class ReconciliationFailureSwitch: @unchecked Sendable {
+  enum Failure: Error { case policyRead }
+
   private let lock = NSLock()
   private var failing = false
+  private var observed = false
+  var wasObserved: Bool { lock.withLock { observed } }
+
   func set(_ value: Bool) { lock.withLock { failing = value } }
   func check() throws {
-    if lock.withLock({ failing }) { throw PermissionModelError.invalidAuthorization }
+    try lock.withLock {
+      guard failing else { return }
+      observed = true
+      throw Failure.policyRead
+    }
   }
 }
 

@@ -133,7 +133,7 @@ struct GatewayPermissionLifecycleTests {
     let root = try WorktreeProviderFixtureReceipts.openParentRoot(purpose: "always")
     let fixture = try FixedHostFixture(
       fullAccess: false, lifecycle: true, caller: .secureTunnel, isolatedRoot: root.url)
-    do { try await exerciseSandboxAlwaysAnswer(fixture) } catch {
+    do { try await Self().exerciseSandboxAlwaysAnswer(fixture) } catch {
       Issue.record(error, "Sandbox permission scenario failed")
     }
     fixture.session.end()
@@ -164,7 +164,7 @@ struct GatewayPermissionLifecycleTests {
       contentsOf: Data("\(sandboxAlwaysDrainFrame)\(receipt)\n".utf8))
   }
 
-  private static func exerciseSandboxAlwaysAnswer(_ fixture: FixedHostFixture) async throws {
+  private func exerciseSandboxAlwaysAnswer(_ fixture: FixedHostFixture) async throws {
     try await fixture.initializeRepository()
     let control = try fixturePermissionControl(
       database: fixture.database, configuration: fixture.configuration, platform: fixture.platform

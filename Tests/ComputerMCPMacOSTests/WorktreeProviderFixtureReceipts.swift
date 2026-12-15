@@ -230,12 +230,12 @@ struct WorktreeProviderFixtureReceipts: Codable {
     guard try HostOperationStore.unfinished(in: database).isEmpty else {
       throw ReadbackError.incomplete("pending host operations")
     }
-    try verifyOwnership(records, in: root)
+    try verifyOwnership(records, in: root, ownerID: ownerID)
     return ledger
   }
 
   private static func verifyOwnership(
-    _ records: [ExecutionRuntimeRecord], in root: WorktreeDirectory
+    _ records: [ExecutionRuntimeRecord], in root: WorktreeDirectory, ownerID: UUID
   )
     throws
   {

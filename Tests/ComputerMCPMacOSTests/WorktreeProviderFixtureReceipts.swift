@@ -264,6 +264,32 @@ struct WorktreeProviderFixtureReceipts: Codable {
 }
 
 extension GatewayWorktreeLifecycleTests {
+  @Test func worktreeFixtureRemovalRejectsReplacedDirectory() throws {
+    let parent = try WorktreeDirectory(
+      physicalURL: URL(fileURLWithPath: "/private/tmp", isDirectory: true))
+    let root = try parent.child("cm-worktree-receipt-\(UUID())", create: true, exclusive: true)
+    defer {
+      do { try parent.removeOwnedTree(root.identity, io: .init()) } catch {
+        Issue.record(error)
+      }
+    }
+
+    let original = try root.child("target", create: true, exclusive: true)
+    try FileManager.default.moveItem(
+      at: original.url, to: root.url.appendingPathComponent("original"))
+    let replacement = try root.child("target", create: true, exclusive: true)
+    let marker = replacement.url.appendingPathComponent("marker")
+    try Data("preserved".utf8).write(to: marker)
+
+    #expect(
+      throws: WorktreeError.identityChanged("Directory identity changed: \(original.url.path)")
+    ) {
+      try WorktreeProviderFixtureReceipts.removeRoot(original)
+    }
+    try replacement.verify()
+    #expect(try String(contentsOf: marker, encoding: .utf8) == "preserved")
+  }
+
   @Test func worktreeFixtureReadbackRejectsUnreleasedProviderChild() throws {
     let parent = try WorktreeDirectory(
       physicalURL: URL(fileURLWithPath: "/private/tmp", isDirectory: true))

@@ -1077,6 +1077,8 @@ import Testing
     }
     try work.finish()
     try await f.untilFinished(prepared.executionID, coordinator)
+    // Completion can be visible before the reconciliation pass reopens admission.
+    try await coordinator.reconcile()
     let resumed = try await coordinator.prepare(authorizationID: pending, context: f.context)
     try resumed.finishAdmission()
     try await f.untilFinished(resumed.executionID, coordinator)

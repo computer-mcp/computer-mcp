@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Install recovery check tools
         if: needs.dependency-gate.outputs.scope == 'lightweight'
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 zsh
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep zsh
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,12 +45,14 @@ jobs:
           python3 -B - <<'PY'
           import unittest
 
-          suite = unittest.defaultTestLoader.loadTestsFromName("Scripts.tests.test_cloud_recovery.CloudRecovery")
+          suite = unittest.defaultTestLoader.loadTestsFromName("Scripts.tests.test_cloud_recovery")
           if not suite.countTestCases():
               raise SystemExit("No cloud recovery tests found")
           raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
           PY
           for script in Scripts/*.sh; do zsh -n "$script"; done
+          Scripts/verify-public-repository.sh
+          Scripts/verify-naming.sh
           Scripts/verify-protected-release-boundary.sh
           Scripts/verify-protected-release-boundary-regression.sh
           printf 'passed=true\n' >> "$GITHUB_OUTPUT"
@@ -92,7 +94,7 @@ jobs:
         run: python3 Scripts/select-swift-tests.py --base "$EVENT_BASE" --classify-ci "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Verify version advancement
         env:
-          BASE_COMMIT: ${{ (github.event_name == 'push' && github.event.before) || steps.scope.outputs.base }}
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           python3 Scripts/version.py check
           if [[ "$BASE_COMMIT" =~ ^[0-9a-f]{40}$ && "$BASE_COMMIT" != 0000000000000000000000000000000000000000 ]]; then

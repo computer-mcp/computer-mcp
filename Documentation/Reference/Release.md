@@ -290,9 +290,18 @@ manifest identity and every extracted output are checked before reuse.
 Publication recovery also binds the candidate identity, signed tag object and
 complete asset inventory.
 
-Use **Re-run failed jobs** for a failed workflow. The protected job restores its
-prior signed candidate and assembly and resumes publication. It does not build
-or re-sign that candidate. To recover a previous dispatch at the same source:
+Use **Re-run failed jobs** for a failed workflow. A retry restores the prior
+signed candidate and any preserved publication assembly and resumes publication
+with the same signed bytes. A retry of the same dispatch can reach its first
+build when the trusted run and attempt match, the complete artifact inventory
+contains no candidate or publication artifacts (including expired artifacts),
+and the complete job history for each earlier attempt shows exactly one matching
+**Build and publish signed release** job completed as skipped with zero steps.
+The first build still goes through the protected release checks and approval.
+
+To recover a previous dispatch at the same source, supply a positive
+`resume_run_id`. An explicit recovery requires a preserved signed candidate,
+including when the specified run is the current one.
 
 ```sh
 gh workflow run release-gate.yml --ref master \

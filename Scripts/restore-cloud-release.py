@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restore immutable candidate and publication artifacts for a cloud release retry."""
+"""Recover a cloud release or verify that a retry can build its first candidate."""
 import argparse
 import json
 import os
@@ -28,22 +28,58 @@ def artifact_download(artifact, destination):
     return archive
 
 
+def verify_first_build_retry(run, current_id, current_attempt, inventory):
+    reason = "Retry has no preserved signed candidate"
+    if (current_id <= 0 or current_attempt < 2 or run.get("id") != current_id
+            or run.get("run_attempt") != current_attempt):
+        raise ValueError(f"{reason}: Actions run identity or attempt does not match")
+    artifacts = inventory["artifacts"]
+    count = inventory.get("total_count")
+    if type(count) is not int or count != len(artifacts):
+        raise ValueError(f"{reason}: incomplete Actions artifact inventory")
+    if any(item["name"].startswith(("computer-mcp-candidate-", "computer-mcp-publication-"))
+           for item in artifacts):
+        raise ValueError(f"{reason}: Actions artifact inventory contains candidate or publication evidence")
+    for attempt in range(1, current_attempt):
+        history = api(f"actions/runs/{current_id}/attempts/{attempt}/jobs?per_page=100") or {}
+        jobs, count = history.get("jobs"), history.get("total_count")
+        if not isinstance(jobs, list) or type(count) is not int or count != len(jobs):
+            raise ValueError(f"{reason}: incomplete Actions job inventory for attempt {attempt}")
+        release_jobs = [job for job in jobs if job["name"] == "Build and publish signed release"]
+        if len(release_jobs) != 1:
+            raise ValueError(f"{reason}: expected one protected release job in attempt {attempt}")
+        job = release_jobs[0]
+        if (job.get("run_id") != current_id or job.get("run_attempt") != attempt
+                or job.get("head_sha") != run["head_sha"] or job.get("status") != "completed"
+                or job.get("conclusion") != "skipped" or job.get("steps") != []):
+            raise ValueError(f"{reason}: attempt {attempt} does not show a matching skipped release job with no steps")
+
+
 def restore(run_id):
     subprocess.run([str(ROOT / "Scripts/verify-publisher-ref.sh")], cwd=ROOT, check=True)
     current_id, current_attempt = int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
-    if not run_id and current_attempt == 1:
+    explicit_recovery = run_id is not None
+    if explicit_recovery and run_id <= 0:
+        raise ValueError("Explicit recovery requires a positive run ID")
+    if not explicit_recovery and current_attempt == 1:
         return False, False
-    run_id = run_id or current_id
+    run_id = run_id if explicit_recovery else current_id
     run = api(f"actions/runs/{run_id}")
     verify_run(run, os.environ["GITHUB_SHA"])
-    artifacts = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
+    inventory = api(f"actions/runs/{run_id}/artifacts") or {}
+    artifacts = inventory.get("artifacts")
+    if not isinstance(artifacts, list):
+        raise ValueError("Invalid Actions artifact inventory")
     candidates = []
     for item in artifacts:
         match = re.fullmatch(f"computer-mcp-candidate-{run_id}-([0-9]+)", item["name"])
         if match and not item["expired"] and (run_id != current_id or int(match[1]) < current_attempt):
             candidates.append((int(match[1]), item))
     if not candidates:
-        raise ValueError("Retry has no preserved signed candidate; investigate without rebuilding")
+        if explicit_recovery:
+            raise ValueError("Explicit recovery requires a preserved signed candidate")
+        verify_first_build_retry(run, current_id, current_attempt, inventory)
+        return False, False
     attempt, _ = max(candidates, key=lambda item: item[0])
     jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
     required = {"Build, sign, notarize, and verify release", "Preserve immutable signed candidate"}

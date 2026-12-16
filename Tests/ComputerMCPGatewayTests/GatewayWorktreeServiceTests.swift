@@ -8,11 +8,12 @@ import ComputerMCPProcess
 import ComputerMCPSandbox
 import ComputerMCPTestSupport
 import ComputerMCPToolKit
-import ComputerMCPWorktrees
 import Foundation
+import GRDB
 import Testing
 
 @testable import ComputerMCPGateway
+@testable import ComputerMCPWorktrees
 
 #if os(macOS)
   import ComputerMCPDarwinTestSupport
@@ -480,6 +481,254 @@ struct GatewayWorktreeServiceTests {
     let removed = try fixture.call(.remove(force: false), projectID: id)
     #expect(removed.objectValue?["project_id"] == .string(id))
     #expect(try fixture.database.project(id: id) == nil)
+  }
+
+  @Test(arguments: ["removing", "unregistered", "absent", "published", "ordinary"])
+  func providerAdmissionObservesDependentWorktreeRemoval(phase: String) throws {
+    let fixture = try WorktreeServiceFixture()
+    defer { fixture.remove() }
+    let server = MCPServerConfig(id: "reviewed", transport: .stdio, command: "/bin/false")
+    let owner = try GatewayPermissionOwner(
+      context: .init(caller: .localApp, profileID: .localAdmin, trustedPrincipalID: "owner"),
+      validate: {})
+    let service = fixture.runtime.service
+    let view = try service.view(owner: owner)
+    var permissions = Permissions.newPrincipal
+    try permissions.set(.granted(.read), for: .project("source"))
+    let approval = try service.approveProvider(
+      .init(server: server, configuration: fixture.database.configurationState()),
+      permissions: permissions, fullAccess: false, owner: owner,
+      expectedProviderRevision: nil, expectedRevision: view.revision,
+      expectedEpoch: #require(view.epoch))
+    let created = try fixture.call(.add(name: "provider-removal", branch: nil, base: nil))
+    let childID = try #require(created.objectValue?["project_id"]?.stringValue)
+    let path = try #require(created.objectValue?["path"]?.stringValue)
+
+    func source() throws -> GatewayProviderSource {
+      .init(
+        review: try .init(server: server, configuration: fixture.database.configurationState()),
+        registrationID: server.id, workingDirectory: nil, executable: nil, resources: [],
+        validate: {})
+    }
+    let caller = Principal.client("provider-removal-caller")
+    let invocation = InvocationIdentity(
+      principal: caller, tool: "provider.read", projectID: "source", argumentsDigest: "read")
+    let requirements = InvocationRequirements(actions: [
+      .init(requirement: try .init(.mcpServer(server.id), .all)),
+      .init(requirement: try .init(.project("source"), .read), scope: .project("source")),
+    ])
+    let store = fixture.runtime.store
+    let active = try source()
+    try store.transactionWithDatabase { database, ledger in
+      for (name, permission) in [("allowed", PermissionState.granted(.all)), ("denied", .denied)] {
+        let principal = Principal.client("provider-\(name)")
+        try ledger.setPermission(
+          permission, for: .mcpServer(server.id), principal: principal,
+          expectedRevision: ledger.revision)
+        try ledger.setPermission(
+          .granted(.read), for: .project("source"), principal: principal,
+          expectedRevision: ledger.revision)
+        let (decision, binding) = try GatewayPermissionService.admitProviderCall(
+          source: active,
+          invocation: .init(
+            principal: principal, tool: invocation.tool, projectID: "source",
+            argumentsDigest: "read"),
+          requirements: requirements, retryIDs: [], connectionID: nil, now: Date(),
+          database: database, ledger: &ledger)
+        if name == "allowed" {
+          guard case .allowed = decision else { throw WorktreeServiceTestFailure.unexpected }
+          #expect(binding != nil)
+        } else {
+          guard case .denied = decision else { throw WorktreeServiceTestFailure.unexpected }
+          #expect(binding == nil)
+        }
+      }
+    }
+    let request = try store.transactionWithDatabase { _, ledger in
+      try ledger.setPermission(
+        .granted(.read), for: .project("source"), principal: caller,
+        expectedRevision: ledger.revision)
+      guard
+        case .requests(let requests) = try ledger.authorize(
+          invocation: invocation, requirements: requirements, now: Date()),
+        let request = requests.first
+      else { throw WorktreeServiceTestFailure.unexpected }
+      try ledger.answer(request.id, with: .onlyThisTime, now: Date())
+      return request.id
+    }
+    let stale = try source()
+    if phase == "ordinary" {
+      let before = try #require(
+        try fixture.database.derivedProjects().first { $0.projectID == childID })
+      _ = try fixture.repository().publish(projectID: childID) { _ in }
+      let after = try #require(
+        try fixture.database.derivedProjects().first { $0.projectID == childID })
+      #expect(after.state == .active && after.revision == before.revision + 1)
+      #expect(after.worktree?.publishedOID != nil)
+      try store.transactionWithDatabase { database, ledger in
+        let before = ledger
+        #expect(throws: GatewayPermissionError.invalidBinding) {
+          _ = try GatewayPermissionService.admitProviderCall(
+            source: stale, invocation: invocation, requirements: requirements,
+            retryIDs: [request], connectionID: nil, now: Date(), database: database, ledger: &ledger
+          )
+        }
+        #expect(ledger == before)
+      }
+      return
+    }
+    let initial = try #require(
+      try fixture.database.derivedProjects().first { $0.projectID == childID })
+    let db = fixture.database
+    let repository = try fixture.repository(
+      journalIO: .init(beforePublication: {
+        if phase == "published",
+          let record = try db.derivedProjects().first(where: { $0.projectID == childID }),
+          record.state == .active, record.revision == initial.revision + 1,
+          record.worktree?.publishedOID != nil
+        {
+          throw WorktreeServiceTestFailure.unexpected
+        }
+        if !FileManager.default.fileExists(atPath: path) {
+          throw WorktreeServiceTestFailure.unexpected
+        }
+      }))
+    #expect(throws: WorktreeServiceTestFailure.unexpected) {
+      try GatewaySynchronousOperation.run {
+        try await repository.remove(
+          projectID: childID, terminate: { _, _ in }, authorize: { _, _ in })
+      }
+    }
+    let observed = try #require(
+      try fixture.database.derivedProjects().first { $0.projectID == childID })
+    #expect(observed.state == (phase == "published" ? .active : .removing))
+    let reviewed = phase == "unregistered" ? try source() : stale
+    if phase == "unregistered" || phase == "absent" {
+      _ = try fixture.call(.remove(force: false), projectID: childID)
+      #expect(try fixture.database.project(id: childID) == nil)
+    }
+    if phase == "published" {
+      #expect(observed.revision == initial.revision + 1)
+      #expect(observed.worktree?.publishedOID != nil)
+      let host = HostOperationStore(connection: db.connection)
+      let parent = try #require(try db.project(id: "source"))
+      let child = try #require(try db.project(id: childID))
+      let admission = HostCallAdmission(
+        id: UUID(), generationID: UUID(), verifiedClientID: "client",
+        actingPrincipal: .plugin(.localServer(server.id)), profileID: .chatGPTOperate,
+        caller: .secureTunnel, projectID: childID, sourceProjectID: "source",
+        upstreamName: "adapter.lifecycle",
+        reference: .init(serverID: server.id, toolName: "remove"),
+        action: .projectRemoval, argumentsDigest: "digest", authorizationID: UUID(),
+        authorizationRevision: 1, controlSessionID: nil, controlSessionRevision: nil,
+        requestID: "request")
+      for kind in ["none", "reserved", "mismatch", "sourceDate", "childDate", "running"] {
+        let id = UUID()
+        if kind != "none" {
+          try host.reserve(
+            .init(
+              id: id,
+              binding: .init(
+                admission: admission, action: .projectRemoval, pluginID: nil, contributionID: nil,
+                sourceRegisteredAt: kind == "sourceDate"
+                  ? parent.createdAt.addingTimeInterval(60) : parent.createdAt,
+                projectRegisteredAt: kind == "childDate"
+                  ? child.createdAt.addingTimeInterval(60) : child.createdAt,
+                worktreeID: kind == "mismatch" ? UUID() : initial.provenance.worktreeID,
+                arguments: [:])))
+          if kind != "reserved" {
+            _ = try db.connection.writer.write { try HostOperationStore.claim(id, in: $0) }
+          }
+        }
+        if kind != "running" {
+          try store.transactionWithDatabase { database, ledger in
+            let before = ledger
+            #expect(throws: GatewayPermissionError.invalidBinding) {
+              _ = try GatewayPermissionService.admitProviderCall(
+                source: reviewed, invocation: invocation, requirements: requirements,
+                retryIDs: [request], connectionID: nil, now: Date(), database: database,
+                ledger: &ledger)
+            }
+            #expect(ledger == before)
+          }
+          if kind != "none" {
+            try db.connection.writer.write {
+              try $0.execute(
+                sql: "DELETE FROM hostOperations WHERE id = ?", arguments: [id.uuidString])
+            }
+          }
+        }
+      }
+    }
+    let changedServer = MCPServerConfig(id: server.id, transport: .stdio, command: "/bin/true")
+    let changedSource = GatewayProviderSource(
+      review: try .init(server: changedServer, configuration: reviewed.review.configuration),
+      registrationID: server.id, workingDirectory: nil, executable: nil, resources: [],
+      validate: {})
+    func expectInvalid(
+      _ candidate: GatewayProviderSource, database: Database, ledger: inout PermissionLedger,
+      invocation check: InvocationIdentity, retryIDs: Set<UUID>
+    ) {
+      let before = ledger
+      #expect(throws: GatewayPermissionError.invalidBinding) {
+        _ = try GatewayPermissionService.admitProviderCall(
+          source: candidate, invocation: check, requirements: requirements,
+          retryIDs: retryIDs, connectionID: nil, now: Date(), database: database, ledger: &ledger)
+      }
+      #expect(ledger == before)
+    }
+    try store.transactionWithDatabase { database, ledger in
+      expectInvalid(
+        changedSource, database: database, ledger: &ledger, invocation: invocation,
+        retryIDs: [request])
+      for principal in [caller, approval.principal] {
+        var denied = ledger
+        try denied.setPermission(
+          .denied, for: .project("source"), principal: principal,
+          expectedRevision: denied.revision)
+        expectInvalid(
+          reviewed, database: database, ledger: &denied, invocation: invocation, retryIDs: [request]
+        )
+      }
+      let beforeRequests = ledger.requests
+      let beforeAuthorizations = ledger.authorizations
+      #expect(throws: GatewayDatabaseError.configurationChanged) {
+        _ = try GatewayPermissionService.admitProviderCall(
+          source: reviewed, invocation: invocation, requirements: requirements,
+          retryIDs: [request], connectionID: nil, now: Date(), database: database, ledger: &ledger)
+      }
+      #expect(ledger.requests == beforeRequests)
+      #expect(ledger.authorizations == beforeAuthorizations)
+      #expect(ledger.requests[request]?.status == .onlyThisTime)
+    }
+    let fresh = try source()
+    try store.transactionWithDatabase { database, ledger in
+      let (decision, binding) = try GatewayPermissionService.admitProviderCall(
+        source: fresh, invocation: invocation, requirements: requirements,
+        retryIDs: [request], connectionID: nil, now: Date(), database: database, ledger: &ledger)
+      guard case .allowed(let proof) = decision else { throw WorktreeServiceTestFailure.unexpected }
+      #expect(binding != nil)
+      #expect(ledger.requests[request]?.status == .consumed(proof.id))
+    }
+
+    try fixture.database.saveProject(
+      .init(id: "other", displayName: "Other", rootPath: fixture.root.path))
+    let allowed = InvocationIdentity(
+      principal: .client("provider-allowed"), tool: invocation.tool, projectID: "source",
+      argumentsDigest: "read")
+    try store.transactionWithDatabase { database, ledger in
+      expectInvalid(
+        reviewed, database: database, ledger: &ledger, invocation: allowed, retryIDs: [])
+    }
+    try fixture.database.deleteProject(id: "other")
+    let latest = try service.view(owner: owner)
+    _ = try service.revokeProvider(
+      approval.identity, owner: owner, expectedProviderRevision: approval.revision,
+      expectedRevision: latest.revision)
+    try store.transactionWithDatabase { database, ledger in
+      expectInvalid(
+        reviewed, database: database, ledger: &ledger, invocation: allowed, retryIDs: [])
+    }
   }
 
   @Test func sourceLocationAndCurrentAuthorityAreRequired() throws {

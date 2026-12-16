@@ -10,6 +10,7 @@ import Foundation
 package struct GatewayProviderSource: Sendable {
   let review: GatewayProviderReview
   let registrationID: String
+  let registrationKind: IntegrationKind
   let workingDirectory: String?
   /// The verified launch path of an MCP contribution. Launch uses exactly this file.
   let executable: String?
@@ -23,10 +24,12 @@ package struct GatewayProviderSource: Sendable {
     executable: String?, resources: [VerifiedFileIdentity],
     validate: @escaping @Sendable () throws -> Void,
     scopedTool: MCPToolReference? = nil,
-    vendorExecution: VendorExecutionSource? = nil
+    vendorExecution: VendorExecutionSource? = nil,
+    registrationKind: IntegrationKind = .mcp
   ) {
     self.review = review
     self.registrationID = registrationID
+    self.registrationKind = registrationKind
     self.workingDirectory = workingDirectory
     self.executable = executable
     self.resources = resources
@@ -142,7 +145,7 @@ package struct GatewayProviderSource: Sendable {
         review: review, registrationID: registration.id,
         workingDirectory: directory == "project" ? nil : directory, executable: launch.executable,
         resources: resources, validate: validate, scopedTool: scopedTool,
-        vendorExecution: vendorExecution)
+        vendorExecution: vendorExecution, registrationKind: registration.kind)
     #endif
   }
 

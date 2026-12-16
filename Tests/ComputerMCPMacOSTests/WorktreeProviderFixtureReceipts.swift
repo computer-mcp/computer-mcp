@@ -29,12 +29,14 @@ struct WorktreeProviderFixtureReceipts: Codable {
   enum ReadbackError: LocalizedError, Equatable {
     case incomplete(String)
     case invalidHandoff
+    case removalFailed(String)
 
     var errorDescription: String? {
       switch self {
       case .incomplete(let receipt): "Incomplete worktree fixture receipt: \(receipt)"
       case .invalidHandoff:
         "The worktree fixture child did not return the expected root and receipts."
+      case .removalFailed(let detail): "Worktree fixture removal failed: \(detail)"
       }
     }
   }
@@ -48,22 +50,23 @@ struct WorktreeProviderFixtureReceipts: Codable {
   private static let frame = "worktree-provider-fixture-receipts "
   private static let temporaryParent = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
 
-  private static func rootName(for pid: pid_t) throws -> String {
+  private static func rootName(for pid: pid_t, purpose: String) throws -> String {
     guard let process = DarwinProcessIdentity.current(pid: pid)?.identity else {
       throw ReadbackError.invalidHandoff
     }
-    return "cm-worktree-provider-\(process.pid)-\(process.uniqueID)"
+    return "cm-worktree-\(purpose)-\(process.pid)-\(process.uniqueID)"
   }
 
-  static func createRoot(for pid: pid_t) throws -> WorktreeDirectory {
+  static func createRoot(for pid: pid_t, purpose: String = "provider") throws -> WorktreeDirectory {
     try WorktreeDirectory(physicalURL: temporaryParent)
-      .child(rootName(for: pid), create: true, exclusive: true)
+      .child(rootName(for: pid, purpose: purpose), create: true, exclusive: true)
   }
 
   /// Swift 6.2 exit closures cannot capture the parent fixture. The direct
   /// parent's kernel identity locates its exclusively created directory.
-  static func openParentRoot() throws -> WorktreeDirectory {
-    try WorktreeDirectory(physicalURL: temporaryParent).child(rootName(for: getppid()))
+  static func openParentRoot(purpose: String = "provider") throws -> WorktreeDirectory {
+    try WorktreeDirectory(physicalURL: temporaryParent)
+      .child(rootName(for: getppid(), purpose: purpose))
   }
 
   static func capture(
@@ -110,12 +113,20 @@ struct WorktreeProviderFixtureReceipts: Codable {
   }
 
   func waitForCommit(_ fixture: FixedHostFixture, root: WorktreeDirectory) async throws {
+    try await Self.waitForCommit(fixture) { try verify(using: $0, root: root) }
+  }
+
+  static func waitForCommit(
+    _ fixture: FixedHostFixture, verify: (any DatabaseReader) throws -> Void
+  )
+    async throws
+  {
     let coordinator = fixture.runtime.permissionRuntime.coordinator
     let deadline = ContinuousClock.now.advanced(by: .seconds(10))
     while true {
       try await coordinator.reconcile(until: deadline)
       do {
-        try verify(using: fixture.database.connection.writer, root: root)
+        try verify(fixture.database.connection.writer)
         return
       } catch ReadbackError.incomplete(_) where ContinuousClock.now < deadline {
         // A pass can join a poll that started before the final child exited.
@@ -147,7 +158,30 @@ struct WorktreeProviderFixtureReceipts: Codable {
           != provider.member.identity
       else { throw ReadbackError.incomplete("joined provider \(provider.executionID)") }
     }
-    try WorktreeDirectory(physicalURL: Self.temporaryParent).removeOwnedTree(root, io: .init())
+    try Self.removeRoot(directory)
+  }
+
+  static func removeRoot(_ root: WorktreeDirectory) throws {
+    try root.verify()
+    let parent = try WorktreeDirectory(physicalURL: temporaryParent)
+    var lastEntry = root.url
+    do {
+      try parent.removeOwnedTree(root.identity, io: .init()) { lastEntry = $0 }
+    } catch {
+      var metadata = stat()
+      let existingEntry = lstat(lastEntry.path, &metadata) == 0 ? lastEntry : root.url
+      let attributes =
+        lstat(existingEntry.path, &metadata) == 0
+        ? "mode \(String(metadata.st_mode, radix: 8)), flags \(metadata.st_flags), uid \(metadata.st_uid)"
+        : "lstat errno \(errno)"
+      throw ReadbackError.removalFailed(
+        "\(root.url.path), last removal entry \(lastEntry.path), "
+          + "\(existingEntry.path) (\(attributes)): \(error)")
+    }
+    var metadata = stat()
+    guard lstat(root.url.path, &metadata) == -1, errno == ENOENT else {
+      throw ReadbackError.incomplete("removal of \(root.url.path)")
+    }
   }
 
   private func verify(using reader: any DatabaseReader, root: WorktreeDirectory) throws {
@@ -165,19 +199,9 @@ struct WorktreeProviderFixtureReceipts: Codable {
         use.executionID == provider.executionID, use.admission.projectID == provider.projectID
       else { throw ReadbackError.incomplete("worktree writer ownership \(provider.projectID)") }
     }
-    guard
-      records.allSatisfy({
-        $0.ownerID == ownerID && $0.completed && $0.admissionFinished
-          && $0.invocationInFlight != true && ($0.workIDs?.isEmpty ?? true)
-          && $0.scratchDirectory == nil
-          && $0.children.values.allSatisfy { $0.completed && $0.released }
-      })
-    else { throw ReadbackError.incomplete("execution drain") }
-
-    guard let ledger = try PermissionLedgerRecord.load(database)?.decode(),
-      ledger.pendingEpochRecovery == nil, ledger.pendingExecutionTerminations.isEmpty,
-      ledger.executions.values.allSatisfy({ !$0.isRunning }),
-      ledger.executions[target.executionID]?.revoked == true,
+    let ledger = try Self.verifyDrained(
+      in: database, records: records, root: root, ownerID: ownerID)
+    guard ledger.executions[target.executionID]?.revoked == true,
       ledger.executions[sibling.executionID]?.isRunning == false
     else { throw ReadbackError.incomplete("permission ledger") }
     for session in sessions {
@@ -186,14 +210,33 @@ struct WorktreeProviderFixtureReceipts: Codable {
         ledger.environment.endedConnections.contains(session.id)
       else { throw ReadbackError.incomplete("ended session \(session.id)") }
     }
+  }
 
+  static func verifyDrained(
+    in database: Database, records: [ExecutionRuntimeRecord], root: WorktreeDirectory, ownerID: UUID
+  ) throws -> PermissionLedger {
+    guard
+      records.allSatisfy({
+        $0.ownerID == ownerID && $0.completed && $0.admissionFinished
+          && $0.invocationInFlight != true && ($0.workIDs?.isEmpty ?? true)
+          && $0.scratchDirectory == nil
+          && $0.children.values.allSatisfy { $0.completed && $0.released }
+      })
+    else { throw ReadbackError.incomplete("execution drain") }
+    guard let ledger = try PermissionLedgerRecord.load(database)?.decode(),
+      ledger.pendingEpochRecovery == nil, ledger.pendingExecutionTerminations.isEmpty,
+      ledger.executions.values.allSatisfy({ !$0.isRunning })
+    else { throw ReadbackError.incomplete("permission ledger") }
     guard try HostOperationStore.unfinished(in: database).isEmpty else {
       throw ReadbackError.incomplete("pending host operations")
     }
-    try verifyOwnership(records, in: root)
+    try verifyOwnership(records, in: root, ownerID: ownerID)
+    return ledger
   }
 
-  private func verifyOwnership(_ records: [ExecutionRuntimeRecord], in root: WorktreeDirectory)
+  private static func verifyOwnership(
+    _ records: [ExecutionRuntimeRecord], in root: WorktreeDirectory, ownerID: UUID
+  )
     throws
   {
     let executions = try root.child("state.sqlite.executions")
@@ -221,6 +264,32 @@ struct WorktreeProviderFixtureReceipts: Codable {
 }
 
 extension GatewayWorktreeLifecycleTests {
+  @Test func worktreeFixtureRemovalRejectsReplacedDirectory() throws {
+    let parent = try WorktreeDirectory(
+      physicalURL: URL(fileURLWithPath: "/private/tmp", isDirectory: true))
+    let root = try parent.child("cm-worktree-receipt-\(UUID())", create: true, exclusive: true)
+    defer {
+      do { try parent.removeOwnedTree(root.identity, io: .init()) } catch {
+        Issue.record(error)
+      }
+    }
+
+    let original = try root.child("target", create: true, exclusive: true)
+    try FileManager.default.moveItem(
+      at: original.url, to: root.url.appendingPathComponent("original"))
+    let replacement = try root.child("target", create: true, exclusive: true)
+    let marker = replacement.url.appendingPathComponent("marker")
+    try Data("preserved".utf8).write(to: marker)
+
+    #expect(
+      throws: WorktreeError.identityChanged("Directory identity changed: \(original.url.path)")
+    ) {
+      try WorktreeProviderFixtureReceipts.removeRoot(original)
+    }
+    try replacement.verify()
+    #expect(try String(contentsOf: marker, encoding: .utf8) == "preserved")
+  }
+
   @Test func worktreeFixtureReadbackRejectsUnreleasedProviderChild() throws {
     let parent = try WorktreeDirectory(
       physicalURL: URL(fileURLWithPath: "/private/tmp", isDirectory: true))

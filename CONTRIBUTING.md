@@ -30,6 +30,13 @@ permit before its cases start, then runs its cases sequentially so admission
 doesn't consume their deadlines. Existing suite serialization and concurrency
 within each case still apply.
 
+Synchronize concurrent tests on the event that makes the assertion meaningful.
+Have a failure mock signal when the code under test observes the injected error,
+and assert both the blocked behavior and recovery. Use deadlines to bound waits.
+Give native fixtures their own resources, await shutdown before teardown, and
+verify cleanup on the real filesystem. Surface cleanup errors alongside any
+test-body failure.
+
 ## Contribution Expectations
 
 - Keep the two executable products and internal implementation targets
@@ -57,16 +64,23 @@ python3 Scripts/run-swift-tests.py
 swift run computer-mcp config validate --config Examples/computer-mcp.toml
 ```
 
-For pull requests, Linux and macOS select root Swift tests from the diff between
-the PR base commit and the checked-out merge result. Preview that selection
-locally with `python3 Scripts/select-swift-tests.py --base <base-commit> --list-only`.
-Omit `--list-only` to run it. Changes with uncertain impact run the full suite.
-Shared Swift test support changes select test targets through the SwiftPM
-dependency graph.
+Pull request and merge queue CI classify the committed diff against the event's
+base before scheduling Swift work. Changes limited to edits of the cloud
+recovery script, its Python tests, this guide, or the release reference run the
+recovery tests and protected workflow checks on Linux. For changes affecting
+root Swift targets, Linux and macOS select the affected suites. Shared test
+support changes select consuming test targets through the SwiftPM dependency
+graph. Mixed diffs also run the shared checks, and uncertain impact runs the
+full suite.
 
-Pull request and merge queue CI distribute selected macOS Swift tests across
-three independent runners. The merge queue selects the full suite. One runner
-also runs the shared release checks, and `validate` joins the results.
+Preview early classification without building with
+`python3 Scripts/select-swift-tests.py --base <base-commit> --classify-ci "$(git rev-parse HEAD)"`.
+For Swift changes, preview suite selection with
+`python3 Scripts/select-swift-tests.py --base <base-commit> --list-only`.
+This command uses SwiftPM test discovery. Omit `--list-only` to run the tests.
+
+When Swift checks are required, CI distributes macOS tests across three runners.
+One runner also runs the shared release checks, and `validate` joins the results.
 Reproduce the macOS checks used on `master` with
 `python3 Scripts/release.py run --run ci --profile ci`. Add
 `--pr-base <base-commit>` to apply a PR test selection. These checks need

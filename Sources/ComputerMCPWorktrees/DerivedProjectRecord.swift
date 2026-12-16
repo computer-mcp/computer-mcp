@@ -59,6 +59,27 @@ package struct DerivedProjectRecord: Codable, Equatable, Sendable {
     if state == .active, worktree == nil { throw DerivedProjectStoreError.invalidRecord }
     try worktree?.validate(record: self)
   }
+
+  package func isPublication(of active: Self) -> Bool {
+    guard active.state == .active, active.revision > 0, revision > active.revision,
+      revision - active.revision == 1, let publishedOID = worktree?.publishedOID
+    else { return false }
+    var expected = active
+    expected.revision = revision
+    expected.worktree?.publishedOID = publishedOID
+    return self == expected
+  }
+
+  package func beginsRemoval(of active: Self) -> Bool {
+    guard active.state == .active, active.revision > 0, state == .removing,
+      revision > active.revision, worktree?.publishedOID != nil
+    else { return false }
+    // The preceding active record can include the final publication for removal.
+    var beforeRemoval = self
+    beforeRemoval.state = .active
+    beforeRemoval.revision -= 1
+    return beforeRemoval == active || beforeRemoval.isPublication(of: active)
+  }
 }
 
 package struct ProtectedWorktreeBranch: Codable, Equatable, Sendable {

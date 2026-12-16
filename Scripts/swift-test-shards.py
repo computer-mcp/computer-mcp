@@ -206,7 +206,9 @@ def run_shard(slot, directory):
     run_logged((*DEBUG, "list", "--disable-xctest"), directory / "swift-list.txt")
     run_logged((*DEBUG, "list", "--skip-build", "--disable-swift-testing"), directory / "xctest-list.txt")
     swift, xctest = test_inventories(directory)
-    pattern = selection_pattern(identity["pr_base"], swift, xctest) if identity["pr_base"] else None
+    pattern = None
+    if identity["pr_base"] and os.environ.get("CI_SCOPE") != "full":
+        pattern = selection_pattern(identity["pr_base"], swift, xctest)
     (directory / "identity.json").write_text(json.dumps({**identity, "pattern": pattern}) + "\n")
 
     assignments, xctest_selection, optimized = partition(swift, xctest, pattern)
@@ -249,6 +251,7 @@ def collect_reports(directory):
     run_id = int(os.environ["GITHUB_RUN_ID"])
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     pr_base = os.environ.get("PR_BASE", "")
+    full_suite = not pr_base or os.environ.get("CI_SCOPE") == "full"
     jobs = latest_jobs(run_id, attempt)
     artifact_pages = json.loads(workflow_api(f"runs/{run_id}/artifacts?per_page=100", "--paginate", "--slurp"))
     artifacts = [artifact for page in artifact_pages for artifact in page["artifacts"]]
@@ -271,7 +274,7 @@ def collect_reports(directory):
             pattern = identity.pop("pattern")
             toolchain = identity.pop("toolchain")
             if identity != {"slot": slot, "sha": sha, "run_id": run_id, "attempt": producing_attempt,
-                            "pr_base": pr_base} or (pattern is not None and not pr_base) or not toolchain:
+                            "pr_base": pr_base} or (pattern is not None and full_suite) or not toolchain:
                 raise ValueError("Report identity differs from its producing job or the validator")
             swift, xctest = test_inventories(destination)
             verify_report(slot, destination, swift, xctest, pattern)

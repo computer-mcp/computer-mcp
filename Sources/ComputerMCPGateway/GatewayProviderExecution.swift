@@ -77,8 +77,7 @@ extension GatewayPermissionService {
       guard source.registrationKind == .mcp, callbackExecutionID == nil,
         let projectID = invocation.projectID,
         try observedDependentRemoval(
-          from: source.review.configuration, to: GatewayDatabase.configurationState(in: database),
-          sourceProjectID: projectID),
+          from: source.review.configuration, sourceProjectID: projectID, in: database),
         let current = try currentExecutionApproval(
           source.review, database: database, ledger: ledger)
       else { throw GatewayPermissionError.invalidBinding }
@@ -103,9 +102,9 @@ extension GatewayPermissionService {
 
   private static func observedDependentRemoval(
     from reviewed: GatewayDatabase.ConfigurationState,
-    to current: GatewayDatabase.ConfigurationState,
-    sourceProjectID: String
-  ) -> Bool {
+    sourceProjectID: String, in database: Database
+  ) throws -> Bool {
+    let current = try GatewayDatabase.configurationState(in: database)
     let currentByID = Dictionary(
       uniqueKeysWithValues: current.derivedProjects.map { ($0.projectID, $0) })
     var projects = reviewed.projects
@@ -119,25 +118,38 @@ extension GatewayPermissionService {
       child.source.registeredAt.databaseValue == source.createdAt.databaseValue,
       child.source.root == GatewayDatabase.canonicalProjectRoot(source.rootPath),
       child.worktree != nil,
-      projects.contains(where: { $0.id == child.projectID && $0.rootPath == child.root })
+      let project = projects.first(where: { $0.id == child.projectID && $0.rootPath == child.root })
     else { return false }
 
-    switch child.state {
-    case .active:
-      guard let removing = currentByID[child.projectID], removing.beginsRemoval(of: child) else {
-        return false
-      }
-      derived[index] = removing
-    case .removing:
+    let observed = currentByID[child.projectID]
+    switch (child.state, observed) {
+    case (.active, let next?) where next.beginsRemoval(of: child) || next.isPublication(of: child):
+      derived[index] = next
+    case (.active, nil), (.removing, nil):
       derived.remove(at: index)
       projects.removeAll { $0.id == child.projectID }
-    case .creating, .recoveryRequired, .sourceUnavailable:
+    default:
       return false
     }
-    return current
-      == .init(
-        projects: projects, projectAliases: reviewed.projectAliases, profiles: reviewed.profiles,
-        plugins: reviewed.plugins, profileSource: reviewed.profileSource, derivedProjects: derived)
+    guard
+      current
+        == .init(
+          projects: projects, projectAliases: reviewed.projectAliases, profiles: reviewed.profiles,
+          plugins: reviewed.plugins, profileSource: reviewed.profileSource, derivedProjects: derived
+        )
+    else { return false }
+    guard observed?.state == .active else { return true }
+
+    // A matching running operation establishes removal context for the publication window.
+    return try HostOperationStore.unfinished(in: database).contains { operation in
+      let binding = operation.binding
+      return operation.state == .running && binding.action == .projectRemoval
+        && binding.admission.sourceProjectID == sourceProjectID
+        && binding.admission.projectID == project.id
+        && binding.sourceRegisteredAt == source.createdAt
+        && binding.projectRegisteredAt == project.createdAt
+        && binding.worktreeID == child.provenance.worktreeID
+    }
   }
 
   private static func authorizeProviderCall(

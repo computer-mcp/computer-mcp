@@ -60,24 +60,25 @@ package struct DerivedProjectRecord: Codable, Equatable, Sendable {
     try worktree?.validate(record: self)
   }
 
-  package func beginsRemoval(of active: Self) -> Bool {
-    guard active.state == .active, state == .removing, active.revision > 0,
-      revision > active.revision,
-      active.worktree != nil, let publishedOID = worktree?.publishedOID
+  package func isPublication(of active: Self) -> Bool {
+    guard active.state == .active, active.revision > 0, revision > active.revision,
+      revision - active.revision == 1, let publishedOID = worktree?.publishedOID
     else { return false }
     var expected = active
-    expected.state = .removing
     expected.revision = revision
-    switch revision - active.revision {
-    case 1:
-      break
-    case 2:
-      // Removal can publish the final commit before marking the record as removing.
-      expected.worktree?.publishedOID = publishedOID
-    default:
-      return false
-    }
+    expected.worktree?.publishedOID = publishedOID
     return self == expected
+  }
+
+  package func beginsRemoval(of active: Self) -> Bool {
+    guard active.state == .active, active.revision > 0, state == .removing,
+      revision > active.revision, worktree?.publishedOID != nil
+    else { return false }
+    // The preceding active record can include the final publication for removal.
+    var beforeRemoval = self
+    beforeRemoval.state = .active
+    beforeRemoval.revision -= 1
+    return beforeRemoval == active || beforeRemoval.isPublication(of: active)
   }
 }
 

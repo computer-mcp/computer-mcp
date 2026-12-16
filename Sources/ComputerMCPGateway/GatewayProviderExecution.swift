@@ -12,10 +12,20 @@ extension GatewayPermissionService {
     guard try GatewayDatabase.configurationState(in: database) == review.configuration else {
       throw GatewayPermissionError.invalidBinding
     }
-    guard let record = try ProviderAuthorityRecord.load(review.identity, in: database) else {
+    guard let approval = try currentExecutionApproval(review, database: database, ledger: ledger)
+    else {
       throw GatewayToolError.disabled(
         "[provider.approval_required] This provider requires owner approval before discovery or execution. "
           + "Approve the provider in Privacy & Security on the host, then retry through that host.")
+    }
+    return approval
+  }
+
+  private static func currentExecutionApproval(
+    _ review: GatewayProviderReview, database: Database, ledger: PermissionLedger
+  ) throws -> GatewayProviderApproval? {
+    guard let record = try ProviderAuthorityRecord.load(review.identity, in: database) else {
+      return nil
     }
     let approval = try providerApproval(record)
     guard approval.enabled, approval.sourceDigest == review.sourceDigest,
@@ -60,7 +70,82 @@ extension GatewayPermissionService {
     now: Date, database: Database, ledger: inout PermissionLedger,
     callbackExecutionID: UUID? = nil
   ) throws -> (AuthorizationDecision, ProviderExecutionBinding?) {
-    let approval = try executionApproval(review: source.review, database: database, ledger: ledger)
+    let approval: GatewayProviderApproval
+    do {
+      approval = try executionApproval(review: source.review, database: database, ledger: ledger)
+    } catch GatewayPermissionError.invalidBinding {
+      guard source.registrationKind == .mcp, callbackExecutionID == nil,
+        let projectID = invocation.projectID,
+        try observedDependentRemoval(
+          from: source.review.configuration, to: GatewayDatabase.configurationState(in: database),
+          sourceProjectID: projectID),
+        let current = try currentExecutionApproval(
+          source.review, database: database, ledger: ledger)
+      else { throw GatewayPermissionError.invalidBinding }
+
+      // Check simultaneous refusals on a copy so the stale call cannot spend a grant.
+      var observation = ledger
+      do {
+        let (_, binding) = try authorizeProviderCall(
+          source: source, approval: current, invocation: invocation, requirements: requirements,
+          retryIDs: retryIDs, connectionID: connectionID, now: now, ledger: &observation)
+        guard binding != nil else { throw GatewayPermissionError.invalidBinding }
+      } catch is PermissionModelError {
+        throw GatewayPermissionError.invalidBinding
+      }
+      throw GatewayDatabaseError.configurationChanged
+    }
+    return try authorizeProviderCall(
+      source: source, approval: approval, invocation: invocation, requirements: requirements,
+      retryIDs: retryIDs, connectionID: connectionID, now: now, ledger: &ledger,
+      callbackExecutionID: callbackExecutionID)
+  }
+
+  private static func observedDependentRemoval(
+    from reviewed: GatewayDatabase.ConfigurationState,
+    to current: GatewayDatabase.ConfigurationState,
+    sourceProjectID: String
+  ) -> Bool {
+    let currentByID = Dictionary(
+      uniqueKeysWithValues: current.derivedProjects.map { ($0.projectID, $0) })
+    var projects = reviewed.projects
+    var derived = reviewed.derivedProjects
+    guard let index = derived.firstIndex(where: { currentByID[$0.projectID] != $0 }),
+      let source = projects.first(where: { $0.id == sourceProjectID }),
+      !derived.contains(where: { $0.projectID == sourceProjectID })
+    else { return false }
+    let child = derived[index]
+    guard child.source.id == sourceProjectID,
+      child.source.registeredAt.databaseValue == source.createdAt.databaseValue,
+      child.source.root == GatewayDatabase.canonicalProjectRoot(source.rootPath),
+      child.worktree != nil,
+      projects.contains(where: { $0.id == child.projectID && $0.rootPath == child.root })
+    else { return false }
+
+    switch child.state {
+    case .active:
+      guard let removing = currentByID[child.projectID], removing.beginsRemoval(of: child) else {
+        return false
+      }
+      derived[index] = removing
+    case .removing:
+      derived.remove(at: index)
+      projects.removeAll { $0.id == child.projectID }
+    case .creating, .recoveryRequired, .sourceUnavailable:
+      return false
+    }
+    return current
+      == .init(
+        projects: projects, projectAliases: reviewed.projectAliases, profiles: reviewed.profiles,
+        plugins: reviewed.plugins, profileSource: reviewed.profileSource, derivedProjects: derived)
+  }
+
+  private static func authorizeProviderCall(
+    source: GatewayProviderSource, approval: GatewayProviderApproval,
+    invocation: InvocationIdentity,
+    requirements: InvocationRequirements, retryIDs: Set<UUID>, connectionID: String?,
+    now: Date, ledger: inout PermissionLedger, callbackExecutionID: UUID? = nil
+  ) throws -> (AuthorizationDecision, ProviderExecutionBinding?) {
     let callerRetries = retryIDs.filter {
       ledger.requests[$0]?.invocation.principal == invocation.principal
         || ledger.requests[$0] == nil
